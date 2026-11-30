@@ -1,6 +1,6 @@
 [Widget]
 Name=Calendar
-Id=com.vamora.calendar
+Id=widget.vamora.calendar
 Package=Calendar
 Vamify=true
 

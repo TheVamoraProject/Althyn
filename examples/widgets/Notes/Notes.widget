@@ -1,6 +1,6 @@
 [Widget]
 Name=Notes
-Id=com.vamora.notes
+Id=widget.vamora.notes
 Package=Notes
 Vamify=true
 

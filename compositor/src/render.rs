@@ -16,7 +16,7 @@ use smithay::{
             AsRenderElements, Element, Id, Kind, RenderElement, UnderlyingStorage,
             memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
             surface::WaylandSurfaceRenderElement,
-            utils::RescaleRenderElement,
+            utils::{CropRenderElement, RescaleRenderElement},
         },
         gles::{
             element::PixelShaderElement, GlesPixelProgram,
@@ -252,29 +252,68 @@ smithay::backend::renderer::element::render_elements! {
     /// Everything that can appear in a frame, front to back.
     pub SceneElement<=GlesRenderer>;
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
+    ZoomedSurface=RescaleRenderElement<WaylandSurfaceRenderElement<GlesRenderer>>,
     Window=RoundedSurfaceElement,
     Animated=RescaleRenderElement<RoundedSurfaceElement>,
     Title=MemoryRenderBufferRenderElement<GlesRenderer>,
     AnimatedTitle=RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Frame=PixelShaderElement,
     AnimatedFrame=RescaleRenderElement<PixelShaderElement>,
+    CropWindow=CropRenderElement<RescaleRenderElement<RoundedSurfaceElement>>,
+    CropTitle=CropRenderElement<RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>>,
+    CropFrame=CropRenderElement<RescaleRenderElement<PixelShaderElement>>,
 }
 
 /// Apps that draw their own rounded frame (Althyn's own, e.g. Settings): the
 /// compositor leaves their corners alone.
 pub fn is_self_decorated(app_id: &str) -> bool {
     let id = app_id.to_ascii_lowercase();
-    id.starts_with("vamora-") || id.starts_with("althyn-") || id.starts_with("org.vamora.")
-        || id.starts_with("com.vamora.") || id.starts_with("app.vamora.")
+    id.starts_with("vamora-") || id.starts_with("althyn-") || id.starts_with("service.vamora.")
+        || id.starts_with("app.vamora.")
 }
 
 pub const OPEN_ANIMATION: Duration = Duration::from_millis(220);
 
 /// 0 → 1 over [`OPEN_ANIMATION`], ease-out.
 pub fn open_progress(opened_at: Option<Instant>, now: Instant) -> f32 {
+    progress_over(opened_at, now, OPEN_ANIMATION, 3)
+}
+
+/// ALTHYN_ANIM_SLOW=<n> stretches every window animation n times (for
+/// stepping through it frame by frame when testing).
+pub fn stretch(d: Duration) -> Duration {
+    static F: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    let f = *F.get_or_init(|| std::env::var("ALTHYN_ANIM_SLOW").ok().and_then(|v| v.parse().ok()).filter(|v: &f32| *v >= 1.0).unwrap_or(1.0));
+    d.mul_f32(f)
+}
+
+/// How long a window launched from an icon takes to grow out of it.
+pub const LAUNCH_ANIMATION: Duration = Duration::from_millis(700);
+
+/// Progress of a window's launch animation (spring), 1.0 when done.
+pub fn launch_progress(opened_at: Option<Instant>, now: Instant) -> f32 {
+    let u = progress_over(opened_at, now, LAUNCH_ANIMATION, 1);
+    // progress_over is eased; recover linear time for the spring
+    let t = opened_at.map_or(1.0, |o| now.saturating_duration_since(o).as_secs_f32() / stretch(LAUNCH_ANIMATION).as_secs_f32());
+    if u >= 1.0 { 1.0 } else { spring(t) }
+}
+
+/// Damped spring 0 → 1 (a little overshoot), `u` in 0..=1 over the launch animation.
+pub fn spring(u: f32) -> f32 {
+    if u >= 1.0 {
+        return 1.0;
+    }
+    let (zeta, omega) = (0.72f32, 17.0f32);
+    let t = u.max(0.0) * LAUNCH_ANIMATION.as_secs_f32();
+    let wd = omega * (1.0 - zeta * zeta).sqrt();
+    1.0 - (-zeta * omega * t).exp() * ((wd * t).cos() + zeta * omega / wd * (wd * t).sin())
+}
+
+/// 0 → 1 over `dur`, ease-out with the given power (3 = cubic, 4 = quartic).
+pub fn progress_over(opened_at: Option<Instant>, now: Instant, dur: Duration, power: i32) -> f32 {
     let Some(start) = opened_at else { return 1.0 };
-    let t = now.saturating_duration_since(start).as_secs_f32() / OPEN_ANIMATION.as_secs_f32();
-    if t >= 1.0 { 1.0 } else { 1.0 - (1.0 - t.max(0.0)).powi(3) }
+    let t = now.saturating_duration_since(start).as_secs_f32() / stretch(dur).as_secs_f32();
+    if t >= 1.0 { 1.0 } else { 1.0 - (1.0 - t.max(0.0)).powi(power) }
 }
 
 /// Clients lay out their own titlebar buttons/text for square corners; past
@@ -298,7 +337,7 @@ pub(crate) fn app_id(window: &Window) -> String {
         .unwrap_or_default()
 }
 
-fn is_expanded(window: &Window) -> bool {
+pub fn is_expanded(window: &Window) -> bool {
     window.toplevel().is_some_and(|t| {
         t.with_pending_state(|s| {
             s.states.contains(xdg_toplevel::State::Maximized) || s.states.contains(xdg_toplevel::State::Fullscreen)
@@ -321,12 +360,58 @@ pub fn scene_elements(
     let scale = Scale::from(output.current_scale().fractional_scale());
     let program = rounded_program(renderer);
     let frame_prog = frame_program(renderer);
-    let now = Instant::now();
+    crate::launch::tick();
+    let now = crate::launch::clock();
     let mut out: Vec<SceneElement> = Vec::new();
 
     let layer_map = layer_map_for_output(output);
+    // A maximized or fullscreen app on top hides the dock: its icons are
+    // "inside" the app (the open animation grew out of them).
+    let hide_dock = space.elements().next_back().is_some_and(|w| {
+        is_expanded(w) && open_progress(window_data(w).borrow().opened_at, now) >= 1.0
+    });
+    // The screen behind an app that is opening or closing reacts: the home
+    // screen zooms towards you, fades and dims, like iOS. 1.0 = fully "under"
+    // an app; a floating window only pulses it.
+    let react = if animations {
+        let mut r = 0.0f32;
+        for w in space.elements() {
+            let d = window_data(w).borrow();
+            if d.open_from.is_none() {
+                continue;
+            }
+            let p = launch_progress(d.opened_at, now).min(1.0);
+            // Only a maximized app sits "over" the home screen; a floating
+            // window leaves it alone.
+            r = r.max(if is_expanded(w) { p } else { 0.0 });
+        }
+        crate::launch::CLOSING.with(|c| {
+            for cl in c.borrow().iter() {
+                let t = (now.saturating_duration_since(cl.at).as_secs_f32() / stretch(crate::launch::CLOSE_ANIMATION).as_secs_f32()).clamp(0.0, 1.0);
+                let tf = (t / crate::launch::CLOSE_FOLD).min(1.0);
+                let e = tf * tf * (3.0 - 2.0 * tf);
+                r = r.max(if cl.expanded { 1.0 - e } else { 0.0 });
+            }
+        });
+        r.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let centre: Point<i32, Physical> = (
+        (output_geo.size.w as f64 * scale.x / 2.0).round() as i32,
+        (output_geo.size.h as f64 * scale.y / 2.0).round() as i32,
+    )
+        .into();
     let layers = |renderer: &mut GlesRenderer, which: Layer, out: &mut Vec<SceneElement>| {
+        let (zoom, layer_alpha) = if which == Layer::Bottom && react > 0.0 {
+            (1.0 + 0.12 * react as f64, 1.0 - 0.45 * react)
+        } else {
+            (1.0, 1.0)
+        };
         for layer in layer_map.layers_on(which).rev() {
+            if hide_dock && layer.namespace() == "althyn-dock" {
+                continue;
+            }
             let Some(geo) = layer_map.layer_geometry(layer) else { continue };
             out.extend(
                 layer
@@ -334,10 +419,16 @@ pub fn scene_elements(
                         renderer,
                         geo.loc.to_physical_precise_round(scale),
                         scale,
-                        1.0,
+                        layer_alpha,
                     )
                     .into_iter()
-                    .map(SceneElement::Surface),
+                    .map(|el| {
+                        if zoom != 1.0 {
+                            SceneElement::ZoomedSurface(RescaleRenderElement::from_element(el, centre, zoom))
+                        } else {
+                            SceneElement::Surface(el)
+                        }
+                    }),
             );
         }
     };
@@ -399,6 +490,8 @@ pub fn scene_elements(
     }
 
     layers(renderer, Layer::Overlay, &mut out);
+    let top_insert = out.len();
+    let mut front: Vec<Vec<SceneElement>> = Vec::new();
     layers(renderer, Layer::Top, &mut out);
 
     for window in space.elements().rev() {
@@ -409,11 +502,34 @@ pub fn scene_elements(
             continue;
         }
         let render_loc: Point<i32, Logical> = loc - window.geometry().loc - output_geo.loc;
+        let iter_start = out.len();
 
-        let opened_at = window_data(window).borrow().opened_at;
-        let progress = if animations { open_progress(opened_at, now) } else { 1.0 };
+        let (opened_at, hint) = {
+            let d = window_data(window).borrow();
+            (d.opened_at, d.open_from.clone())
+        };
+        let progress = if !animations {
+            1.0
+        } else if hint.is_some() {
+            launch_progress(opened_at, now)
+        } else {
+            open_progress(opened_at, now)
+        };
+        // Windows grown from an icon fade in quickly; the rest fade with the grow.
+        let alpha = if hint.is_some() { 1.0 } else { progress };
         let ssd = titlebar::is_ssd(window);
         let maximized = titlebar::is_maximized(window);
+        if hint.is_some() {
+            let mut r = Rectangle::new(loc, window.geometry().size);
+            if ssd {
+                r.loc.y -= titlebar::HEIGHT;
+                r.size.h += titlebar::HEIGHT;
+            }
+            // (a closing client unmaps first, leaving an empty size)
+            if r.size.w > 40 && r.size.h > 40 {
+                window_data(window).borrow_mut().last_rect = Some(r);
+            }
+        }
         let rounded = corner_radius > 0 && !is_expanded(window) && !is_self_decorated(&app_id(window));
         let outer_logical = corner_radius.min(MAX_CLIENT_RADIUS) as f32;
         let px = scale.x as f32;
@@ -433,12 +549,77 @@ pub fn scene_elements(
             renderer,
             render_loc.to_physical_precise_round(scale),
             scale,
-            if progress < 1.0 { progress } else { 1.0 },
+            alpha,
         );
         let origin: Point<i32, Physical> = (loc - output_geo.loc).to_physical_precise_round(scale);
         let size: smithay::utils::Size<i32, Physical> = window.geometry().size.to_physical_precise_round(scale);
         let center = Point::<i32, Physical>::from((origin.x + size.w / 2, origin.y + size.h / 2));
-        let s = OPEN_FROM_SCALE + (1.0 - OPEN_FROM_SCALE) * progress as f64;
+        // Where the grow is anchored, and how far along it is. Default: about
+        // the window's centre. From an icon: scale and centre both travel from
+        // the icon to the window, so the anchor is solved from
+        // centre' = anchor + (centre - anchor) * s.
+        let mut icon_radius: Option<f32> = None;
+        let mut visual_tl: Option<(f64, f64)> = None;
+        let mut launch_s0 = 0.0f64;
+        let (anim_origin, s) = match hint.as_ref().map(|h| (h.rect, h.radius)) {
+            Some((icon, ir)) if progress < 1.0 => {
+                let p = progress as f64;
+                let (sx, sy) = (scale.x, scale.y);
+                let ic = (
+                    ((icon.loc.x - output_geo.loc.x) as f64 + icon.size.w as f64 / 2.0) * sx,
+                    ((icon.loc.y - output_geo.loc.y) as f64 + icon.size.h as f64 / 2.0) * sy,
+                );
+                let c = (center.x as f64, center.y as f64);
+                let s0 = (icon.size.w as f64 * sx / size.w.max(1) as f64).clamp(0.03, 0.9);
+                let s = s0 + (1.0 - s0) * p;
+                let d = (ic.0 + (c.0 - ic.0) * p, ic.1 + (c.1 - ic.1) * p);
+                let o = if 1.0 - s < 1e-3 { c } else { ((d.0 - c.0 * s) / (1.0 - s), (d.1 - c.1 * s) / (1.0 - s)) };
+                icon_radius = Some(ir * px);
+                visual_tl = Some((d.0 - size.w as f64 * s / 2.0, d.1 - size.h as f64 * s / 2.0));
+                launch_s0 = s0;
+                (Point::<i32, Physical>::from((o.0.round() as i32, o.1.round() as i32)), s)
+            }
+            _ => (center, OPEN_FROM_SCALE + (1.0 - OPEN_FROM_SCALE) * progress as f64),
+        };
+        // Corners go from the icon's radius to the window's. The mask radius is
+        // scaled by the grow, so it is divided back out here.
+        let lerp = |a: f32, b: f32| a + (b - a) * progress;
+        let (radius, top_radius, frame_radius) = match icon_radius {
+            Some(ir) if is_expanded(window) => {
+                // Maximized: the corners keep growing with the window (like the
+                // icon's, scaled up) up to a phone-like cap, then flatten at the end.
+                // iOS keeps the radius near the icon's and only grows it gently
+                // (about 1.8x by the end) while the card gets several times wider.
+                let g = (progress / 0.85).clamp(0.0, 1.0);
+                let g = g * g * (3.0 - 2.0 * g);
+                let k = ((progress - 0.9) / 0.1).clamp(0.0, 1.0);
+                let k = k * k * (3.0 - 2.0 * k);
+                let _ = g;
+                // The Vamify radius is a fraction of the icon's size; keep that
+                // fraction for the card as it grows, so the corners grow smoothly
+                // with it (to a phone-like cap) instead of jumping.
+                let side0 = hint.as_ref().map_or(1.0, |h| h.rect.size.w.min(h.rect.size.h) as f32 * px).max(1.0);
+                let q = (progress / 0.4).clamp(0.0, 1.0);
+                let q = q * q * (3.0 - 2.0 * q);
+                let vmin = size.w.min(size.h) as f32 * s as f32;
+                let side_c = side0 + (vmin - side0) * q;
+                let v = (ir / (side0 / 2.0) * side_c / 2.0).min(48.0 * px).max(ir) * (1.0 - k);
+                (v / s as f32, v / s as f32, Some(v))
+            }
+            Some(ir) => (lerp(ir, radius) / s as f32, lerp(ir, top_radius) / s as f32, Some(lerp(ir, outer_logical * px))),
+            None => (radius, top_radius, None),
+        };
+        // while the icon's colour covers the window, the titlebar and frame
+        // (square corners) stay hidden and fade in with the content
+        let reveal: f32 = if icon_radius.is_some() {
+            let pr = (s - launch_s0) / (1.0 - launch_s0).max(1e-3);
+            // a maximized app's titlebar belongs to the window: it only shows
+            // once the rounded card is almost full size
+            let (from, span) = if is_expanded(window) { (0.85, 0.15) } else { (0.3, 0.6) };
+            ((pr - from) / span).clamp(0.0, 1.0) as f32
+        } else {
+            1.0
+        };
         let window_start = out.len();
         for inner in elements {
             let element = RoundedSurfaceElement {
@@ -448,10 +629,10 @@ pub fn scene_elements(
                 top_radius,
                 win: Rectangle::new(origin, size),
                 anim: if progress < 1.0 { s as f32 } else { 1.0 },
-                center,
+                center: anim_origin,
             };
             if progress < 1.0 {
-                out.push(SceneElement::Animated(RescaleRenderElement::from_element(element, center, s)));
+                out.push(SceneElement::Animated(RescaleRenderElement::from_element(element, anim_origin, s)));
             } else {
                 out.push(SceneElement::Window(element));
             }
@@ -487,7 +668,7 @@ pub fn scene_elements(
                         renderer,
                         rel.to_f64().to_physical(scale),
                         buf,
-                        Some(progress),
+                        Some(alpha * reveal),
                         None,
                         None,
                         Kind::Unspecified,
@@ -495,7 +676,7 @@ pub fn scene_elements(
                 {
                     if progress < 1.0 {
                         // inserted before this window's surfaces: front to back
-                        out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, center, s)));
+                        out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, anim_origin, s)));
                     } else {
                         out.insert(window_start, SceneElement::Title(el));
                     }
@@ -516,22 +697,206 @@ pub fn scene_elements(
                     fp,
                     area,
                     None,
-                    progress,
+                    alpha * reveal,
                     vec![
-                        Uniform::new("radius", r * px),
+                        Uniform::new("radius", frame_radius.map_or(r * px, |f| if maximized { 0.0 } else { f })),
                         Uniform::new("tint_rgb", if dark { (0.12f32, 0.12f32, 0.135f32) } else { (1.0f32, 1.0f32, 1.0f32) }),
                     ],
                     Kind::Unspecified,
                 );
                 if progress < 1.0 {
-                    out.push(SceneElement::AnimatedFrame(RescaleRenderElement::from_element(el, center, s)));
+                    out.push(SceneElement::AnimatedFrame(RescaleRenderElement::from_element(el, anim_origin, s)));
                 } else {
                     out.push(SceneElement::Frame(el));
                 }
             }
         }
+        if progress < 1.0
+            && let Some(h) = hint.as_ref()
+        {
+            // The icon itself: stretched over the window and fading out as the
+            // window's content takes over.
+            // The window starts out as the icon's background colour (its
+            // .desktop BGColor) and the app's content takes over from there.
+            // the compositor titlebar grows with the window, above it
+            let tb = if ssd { titlebar::HEIGHT as f64 * scale.y * s } else { 0.0 };
+            let mut crop_area: Option<Rectangle<i32, Logical>> = None;
+            if let (Some(fp), Some((tx, ty))) = (frame_prog.clone(), visual_tl.map(|(x, y)| (x, y - tb))) {
+                let f = (((s - launch_s0) / (1.0 - launch_s0).max(1e-3) - 0.3) / 0.6).clamp(0.0, 1.0);
+                let fill_alpha = (1.0 - f * f * (3.0 - 2.0 * f)) as f32;
+                // the margin around the client is part of the window
+                let m = if ssd && !maximized { FRAME_MARGIN as f64 * scale.x * s } else { 0.0 };
+                let area = Rectangle::<i32, Logical>::new(
+                    (((tx - m) / scale.x).round() as i32, (ty / scale.y).round() as i32).into(),
+                    (
+                        ((size.w as f64 * s + 2.0 * m) / scale.x).round().max(1.0) as i32,
+                        ((size.h as f64 * s + tb + m) / scale.y).round().max(1.0) as i32,
+                    )
+                        .into(),
+                );
+                // iOS: the card starts as the icon's own square and only then
+                // takes the window's shape; the window's content is cut to it.
+                let q = (progress / 0.4).clamp(0.0, 1.0);
+                let q = q * q * (3.0 - 2.0 * q);
+                let ia = Rectangle::<i32, Logical>::new((h.rect.loc - output_geo.loc).into(), h.rect.size);
+                let mix = |a: i32, b: i32| (a as f32 + (b - a) as f32 * q).round() as i32;
+                let area = Rectangle::<i32, Logical>::new(
+                    (mix(ia.loc.x, area.loc.x), mix(ia.loc.y, area.loc.y)).into(),
+                    (mix(ia.size.w, area.size.w).max(1), mix(ia.size.h, area.size.h).max(1)).into(),
+                );
+                crop_area = Some(area);
+                if fill_alpha > 0.0 {
+                    out.insert(
+                        iter_start,
+                        SceneElement::Frame(PixelShaderElement::new(
+                            fp,
+                            area,
+                            None,
+                            fill_alpha,
+                            vec![
+                                Uniform::new("radius", frame_radius.unwrap_or(0.0)),
+                                Uniform::new("tint_rgb", (h.bg[0], h.bg[1], h.bg[2])),
+                            ],
+                            Kind::Unspecified,
+                        )),
+                    );
+                }
+            }
+            if let (Some(buf), Some((tx, ty))) = (h.icon.as_ref(), visual_tl.map(|(x, y)| (x, y - tb))) {
+                // iOS keeps the icon square at the window's width, top-aligned,
+                // and fades it as the window grows past a bit under half size.
+                let f = ((s - launch_s0) / (1.0 - launch_s0).max(1e-3) / 0.4).clamp(0.0, 1.0);
+                let icon_alpha = (1.0 - f * f * (3.0 - 2.0 * f)) as f32;
+                let (tx, ty, vw, vh) = match crop_area {
+                    Some(a) => (a.loc.x as f64 * scale.x, a.loc.y as f64 * scale.y, a.size.w as f64 * scale.x, a.size.h as f64 * scale.y),
+                    None => (tx, ty, size.w as f64 * s, size.h as f64 * s + tb),
+                };
+                let side = vw.min(vh);
+                let dst = smithay::utils::Size::<i32, Logical>::from((
+                    (side / scale.x).round().max(1.0) as i32,
+                    (side / scale.y).round().max(1.0) as i32,
+                ));
+                if icon_alpha > 0.0
+                    && let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        Point::<f64, Physical>::from((tx + (vw - side) / 2.0, ty)),
+                        buf,
+                        Some(icon_alpha),
+                        Some(Rectangle::from_size(h.icon_px.into())),
+                        Some(dst),
+                        Kind::Unspecified,
+                    )
+                {
+                    out.insert(iter_start, SceneElement::Title(el));
+                }
+            }
+            let seg: Vec<SceneElement> = out.drain(iter_start..).collect();
+            let seg: Vec<SceneElement> = if let Some(a) = crop_area {
+                let cr = a.to_physical_precise_round(scale);
+                seg.into_iter()
+                    .filter_map(|e| match e {
+                        SceneElement::Animated(_) if progress < 0.38 => None,
+                        SceneElement::Animated(x) => CropRenderElement::from_element(x, scale, cr).map(SceneElement::CropWindow),
+                        SceneElement::AnimatedTitle(x) => CropRenderElement::from_element(x, scale, cr).map(SceneElement::CropTitle),
+                        SceneElement::AnimatedFrame(x) => CropRenderElement::from_element(x, scale, cr).map(SceneElement::CropFrame),
+                        other => Some(other),
+                    })
+                    .collect()
+            } else {
+                seg
+            };
+            front.push(seg);
+        }
     }
 
+    // Windows that just closed fold back into their icon.
+    crate::launch::CLOSING.with(|c| {
+        let mut list = c.borrow_mut();
+        if !animations {
+            list.clear();
+        }
+        list.retain(|x| now.saturating_duration_since(x.at) < stretch(crate::launch::CLOSE_ANIMATION));
+        for cl in list.iter() {
+            let t = now.saturating_duration_since(cl.at).as_secs_f32() / stretch(crate::launch::CLOSE_ANIMATION).as_secs_f32();
+            let tf = (t / crate::launch::CLOSE_FOLD).min(1.0);
+            let e = tf * tf * (3.0 - 2.0 * tf);
+            let hold = if cl.hint.fade { 1.0 - tf } else if t > 0.8 { 1.0 - (t - 0.8) / 0.2 } else { 1.0 };
+            let lerp = |a: f32, b: f32| a + (b - a) * e;
+            let from = cl.rect;
+            let to = cl.hint.rect;
+            let rect = Rectangle::<i32, Logical>::new(
+                (
+                    lerp(from.loc.x as f32, to.loc.x as f32).round() as i32 - output_geo.loc.x,
+                    lerp(from.loc.y as f32, to.loc.y as f32).round() as i32 - output_geo.loc.y,
+                )
+                    .into(),
+                (
+                    lerp(from.size.w as f32, to.size.w as f32).round().max(1.0) as i32,
+                    lerp(from.size.h as f32, to.size.h as f32).round().max(1.0) as i32,
+                )
+                    .into(),
+            );
+            let mut seg: Vec<SceneElement> = Vec::new();
+            let icon_alpha = ((e - 0.25) / 0.6).clamp(0.0, 1.0) * hold.clamp(0.0, 1.0);
+            if let Some(buf) = cl.hint.icon.as_ref()
+                && icon_alpha > 0.0
+                && let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    (rect.loc.to_f64() + smithay::utils::Point::<f64, Logical>::from(((rect.size.w - rect.size.w.min(rect.size.h)) as f64 / 2.0, 0.0))).to_physical(scale),
+                    buf,
+                    Some(icon_alpha),
+                    Some(Rectangle::from_size(cl.hint.icon_px.into())),
+                    Some((rect.size.w.min(rect.size.h), rect.size.w.min(rect.size.h)).into()),
+                    Kind::Unspecified,
+                )
+            {
+                seg.push(SceneElement::Title(el));
+            }
+            if let Some(fp) = frame_prog.clone() {
+                let tint = (cl.hint.bg[0], cl.hint.bg[1], cl.hint.bg[2]);
+                let radius = if cl.expanded {
+                    let ir = cl.hint.radius * scale.x as f32;
+                    let a = (e / 0.15).clamp(0.0, 1.0);
+                    let ir_side = (cl.hint.rect.size.w.min(cl.hint.rect.size.h) as f32 * scale.x as f32).max(1.0);
+                    let side = rect.size.w.min(rect.size.h) as f32;
+                    (ir / (ir_side / 2.0) * side / 2.0).min(48.0 * scale.x as f32).max(ir) * a * a * (3.0 - 2.0 * a)
+                } else {
+                    lerp(cl.corner, cl.hint.radius) * scale.x as f32
+                };
+                seg.push(SceneElement::Frame(PixelShaderElement::new(
+                    fp,
+                    rect,
+                    None,
+                    (1.0 - (e - 0.75) / 0.25).clamp(0.0, 1.0) * hold.clamp(0.0, 1.0),
+                    vec![Uniform::new("radius", radius), Uniform::new("tint_rgb", tint)],
+                    Kind::Unspecified,
+                )));
+            }
+            front.insert(0, seg);
+        }
+    });
+
+    // Windows growing out of an icon are drawn above the dock and home screen
+    // so they cover the icon they came from.
+    let mut insert = top_insert;
+    for seg in front {
+        let n = seg.len();
+        out.splice(insert..insert, seg);
+        insert += n;
+    }
+
+    if react > 0.0
+        && let Some(fp) = frame_prog.clone()
+    {
+        out.push(SceneElement::Frame(PixelShaderElement::new(
+            fp,
+            Rectangle::new((0, 0).into(), output_geo.size),
+            None,
+            0.28 * react,
+            vec![Uniform::new("radius", 0.0f32), Uniform::new("tint_rgb", (0.0f32, 0.0f32, 0.0f32))],
+            Kind::Unspecified,
+        )));
+    }
     layers(renderer, Layer::Bottom, &mut out);
     layers(renderer, Layer::Background, &mut out);
     out

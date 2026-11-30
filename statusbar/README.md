@@ -1,5 +1,7 @@
 # Vamora StatusBar (X11)
 
+<img src="../docs/screenshots/startmenu-popup.png" alt="Start menu on desktop" height="300"> <img src="../docs/screenshots/phone-startmenu.png" alt="Start menu on phone" height="420"> <img src="../docs/screenshots/phone-control-center.png" alt="Control center on phone" height="420">
+
 Part of [**VamoraOS**](https://github.com/TheVamoraProject/VamoraOS/) — a Qt6/QML + Rust ([cxx-qt](https://github.com/KDAB/cxx-qt)) status bar for VamoraOS. This component targets **X11** window managers (developed and tested on Openbox) as a pre-alpha build.
 
 > [!IMPORTANT]
@@ -204,3 +206,30 @@ See [`LICENSE`](./LICENSE) in the project root.
     </a>
   </sub>
 </p>
+
+## Status bar colour API
+
+Apps can paint the bar to match their own header (text/icons flip light/dark automatically):
+
+    busctl --user call service.vamora.althyn.statusbar /service/vamora/althyn/statusbar \
+        service.vamora.althyn.statusbar SetColor s "#1e1e2e"
+    busctl --user call service.vamora.althyn.statusbar /service/vamora/althyn/statusbar \
+        service.vamora.althyn.statusbar Reset
+
+Accepts `#rgb`, `#rrggbb`, `#aarrggbb`; anything else resets. Panels (start menu, control center) always win while open.
+
+## Status bar states
+
+The bar is one surface; it only ever changes colour/text, never looks like a separate piece.
+
+| # | When | Bar background | Text/icons |
+|---|------|----------------|------------|
+| 1 | Idle, nothing maximized | transparent (wallpaper shows) | light/dark from the wallpaper brightness under the bar |
+| 2 | An app window is maximized | solid zinc (`#09090b` dark / `#fafafa` light) | follows theme |
+| 3 | An app set a colour via `service.vamora.althyn.statusbar` (no panel open) | that colour | auto light/dark from its brightness |
+| 4 | Maximized start menu or full-screen control centre, panel style `normal` | the panel's own colour: phone `#18181b`/`#fafafa`; PC start menu title-bar colour | follows theme |
+| 5 | Same, panel style `blur` / `tint` / `accent` | the same blurred (tinted/accent) wallpaper as the panel, aligned so it is continuous; PC adds the title-bar glass tint | follows theme |
+| 6 | Start menu sliding up/down | fades 0→1 with the slide, so it matches the panel at every frame | follows theme |
+| 7 | Popup/center start menu, calendar, notifications, tray, small control centre | unchanged (states 1–3) | unchanged |
+
+Panels always win over an app colour while open.

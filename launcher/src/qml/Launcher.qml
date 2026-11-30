@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import Qt5Compat.GraphicalEffects
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     id: launcher
@@ -36,12 +36,17 @@ Window {
         return Math.min(iconCornerRadiusRaw, 32) / 32 * (size / 2)
     }
 
+    // appearance.panel_style: normal (solid), blur, tint or accent, same as the other panels.
+    property string panelStyle: "tint"
+    property color panelAccent: "#2563eb"
+    readonly property bool glass: panelStyle !== "normal"
+
     readonly property color panelColor: darkTheme ? "#18181b" : "#fafafa"
-    readonly property color surfaceColor: darkTheme ? "#27272a" : "#ffffff"
-    readonly property color borderColor: darkTheme ? "#3f3f46" : "#d4d4d8"
+    readonly property color surfaceColor: glass ? (darkTheme ? "#1fffffff" : "#59ffffff") : (darkTheme ? "#27272a" : "#ffffff")
+    readonly property color borderColor: glass ? (darkTheme ? "#26ffffff" : "#26000000") : (darkTheme ? "#3f3f46" : "#d4d4d8")
     readonly property color textColor: darkTheme ? "#f4f4f5" : "#18181b"
-    readonly property color mutedTextColor: darkTheme ? "#a1a1aa" : "#71717a"
-    readonly property color hoverColor: darkTheme ? "#3f3f46" : "#f0f0f2"
+    readonly property color mutedTextColor: glass ? (darkTheme ? "#c8c8d0" : "#3f3f46") : (darkTheme ? "#a1a1aa" : "#71717a")
+    readonly property color hoverColor: glass ? (darkTheme ? "#33ffffff" : "#99ffffff") : (darkTheme ? "#3f3f46" : "#f0f0f2")
     readonly property color accentColor: darkTheme ? "#ffffff" : "#18181b"
     readonly property color accentTextColor: darkTheme ? "#18181b" : "#ffffff"
 
@@ -50,6 +55,30 @@ Window {
     FontLoader { id: interSemiBold; source: "qrc:/assets/fonts/inter/Inter-SemiBold.ttf" }
 
     AppList { id: appList }
+
+    // Panel backing: solid, or the blurred wallpaper (tinted dark/light, plus accent).
+    component PanelGlass: Item {
+        id: glassItem
+        property real radius: 24
+        property Item target
+        visible: launcher.glass
+        Item {
+            anchors.fill: parent
+            layer.enabled: launcher.glass
+            layer.effect: OpacityMask {
+                maskSource: Rectangle { width: glassItem.width; height: glassItem.height; radius: glassItem.radius }
+            }
+            GlassBackdrop {
+                anchors.fill: parent
+                dark: launcher.darkTheme
+                tinted: launcher.panelStyle !== "blur"
+                accent: launcher.panelStyle === "accent" ? launcher.panelAccent : "transparent"
+                source: "file://" + appList.wallpaperPath()
+                offsetX: glassItem.target ? glassItem.target.x : 0
+                offsetY: glassItem.target ? glassItem.target.y : 0
+            }
+        }
+    }
 
     function updateResults() {
         var query = searchField.text.trim().toLowerCase()
@@ -101,6 +130,9 @@ Window {
     Component.onCompleted: {
         // Theme detection is intentionally a single startup read.
         darkTheme = appList.getTheme() !== "light"
+        var style = String(appList.getPanelStyle()).split(" ")
+        panelStyle = style[0]
+        panelAccent = style[1]
         iconCornerRadiusRaw = parseFloat(appList.getIconCornerRadius()) || iconCornerRadiusRaw
         allApps = JSON.parse(appList.getAppsJson())
         updateResults()
@@ -127,10 +159,16 @@ Window {
         height: 250
         anchors.centerIn: parent
         radius: 24
-        color: panelColor
+        color: glass ? "transparent" : panelColor
         border.color: borderColor
         border.width: 1
 
+        PanelGlass {
+            anchors.fill: parent
+            z: -1
+            radius: 24
+            target: panel
+        }
         MouseArea {
             anchors.fill: parent
             onClicked: {}
@@ -345,10 +383,16 @@ Window {
         height: 156
         anchors.centerIn: parent
         radius: 18
-        color: panelColor
+        color: glass ? "transparent" : panelColor
         border.color: borderColor
         border.width: 1
 
+        PanelGlass {
+            anchors.fill: parent
+            z: -1
+            radius: 18
+            target: errorPopup
+        }
         Text {
             anchors.top: parent.top
             anchors.topMargin: 25

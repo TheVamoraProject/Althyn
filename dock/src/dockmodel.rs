@@ -31,10 +31,30 @@ pub mod qobject {
         #[cxx_name = "getWindowStatesJson"]
         fn get_window_states_json(self: &DockModel) -> QString;
 
+        /// Phone or tablet: swiping up on the dock opens the start menu.
+        #[qinvokable]
+        #[cxx_name = "isTouchDevice"]
+        fn is_touch_device(self: &DockModel) -> bool;
+
+        #[qinvokable]
+        #[cxx_name = "openStartMenu"]
+        fn open_start_menu(self: &DockModel, mode: &QString);
+
         /// Launches a dock entry's Exec string.
         #[qinvokable]
         #[cxx_name = "launchApp"]
         fn launch_app(self: &DockModel, exec: &QString);
+        /// Reports the launched icon's rectangle (output coordinates) and corner
+        /// radius to the compositor for the open animation.
+        #[qinvokable]
+        #[cxx_name = "noteLaunchOrigin"]
+        fn note_launch_origin(self: &DockModel, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString);
+
+        /// Where the shell saves a snapshot of the launched icon (PNG).
+        #[qinvokable]
+        #[cxx_name = "launchIconFile"]
+        fn launch_icon_file(self: &DockModel) -> QString;
+
 
         /// Reads `icons.corner_radius` (0-32, 32 = full circle) from
         /// VamoraSys once at startup, same as the launcher, homescreen
@@ -71,6 +91,14 @@ struct App {
 }
 
 impl qobject::DockModel {
+    pub fn is_touch_device(&self) -> bool {
+        althyn_common::shell::is_touch_form()
+    }
+
+    pub fn open_start_menu(&self, mode: &QString) {
+        althyn_common::shell::open_start_menu(&mode.to_string());
+    }
+
     pub fn get_apps_json(&self) -> QString {
         let mut apps = scan_dock_contents();
         if apps.is_empty() {
@@ -111,6 +139,9 @@ impl qobject::DockModel {
         json.push(']');
         QString::from(json.as_str())
     }
+
+    pub fn note_launch_origin(&self, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString) { write_launch_origin(x, y, w, h, radius, has_icon, &bg.to_string()); }
+    pub fn launch_icon_file(&self) -> QString { QString::from(launch_dir().join("vamora-launch.png").to_string_lossy().as_ref()) }
 
     pub fn launch_app(&self, exec: &QString) {
         let cleaned = clean_exec(&format!("{}", exec));
@@ -396,4 +427,13 @@ fn pack_is_vamora(icon_url: &str) -> bool {
     std::fs::read_to_string(format!("/usr/share/icons/{theme}/index.theme")).map(|s| {
         s.lines().any(|l| { let l = l.trim(); l.eq_ignore_ascii_case("VamoraPackage=true") })
     }).unwrap_or(false)
+}
+
+/// Tells the compositor which icon an app is being launched from, so its
+/// window can grow out of it. Output coordinates, corner radius in px.
+fn launch_dir() -> std::path::PathBuf { std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())) }
+
+fn write_launch_origin(x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &str) {
+    if ![x, y, w, h, radius].iter().all(|v| v.is_finite()) { return }
+    let _ = std::fs::write(launch_dir().join("vamora-launch"), format!("{} {} {} {} {} {} {}\n", x.round(), y.round(), w.round(), h.round(), radius, has_icon as u8, bg.trim().trim_start_matches('#').chars().filter(char::is_ascii_hexdigit).collect::<String>()));
 }

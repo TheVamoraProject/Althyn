@@ -1,6 +1,6 @@
 //! Notification centre data: the compositor owns the notification daemon
 //! (`org.freedesktop.Notifications`) and keeps the history; this reads it over
-//! its `org.vamora.Notifications` interface on the session bus.
+//! its `service.vamora.althyn.notifications` interface on the session bus.
 
 #[cxx_qt::bridge]
 pub mod qobject {
@@ -35,8 +35,8 @@ use cxx_qt_lib::QString;
 pub struct NotificationStoreRust;
 
 const DEST: &str = "org.freedesktop.Notifications";
-const PATH: &str = "/org/vamora/Notifications";
-const IFACE: &str = "org.vamora.Notifications";
+const PATH: &str = "/service/vamora/althyn/notifications";
+const IFACE: &str = "service.vamora.althyn.notifications";
 
 fn connection() -> Option<zbus::blocking::Connection> {
     static CONN: OnceLock<Mutex<Option<zbus::blocking::Connection>>> = OnceLock::new();

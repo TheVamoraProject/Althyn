@@ -4,7 +4,7 @@ import Qt5Compat.GraphicalEffects
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import "../components"
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     id: window
@@ -29,13 +29,14 @@ Window {
     LayerShell.Window.margins.top: Math.max(0, posY)
 
     // ---- VamoraUI palette (zinc, follows appearance.theme) ----
+    readonly property bool glass: panelBg.glass
     readonly property color cBg: isDark ? "#18181b" : "#fafafa"        // zinc-900/50, solid
-    readonly property color cTopBar: isDark ? "#27272a" : "#f4f4f5"    // zinc-800/100, solid
-    readonly property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"    // zinc-700/300
-    readonly property color cSurface: isDark ? "#27272a" : "#f4f4f5"   // zinc-800/100 (pills / inputs)
-    readonly property color cSurfaceHover: isDark ? "#3f3f46" : "#e4e4e7" // zinc-700/200
+    readonly property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")    // zinc-800/100, solid
+    readonly property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")    // zinc-700/300
+    readonly property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")   // zinc-800/100 (pills / inputs)
+    readonly property color cSurfaceHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7") // zinc-700/200
     readonly property color cText: isDark ? "#f4f4f5" : "#18181b"      // zinc-100/900
-    readonly property color cTextMuted: isDark ? "#a1a1aa" : "#52525b" // zinc-400/600
+    readonly property color cTextMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b") // zinc-400/600
     readonly property color cAccent: isDark ? "#ffffff" : "#18181b"    // sole accent: white on dark, near-black on light
     readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"  // text/icons on the accent
 
@@ -62,6 +63,35 @@ Window {
     }
 
     property bool isMaximized: false
+    DeviceInfo { id: devInfo }
+    readonly property bool mobile: devInfo.isPhoneOrTablet()
+    readonly property bool mobileMax: mobile && isMaximized
+    property bool searchOpen: false
+    // Top-row buttons match the control centre's GlassButton: 36/18 on phone, 26/13 on PC.
+    readonly property int topH: mobileMax ? 64 : 50
+    readonly property int btnSize: mobile ? 36 : 26
+    readonly property int btnIcon: mobile ? 18 : 13
+    readonly property int btnPad: mobile ? 22 : 16
+
+    // Open/close animation (startmenu.animation: 0 = none, 1 = slide up from the bottom + fade).
+    // The bar reads openProgress so its backdrop fades in with the panel.
+    property real openProgress: animationId > 0 ? 0 : 1
+    property bool closing: false
+    NumberAnimation {
+        id: enterAnim
+        target: window; property: "openProgress"
+        to: 1; duration: 340; easing.type: Easing.OutCubic
+    }
+    NumberAnimation {
+        id: exitAnim
+        target: window; property: "openProgress"
+        to: 0; duration: 240; easing.type: Easing.InCubic
+        onFinished: window.close()
+    }
+    function closeAnimated() {
+        if (animationId > 0 && !closing) { closing = true; enterAnim.stop(); exitAnim.start() }
+        else if (!closing) window.close()
+    }
     property bool ignoreDeactivate: false
     // An app is being dragged out of the menu (see the grid delegate).
     property bool dragging: false
@@ -69,7 +99,7 @@ Window {
     property real normalY: 0
     property real normalWidth: width
     property real normalHeight: height
-    property int statusBarHeight: 30 // must match your status bar's height
+    property int statusBarHeight: 30 // set by the status bar to its real height
 
     // Context menu state
     property string ctxDesktopPath: ""
@@ -130,7 +160,10 @@ Window {
     // --- App data from rust---
     property var allApps: []
     property var filteredApps: []
-    property int cols: isMaximized ? 8 : 5
+    property int homeCols: 4
+    // startmenu.animation: 1 is the built-in one; other numbers are reserved for more.
+    readonly property int animationId: appList.getStartMenuAnimation()
+    property int cols: isMaximized ? homeCols : 5
     property real cellSize: (startmenu.width - 24) / cols
     // icons.corner_radius from VamoraSys (0-32, 32 = full circle), read
     // once at startup — same convention as the launcher and homescreen.
@@ -149,17 +182,32 @@ Window {
         allApps = JSON.parse(appList.getAppsJson())
         filteredApps = allApps.slice()
         iconCornerRadiusRaw = parseFloat(appList.getIconCornerRadius()) || iconCornerRadiusRaw
+        homeCols = parseInt(String(appList.getHomescreenGrid()).split("x")[0]) || 4
+        if (animationId > 0) enterAnim.start()
     }
 
     Rectangle {
         id: startmenu
-        color: cBg
+        color: "transparent"
         width: parent.width
         height: parent.height
-        border.color: cBorder
-        border.width: 1
-        radius: isMaximized ? 0 : 24
+        // phone: top corners round while rising and flatten to 0 as the panel reaches the bar
+        radius: window.mobileMax ? 24 * (1 - window.openProgress) : (isMaximized ? 0 : 24)
+        y: (1 - window.openProgress) * (isMaximized ? window.height : 28)
+        opacity: Math.min(1, window.openProgress * 1.8)
 
+        PanelBackground {
+            id: panelBg
+            anchors.fill: parent
+            z: -2
+            dark: isDark
+            radius: startmenu.radius
+            solid: cBg
+            border: cBorder
+            showBorder: !window.mobileMax
+            offsetX: Math.max(0, posX)
+            offsetY: Math.max(0, posY)
+        }
         MouseArea {
             anchors.fill: parent
             z: -1
@@ -167,39 +215,40 @@ Window {
                 if (ctxMenu.visible) {
                     ctxMenu.visible = false
                 } else {
-                    window.close()
+                    window.closeAnimated()
                 }
             }
         }
 
         Rectangle {
             // top bar
-            color: cTopBar
+            color: "transparent"
             width: parent.width
-            height: 50
-            radius: isMaximized ? 0 : 24
+            height: window.topH
+            clip: true
 
             Rectangle {
-                color: parent.color
+                color: window.mobileMax ? "transparent" : cTopBar
                 width: parent.width
-                height: parent.height / 2
-                y: parent.height / 2
+                height: parent.height + radius
+                radius: isMaximized ? 0 : 24
             }
 
             Rectangle {
                 // topbar outline fyi
+                visible: !window.mobileMax
                 color: cBorder
                 width: parent.width
                 height: 1
-                y: 49
+                y: window.topH - 1
             }
 
             Button {
                 id: pfpButton
-                x: 16
+                x: window.btnPad
                 y: ( parent.height / 2 ) - ( height / 2 )
-                width: 28
-                height: 28
+                width: window.btnSize
+                height: width
 
                 background: Rectangle {
                     radius: width / 2
@@ -230,7 +279,7 @@ Window {
                     anchors.centerIn: parent
                     width: parent.width
                     height: parent.height
-                    source: userInfo.pfpPath
+                    source: userInfo.pfp_path
                     fillMode: Image.PreserveAspectCrop
                     visible: status === Image.Ready
                     smooth: false
@@ -253,7 +302,7 @@ Window {
                 visible: pfpButton.hovered
                 parent: startmenu
                 x: pfpButton.x + pfpButton.width / 2 - width / 2
-                y: 50 + 8
+                y: window.topH + 8
                 z: 300
                 width: usernameText.implicitWidth + 20
                 height: 28
@@ -288,7 +337,7 @@ Window {
                 Text {
                     id: usernameText
                     anchors.centerIn: parent
-                    text: userInfo.fullName
+                    text: userInfo.full_name
                     color: cText
                     font.pixelSize: 12
                     font.family: "Inter"
@@ -303,6 +352,7 @@ Window {
             TextField {
                 // the search bar
                 id: searchField
+                visible: !window.mobileMax
                 width: 284
                 height: 32
                 color: cText
@@ -339,10 +389,36 @@ Window {
             }
 
             Button {
-                x: parent.width - width - 16
+                // grid stack view: placeholder for a future feature
+                id: stackBtn
+                x: window.mobile ? parent.width - width - window.btnPad : parent.width - window.btnPad - window.btnSize - 8 - width
                 y: ( parent.height / 2 ) - ( height / 2 )
-                width: 28
-                height: 28
+                width: window.btnSize
+                height: width
+
+                background: Rectangle {
+                    radius: width / 2
+                    color: stackBtn.hovered ? cSurfaceHover : cSurface
+                    border.width: 1
+                    border.color: cBorder
+                }
+                Image {
+                    id: stackImg
+                    source: "../../assets/icons/stackview.svg"
+                    width: window.btnIcon
+                    height: width
+                    anchors.centerIn: parent
+                    layer.enabled: true
+                    layer.effect: ColorOverlay { color: cText }
+                }
+            }
+
+            Button {
+                visible: !window.mobile
+                x: parent.width - width - window.btnPad
+                y: ( parent.height / 2 ) - ( height / 2 )
+                width: window.btnSize
+                height: width
 
                 background: Rectangle {
                     radius: width / 2
@@ -361,8 +437,8 @@ Window {
 
                 Image {
                     source: isMaximized ? "../../assets/icons/minimize.svg" : "../../assets/icons/maximize.svg"
-                    width: 14
-                    height: 14
+                    width: window.btnIcon
+                    height: width
                     anchors.centerIn: parent
                     layer.enabled: true
                     layer.effect: ColorOverlay {
@@ -376,16 +452,17 @@ Window {
         // App grid area (scrollable)
         Item {
             id: gridArea
-            width: parent.width
-            y: 50 + 6
-            height: parent.height - 50 - 6 - 36 - 22
+            x: 12
+            width: parent.width - 24
+            y: window.topH + 6
+            height: parent.height - window.topH - 6 - (window.mobileMax ? 50 + 16 + 10 : 36 + 22)
             clip: true
 
             GridView {
                 id: appGrid
                 anchors.fill: parent
                 cellWidth: cellSize
-                cellHeight: cellSize
+                cellHeight: isMaximized ? Math.min(cellSize, 140) : cellSize
                 model: startmenu.selectedCategoryIndex === 1 ? window.favoritesApps : filteredApps
                 clip: true
 
@@ -427,6 +504,7 @@ Window {
                     }
 
                     GridIcon {
+                        id: gridIcon
                         anchors.fill: parent
                         anchors.margins: 4
                         appName: modelData.appName
@@ -495,8 +573,17 @@ Window {
                                 ctxMenu.visible = true
                             } else {
                                 if (modelData.execStr !== "") {
-                                    appList.launchApp(modelData.execStr)
-                                    window.close()
+                                    var it = gridIcon.iconItem
+                                    var sp = it.mapToItem(null, 0, 0)
+                                    var sz = it.width
+                                    var ex = modelData.execStr
+                                    var ox = Math.max(0, window.posX) + sp.x
+                                    var oy = Math.max(0, window.posY) + sp.y
+                                    var rr = it.radiusFor(sz)
+                                    var bg = gridIcon.effectiveBgColor
+                                    // the snapshot is taken before the popup closes
+                                    var go = function(ok) { appList.noteLaunchOrigin(ox, oy, sz, sz, rr, ok, bg + " fade"); appList.launchApp(ex); window.close() }
+                                    if (!it.grabToImage(function(res) { go(res.saveToFile(appList.launchIconFile())) })) go(false)
                                 }
                             }
                         }
@@ -748,17 +835,44 @@ Window {
 
         Rectangle {
             id: bottomNav
-            width: 168
-            height: 38
-            color: cSurface
+            readonly property bool mm: window.mobileMax
+            readonly property bool collapsed: mm && window.searchOpen
+            width: mm ? (collapsed ? 50 : 168) : 168
+            height: mm ? 50 : 38
+            color: collapsed ? cAccent : cSurface
             border.width: 1
-            border.color: cBorder
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height - height - 14
+            border.color: collapsed ? cAccent : cBorder
+            x: mm ? (collapsed ? 16 : (parent.width - 228) / 2) : (parent.width - width) / 2
+            y: parent.height - height - (mm ? 16 : 14)
             radius: 50
+            clip: true
+
+            Behavior on width { enabled: bottomNav.mm; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            Behavior on x { enabled: bottomNav.mm; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
 
             readonly property int btnWidth: 52
             readonly property int btnSpacing: 4
+
+            // collapsed: a circle showing the current category, tap to go back
+            Image {
+                id: collapsedIcon
+                anchors.centerIn: parent
+                width: 18; height: 18
+                opacity: bottomNav.collapsed ? 1 : 0
+                visible: opacity > 0
+                Behavior on opacity { NumberAnimation { duration: 160 } }
+                source: startmenu.selectedCategoryIndex === 0 ? "../../assets/icons/apps.svg"
+                      : startmenu.selectedCategoryIndex === 1 ? "../../assets/icons/star.svg"
+                      : "../../assets/icons/history.svg"
+                layer.enabled: true
+                layer.effect: ColorOverlay { color: cOnAccent }
+            }
+            MouseArea {
+                anchors.fill: parent
+                z: 5
+                enabled: bottomNav.collapsed
+                onClicked: { window.searchOpen = false; mSearchInput.text = ""; mSearchInput.focus = false }
+            }
 
             Rectangle {
                 id: selectOverlay
@@ -767,6 +881,7 @@ Window {
                 radius: height / 2
                 color: cAccent
                 anchors.verticalCenter: parent.verticalCenter
+                opacity: bottomNav.collapsed ? 0 : 1
                 x: navRow.x + startmenu.selectedCategoryIndex * (bottomNav.btnWidth + bottomNav.btnSpacing)
 
                 Behavior on x {
@@ -776,6 +891,8 @@ Window {
 
             Row {
                 id: navRow
+                opacity: bottomNav.collapsed ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 140 } }
                 anchors.centerIn: parent
                 spacing: bottomNav.btnSpacing
                 height: parent.height
@@ -849,6 +966,50 @@ Window {
                         onClicked: startmenu.selectedCategoryIndex = 2
                     }
                 }
+            }
+        }
+
+        // Mobile: the search lives in the bottom stack, never on top (VamUI "always on bottom").
+        Rectangle {
+            id: mSearch
+            visible: window.mobileMax
+            height: 50
+            radius: 25
+            color: cSurface
+            border.width: 1
+            border.color: mSearchInput.activeFocus ? cAccent : cBorder
+            x: bottomNav.x + bottomNav.width + 10
+            width: window.searchOpen ? parent.width - 16 - (16 + 50 + 10) : 50
+            y: parent.height - height - 16
+            clip: true
+            Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+
+            Image {
+                x: window.searchOpen ? 16 : 16
+                anchors.verticalCenter: parent.verticalCenter
+                width: 18; height: 18
+                source: "../../assets/icons/search.svg"
+                layer.enabled: true
+                layer.effect: ColorOverlay { color: window.searchOpen ? cTextMuted : cText }
+            }
+            TextField {
+                id: mSearchInput
+                visible: window.searchOpen
+                anchors.fill: parent
+                leftPadding: 46
+                rightPadding: 16
+                color: cText
+                placeholderText: "Search"
+                placeholderTextColor: cTextMuted
+                font.pixelSize: 15
+                background: Item {}
+                onTextChanged: applyFilter(text)
+                onActiveFocusChanged: if (!activeFocus && text === "") window.searchOpen = false
+            }
+            MouseArea {
+                anchors.fill: parent
+                enabled: !window.searchOpen
+                onClicked: { window.searchOpen = true; mSearchInput.forceActiveFocus() }
             }
         }
     }

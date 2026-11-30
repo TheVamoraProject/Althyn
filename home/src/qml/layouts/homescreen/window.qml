@@ -2,11 +2,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     id: window
-    readonly property int statusBarHeight: 30
+    readonly property int statusBarHeight: appList.statusbarSize()
+    // homescreen.unlock_animation: 1 is the built-in one; other numbers are reserved for more.
+    readonly property int unlockAnimation: appList.unlockAnimation()
     visible: true; width: Screen.width; height: Math.max(0,Screen.height-statusBarHeight); x: 0; y: statusBarHeight
     title: "Vamora Homescreen"; color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnBottomHint
@@ -370,7 +372,25 @@ Window {
     Row { id: indicatorRow; anchors.top:parent.top; anchors.topMargin:48; anchors.horizontalCenter:parent.horizontalCenter; spacing:8; z:10
         Repeater { model: window.pagesModel.length; Rectangle { readonly property bool active:index===pagesView.currentIndex; width:active?22:7;height:7;radius:3.5;color:active?cDotActive:cDotInactive; MouseArea{anchors.fill:parent;anchors.margins:-6;onClicked:pagesView.currentIndex=index} } }
     }
-    SwipeView { id:pagesView; anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { model:window.pagesModel.length; HomePage { items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; resizingItem:window.resizingItem; onLaunch:function(e){appList.launchApp(e)}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.targetDesktopPath=item.desktopPath||"";appContextMenu.targetAppName=item.appName||item.name||"";appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onRequestPageShift:function(item,direction){window.moveItemAcrossPages(item,direction,index)}; onEndResizeItem:window.endResize(); pageIndex:index; onDropped:function(info){window.handleDrop(index,info)}; onDragFinished:function(item,action){window.afterDrag(item,action)}; onOpenFolder:function(p){appList.openPath(p)} } } }
+    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { model:window.pagesModel.length; HomePage { items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.targetDesktopPath=item.desktopPath||"";appContextMenu.targetAppName=item.appName||item.name||"";appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onRequestPageShift:function(item,direction){window.moveItemAcrossPages(item,direction,index)}; onEndResizeItem:window.endResize(); pageIndex:index; onDropped:function(info){window.handleDrop(index,info)}; onDragFinished:function(item,action){window.afterDrag(item,action)}; onOpenFolder:function(p){appList.openPath(p)} } } }
     VamoraContextMenu { id:appContextMenu; hostWindow:window; property string targetDesktopPath:""; property string targetAppName:""; property var targetItem:null; model:[{label:"Resize",icon:"../../assets/icons/apps.svg",action:function(){window.beginResize(targetItem)}},{label:"---"},{label:"Remove from Homescreen",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){window.removeItem(targetItem)}},{label:"---"},{label:"App Info",icon:"../../assets/icons/info.svg"}] }
     VamoraContextMenu { id:bgContextMenu; hostWindow:window; model:[{label:"Add Page",icon:"../../assets/icons/apps.svg",action:function(){addPage()}},{label:"Remove Current Page",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removePage()}},{label:"Add Widget",icon:"../../assets/icons/apps.svg"},{label:"Homescreen Settings",icon:"../../assets/icons/info.svg"},{label:"Refresh",icon:"../../assets/icons/info.svg",action:function(){refresh()}},{label:"---"},{label:"Power",icon:"../../assets/icons/power.svg",destructive:true,action:function(){appList.launchApp("althyn-power")}}] }
+
+    // Phone/tablet: swiping up from the bottom of the screen opens the start menu.
+    DragHandler {
+        id: swipeUp
+        property bool fired: false
+        target: null
+        enabled: appList.isTouchDevice()
+        onActiveChanged: if (active) fired = false
+        onTranslationChanged: {
+            if (!active || fired || centroid.pressPosition.y < window.height * 0.86)
+                return
+            var dx = translation.x, dy = translation.y
+            if (dy < -Math.max(60, window.height * 0.08) && Math.abs(dx) < -dy * 0.6) {
+                fired = true
+                appList.openStartMenu("maximized")
+            }
+        }
+    }
 }

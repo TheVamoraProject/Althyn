@@ -1,6 +1,6 @@
 [Widget]
 Name=Clock
-Id=com.vamora.clock
+Id=widget.vamora.clock
 Package=Clock
 Vamify=true
 

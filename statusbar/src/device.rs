@@ -25,11 +25,26 @@ pub mod qobject {
         #[cxx_name = "isPhoneOrTablet"]
         fn is_phone_or_tablet(self: Pin<&mut DeviceInfo>) -> bool;
 
+        /// True for the phone family only (the control center opens full screen there).
+        #[qinvokable]
+        #[cxx_name = "isPhone"]
+        fn is_phone(self: Pin<&mut DeviceInfo>) -> bool;
+
+        /// Wallpaper file (`VAMORA_WALLPAPER`, else the system default).
+        #[qinvokable]
+        #[cxx_name = "wallpaperPath"]
+        fn wallpaper_path(self: Pin<&mut DeviceInfo>) -> QString;
+
         /// Extra left/right content padding (dp) for screens with rounded corners
         /// (Android calls it rounded_corner_content_padding). VamoraSys setting
         /// `statusbar.corner_padding` when > 0, otherwise automatic: 16 on the
         /// phone/tablet families, 0 elsewhere. The caller still keeps its own
         /// minimum margin (max of the two), so desktops are unchanged.
+        /// Status bar height in px (`statusbar.size`, minimum 29, no maximum).
+        #[qinvokable]
+        #[cxx_name = "statusbarSize"]
+        fn statusbar_size(self: Pin<&mut DeviceInfo>) -> i32;
+
         #[qinvokable]
         #[cxx_name = "cornerPadding"]
         fn corner_padding(self: Pin<&mut DeviceInfo>) -> i32;
@@ -45,18 +60,36 @@ pub struct DeviceInfoRust;
 
 impl qobject::DeviceInfo {
     pub fn form_factor(self: Pin<&mut Self>) -> QString {
-        QString::from(read_form_factor().as_str())
+        QString::from(althyn_common::shell::form_factor().as_str())
     }
 
     pub fn is_phone_or_tablet(self: Pin<&mut Self>) -> bool {
         matches!(
-            read_form_factor().as_str(),
+            althyn_common::shell::form_factor().as_str(),
             "phone" | "flip-phone" | "foldable-phone" | "tablet" | "foldable-tablet"
         )
     }
 }
 
+pub const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/background.jpg";
+
+pub fn wallpaper_file() -> String {
+    std::env::var("VAMORA_WALLPAPER").unwrap_or_else(|_| DEFAULT_WALLPAPER.into())
+}
+
 impl qobject::DeviceInfo {
+    pub fn is_phone(self: Pin<&mut Self>) -> bool {
+        matches!(althyn_common::shell::form_factor().as_str(), "phone" | "flip-phone" | "foldable-phone")
+    }
+
+    pub fn wallpaper_path(self: Pin<&mut Self>) -> QString {
+        QString::from(wallpaper_file().as_str())
+    }
+
+    pub fn statusbar_size(self: Pin<&mut Self>) -> i32 {
+        althyn_common::shell::statusbar_size()
+    }
+
     pub fn corner_padding(self: Pin<&mut Self>) -> i32 {
         let configured = Command::new("sh")
             .arg("-lc")
@@ -76,27 +109,9 @@ impl qobject::DeviceInfo {
         if configured > 0 {
             return configured.min(64);
         }
-        match read_form_factor().as_str() {
+        match althyn_common::shell::form_factor().as_str() {
             "phone" | "flip-phone" | "foldable-phone" | "tablet" | "foldable-tablet" => 16,
             _ => 0,
         }
-    }
-}
-
-/// Asks VamoraSys (never reads /etc/VamoraSys/device.vmf directly — apps are
-/// supposed to go through VamoraSys). Never run via sudo.
-fn read_form_factor() -> String {
-    let out = Command::new("sh")
-        .arg("-lc")
-        .arg("vamorasys device get form_factor")
-        .output();
-    match out {
-        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout)
-            .lines()
-            .map(|l| l.trim().to_lowercase())
-            .filter(|l| !l.is_empty())
-            .last()
-            .unwrap_or_else(|| "desktop".to_string()),
-        _ => "desktop".to_string(),
     }
 }

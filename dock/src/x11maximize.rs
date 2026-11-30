@@ -76,7 +76,7 @@ pub fn window_states_for_apps(apps: &[WindowMatch]) -> Vec<WindowState> {
         })
         .collect::<Vec<_>>();
 
-    if !should_use_x11() {
+    if !althyn_common::session::use_x11() {
         // Wayland: same matching, fed by wlr-foreign-toplevel-management.
         for info in crate::wltoplevel::toplevels().iter() {
             let window = wayland_window_info(info);
@@ -146,7 +146,7 @@ pub fn window_states_for_apps(apps: &[WindowMatch]) -> Vec<WindowState> {
 /// Activates the topmost matching window for a pinned app. Returns false when
 /// no matching X11 window exists, allowing the caller to launch a new process.
 pub fn activate_window_for_exec(exec: &str) -> bool {
-    if !should_use_x11() {
+    if !althyn_common::session::use_x11() {
         // Wayland: topmost matching window, toggling minimize on the active one.
         let app = WindowMatch {
             key: exec.to_string(),
@@ -241,7 +241,7 @@ pub fn activate_window_for_exec(exec: &str) -> bool {
 }
 
 fn active_window_is_maximized_and_not_excluded() -> Result<bool, Box<dyn std::error::Error>> {
-    if !should_use_x11() {
+    if !althyn_common::session::use_x11() {
         // Wayland: the active window, maximized or fullscreen, and not the
         // home screen (which is a layer surface there, so this is a safeguard).
         let needle = EXCLUDED_WINDOW.to_lowercase();
@@ -265,8 +265,9 @@ fn active_window_is_maximized_and_not_excluded() -> Result<bool, Box<dyn std::er
     }
 
     let states = read_atom_property(&conn, active, atoms.net_wm_state)?;
-    let is_maximized = states.contains(&atoms.net_wm_state_maximized_vert)
-        && states.contains(&atoms.net_wm_state_maximized_horz);
+    let is_maximized = (states.contains(&atoms.net_wm_state_maximized_vert)
+        && states.contains(&atoms.net_wm_state_maximized_horz))
+        || states.contains(&atoms.net_wm_state_fullscreen);
     if !is_maximized {
         return Ok(false);
     }
@@ -286,6 +287,7 @@ struct Atoms {
     net_wm_state: u32,
     net_wm_state_maximized_vert: u32,
     net_wm_state_maximized_horz: u32,
+    net_wm_state_fullscreen: u32,
     net_wm_state_skip_taskbar: u32,
     net_wm_window_type: u32,
     net_wm_window_type_dock: u32,
@@ -314,6 +316,7 @@ impl Atoms {
             net_wm_state: intern(conn, b"_NET_WM_STATE")?,
             net_wm_state_maximized_vert: intern(conn, b"_NET_WM_STATE_MAXIMIZED_VERT")?,
             net_wm_state_maximized_horz: intern(conn, b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
+            net_wm_state_fullscreen: intern(conn, b"_NET_WM_STATE_FULLSCREEN")?,
             net_wm_state_skip_taskbar: intern(conn, b"_NET_WM_STATE_SKIP_TASKBAR")?,
             net_wm_window_type: intern(conn, b"_NET_WM_WINDOW_TYPE")?,
             net_wm_window_type_dock: intern(conn, b"_NET_WM_WINDOW_TYPE_DOCK")?,
@@ -544,28 +547,6 @@ fn command_binary(exec: &str) -> String {
         .and_then(|name| name.to_str())
         .unwrap_or_default()
         .to_lowercase()
-}
-
-fn should_use_x11() -> bool {
-    let qt_platform = std::env::var("QT_QPA_PLATFORM")
-        .unwrap_or_default()
-        .to_lowercase();
-    if qt_platform == "wayland" || qt_platform.starts_with("wayland-") {
-        return false;
-    }
-
-    if qt_platform == "xcb" {
-        return std::env::var_os("DISPLAY").is_some();
-    }
-
-    if std::env::var("XDG_SESSION_TYPE")
-        .unwrap_or_default()
-        .eq_ignore_ascii_case("wayland")
-    {
-        return false;
-    }
-
-    std::env::var_os("DISPLAY").is_some()
 }
 
 fn intern(conn: &impl Connection, name: &[u8]) -> Result<u32, Box<dyn std::error::Error>> {

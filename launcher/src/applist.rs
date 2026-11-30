@@ -37,6 +37,16 @@ pub mod qobject {
         #[cxx_name = "getTheme"]
         fn get_theme(self: &AppList) -> QString;
 
+        /// `appearance.panel_style` and `appearance.accent_color`, "style accent".
+        #[qinvokable]
+        #[cxx_name = "getPanelStyle"]
+        fn get_panel_style(self: &AppList) -> QString;
+
+        /// Wallpaper file (`VAMORA_WALLPAPER`, else the system default).
+        #[qinvokable]
+        #[cxx_name = "wallpaperPath"]
+        fn wallpaper_path(self: &AppList) -> QString;
+
         /// Reads `icons.corner_radius` (0-32, 32 = full circle) from
         /// VamoraSys once at startup, same as the homescreen and start
         /// menu.
@@ -118,6 +128,28 @@ impl qobject::AppList {
         args.first()
             .map(|program| is_executable(program))
             .unwrap_or(false)
+    }
+
+    pub fn get_panel_style(&self) -> QString {
+        let get = |key: &str| {
+            Command::new("vamorasys").args(["settings", "get", key]).output().ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase())
+                .unwrap_or_default()
+        };
+        let style = get("appearance.panel_style");
+        let style = if matches!(style.as_str(), "normal" | "blur" | "tint" | "accent") { style } else { "tint".into() };
+        let accent = get("appearance.accent_color");
+        let accent = if accent.starts_with('#') { accent } else { "#2563eb".into() };
+        QString::from(format!("{style} {accent}").as_str())
+    }
+
+    pub fn wallpaper_path(&self) -> QString {
+        QString::from(
+            std::env::var("VAMORA_WALLPAPER")
+                .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into())
+                .as_str(),
+        )
     }
 
     pub fn get_theme(&self) -> QString {

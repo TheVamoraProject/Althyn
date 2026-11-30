@@ -5,12 +5,16 @@ import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import Qt5Compat.GraphicalEffects
 import "../components"
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     id: window
-    width: 348
-    height: 548
+    readonly property bool fullscreen: deviceInfo.isPhone()
+    readonly property int sidePad: fullscreen ? 22 : 12
+    readonly property int topHeight: fullscreen ? 64 : 52
+    width: fullscreen ? Screen.width : 244
+    height: fullscreen ? Screen.height - posY
+        : Math.min(400, topHeight + contentColumn.implicitHeight + 22)
     visible: true
     color: "transparent"
     title: "Vamora Quick Settings"
@@ -21,16 +25,18 @@ Window {
     // which only work on X11) become margins: same absolute screen coordinates. Ignored on X11.
     LayerShell.Window.scope: "vamora-popup"
     LayerShell.Window.layer: LayerShell.Window.LayerOverlay
-    LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft
+    LayerShell.Window.anchors: fullscreen
+        ? (LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom
+           | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight)
+        : (LayerShell.Window.AnchorTop | LayerShell.Window.AnchorLeft)
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityOnDemand
     LayerShell.Window.exclusionZone: -1
     property int posX: 0
     property int posY: 0
-    LayerShell.Window.margins.left: Math.max(0, posX)
+    LayerShell.Window.margins.left: fullscreen ? 0 : Math.max(0, posX)
     LayerShell.Window.margins.top: Math.max(0, posY)
 
-    // The control center uses the same zinc palette and rounded tile language
-    // as the homescreen.
+    // Zinc palette; panel and tiles are frosted glass over the blurred wallpaper.
     readonly property color cBg: isDark ? "#18181b" : "#fafafa"
     readonly property color cTopBar: isDark ? "#27272a" : "#f4f4f5"
     readonly property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"
@@ -41,9 +47,14 @@ Window {
     readonly property color cTextFaint: "#71717a"
     readonly property color cAccent: isDark ? "#ffffff" : "#18181b"
     readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"
+    readonly property color cTile: isDark ? "#26ffffff" : "#73ffffff"
+    readonly property color cTileTop: isDark ? "#3dffffff" : "#99ffffff"
+    readonly property color cTileHover: isDark ? "#52ffffff" : "#a6ffffff"
+    readonly property color cTileBorder: isDark ? "#14ffffff" : "#40ffffff"
+    readonly property color cTileInner: isDark ? "#47000000" : "#14000000"
 
     readonly property int gridColumns: 4
-    readonly property int gridGap: 10
+    readonly property int gridGap: fullscreen ? 12 : 8
     // Use the computed column width for both axes so a 1x1 tile is exactly
     // square on every panel width.
     readonly property real gridUnitHeight: gridUnitWidth()
@@ -56,6 +67,18 @@ Window {
         id: appList
     }
 
+    DeviceInfo {
+        id: deviceInfo
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        onActivated: window.close()
+    }
+
+    property string panelStyle: "tint"
+    property color accentColor: "#2563eb"
+
     ThemeManager {
         id: themeManager
     }
@@ -65,7 +88,11 @@ Window {
         running: true
         repeat: true
         triggeredOnStart: true
-        onTriggered: isDark = themeManager.refresh()
+        onTriggered: {
+            isDark = themeManager.refresh()
+            panelStyle = themeManager.panelStyle()
+            accentColor = themeManager.accentColor()
+        }
     }
 
     onActiveChanged: {
@@ -181,9 +208,11 @@ Window {
             return
 
         var item = toggleModel.get(index)
+        if (item.kind === "group")
+            return
         var oldColumns = item.colSpan
         var oldRows = item.rowSpan
-        var nextColumns = Math.max(1, Math.min(gridColumns,
+        var nextColumns = Math.max(1, Math.min(gridColumns - item.gridX,
             Math.round(columns)))
         var nextRows = Math.max(1, Math.min(4, Math.round(rows)))
 
@@ -255,15 +284,13 @@ Window {
         for (var i = 0; i < toggleModel.count; ++i) {
             var item = toggleModel.get(i)
             saved.push({
-                key: item.key,
-                colSpan: item.colSpan,
-                rowSpan: item.rowSpan,
-                gridX: item.gridX,
-                gridY: item.gridY,
-                value: item.value
+                key: item.key, label: item.label, sub: item.sub,
+                icon: String(item.icon), kind: item.kind, on: item.on,
+                value: item.value, colSpan: item.colSpan, rowSpan: item.rowSpan,
+                gridX: item.gridX, gridY: item.gridY, members: item.members, ext: item.ext
             })
         }
-        appList.saveQuickSettingsLayout(JSON.stringify(saved))
+        appList.saveQuickSettingsLayout(JSON.stringify({ v: 5, items: saved }))
     }
 
     function loadLayout() {
@@ -272,64 +299,356 @@ Window {
             return
 
         try {
-            var saved = JSON.parse(raw)
-            if (!Array.isArray(saved))
+            var parsed = JSON.parse(raw)
+            if (!parsed || parsed.v !== 5 || !Array.isArray(parsed.items))
                 return
 
-            for (var i = 0; i < saved.length; ++i) {
-                var savedItem = saved[i]
-                var index = modelIndex(savedItem.key)
-                if (index < 0)
+            var kinds = ["toggle", "slider", "media", "group"]
+            var items = []
+            for (var i = 0; i < parsed.items.length; ++i) {
+                var it = parsed.items[i]
+                if (!it || typeof it.key !== "string" || kinds.indexOf(it.kind) < 0)
                     continue
-
-                var current = toggleModel.get(index)
-                var columns = Math.max(1, Math.min(gridColumns,
-                    Number(savedItem.colSpan) || current.colSpan))
-                var rows = Math.max(1, Math.min(4,
-                    Number(savedItem.rowSpan) || current.rowSpan))
-                var column = Math.max(0, Math.min(gridColumns - columns,
-                    Number(savedItem.gridX) || 0))
-                var row = Math.max(0, Math.min(99,
-                    Number(savedItem.gridY) || 0))
-
-                toggleModel.setProperty(index, "colSpan", columns)
-                toggleModel.setProperty(index, "rowSpan", rows)
-                toggleModel.setProperty(index, "gridX", column)
-                toggleModel.setProperty(index, "gridY", row)
-                if (current.kind === "slider" &&
-                    Number(savedItem.value) >= 0)
-                    toggleModel.setProperty(index, "value",
-                        Math.max(0, Math.min(1, Number(savedItem.value))))
+                var group = it.kind === "group"
+                var columns = group ? 2 : Math.max(1, Math.min(gridColumns, Number(it.colSpan) || 1))
+                var rows = group ? 2 : Math.max(1, Math.min(4, Number(it.rowSpan) || 1))
+                var members = "[]"
+                if (group) {
+                    var list = JSON.parse(String(it.members))
+                    members = JSON.stringify(list.slice(0, 4).map(function(m) {
+                        return { key: String(m.key), label: String(m.label), sub: String(m.sub),
+                                 icon: String(m.icon), on: !!m.on }
+                    }))
+                }
+                items.push({
+                    key: it.key, label: String(it.label), sub: String(it.sub),
+                    icon: String(it.icon), kind: it.kind, on: !!it.on,
+                    value: Math.max(0, Math.min(1, Number(it.value) || 0)),
+                    colSpan: columns, rowSpan: rows,
+                    gridX: Math.max(0, Math.min(gridColumns - columns, Number(it.gridX) || 0)),
+                    gridY: Math.max(0, Math.min(99, Number(it.gridY) || 0)),
+                    members: members, ext: !!it.ext
+                })
             }
+            if (items.length === 0)
+                return
+            toggleModel.clear()
+            for (var j = 0; j < items.length; ++j)
+                toggleModel.append(items[j])
             bumpGrid()
         } catch (error) {
             // Malformed preferences must never prevent the panel opening.
         }
     }
 
+    TileBackend {
+        id: tileBackend
+    }
+
+    // ---- Tile providers -------------------------------------------------
+    // A provider is a small JSON file (see statusbar/tiles/README.md) that gives
+    // a tile its state and actions as shell commands. Built-in tiles and tiles
+    // added by installed apps use the same format.
+    property var providers: ({})
+    property var lastResult: ({})
+    property var nextRun: ({})
+    property var holdUntil: ({})
+    property var lastSet: ({})
+
+    function loadProviders() {
+        var kinds = ["toggle", "slider", "button", "media"]
+        var found = {}
+        var parts = String(tileBackend.providers()).split("\u001e")
+        for (var i = 0; i < parts.length; ++i) {
+            try {
+                var def = JSON.parse(parts[i])
+                if (def && typeof def.id === "string" && kinds.indexOf(def.kind) >= 0)
+                    found[def.id] = def
+            } catch (error) {
+                // A broken provider file only loses that one tile.
+            }
+        }
+        providers = found
+    }
+
+    function iconUrl(icon) {
+        icon = String(icon || "")
+        if (icon === "")
+            return "../../assets/icons/info.svg"
+        if (icon.indexOf("/") === 0)
+            return "file://" + icon
+        if (icon.indexOf("://") > 0)
+            return icon
+        return "../../assets/icons/" + icon
+    }
+
+    function isKnownKey(key) {
+        for (var i = 0; i < toggleModel.count; ++i) {
+            var item = toggleModel.get(i)
+            if (item.key === key)
+                return true
+            if (item.kind === "group") {
+                var members = JSON.parse(item.members)
+                for (var m = 0; m < members.length; ++m)
+                    if (members[m].key === key)
+                        return true
+            }
+        }
+        return false
+    }
+
+    // Apps that installed a provider get a tile; removed providers lose theirs.
+    function syncProviderTiles() {
+        for (var i = toggleModel.count - 1; i >= 0; --i) {
+            var item = toggleModel.get(i)
+            if (item.ext && !providers[item.key])
+                toggleModel.remove(i)
+        }
+        for (var id in providers) {
+            if (isKnownKey(id))
+                continue
+            var def = providers[id]
+            var size = Array.isArray(def.size) ? def.size
+                : (def.kind === "slider" ? [1, 2] : (def.kind === "media" ? [2, 2] : [1, 1]))
+            var columns = Math.max(1, Math.min(gridColumns, Number(size[0]) || 1))
+            var rows = Math.max(1, Math.min(4, Number(size[1]) || 1))
+            var spot = findAvailablePosition(id, columns, rows, 0)
+            if (!spot)
+                continue
+            toggleModel.append({
+                key: id, label: String(def.label || id), sub: String(def.sub || ""),
+                icon: iconUrl(def.icon), kind: def.kind === "button" ? "toggle" : def.kind,
+                on: false, value: 0, colSpan: columns, rowSpan: rows,
+                gridX: spot.column, gridY: spot.row, members: "[]", ext: true
+            })
+        }
+        bumpGrid()
+    }
+
+    function applyState(id, patch) {
+        for (var i = 0; i < toggleModel.count; ++i) {
+            var item = toggleModel.get(i)
+            if (item.key === id) {
+                for (var role in patch)
+                    if (item[role] !== patch[role])
+                        toggleModel.setProperty(i, role, patch[role])
+            } else if (item.kind === "group" && patch.on !== undefined) {
+                var members = JSON.parse(item.members)
+                var changed = false
+                for (var m = 0; m < members.length; ++m)
+                    if (members[m].key === id && members[m].on !== patch.on) {
+                        members[m].on = patch.on
+                        changed = true
+                    }
+                if (changed)
+                    toggleModel.setProperty(i, "members", JSON.stringify(members))
+            }
+        }
+    }
+
+    function parseState(def, text) {
+        if (def.kind === "slider") {
+            var v = parseInt(text)
+            return isNaN(v) ? null : { value: Math.max(0, Math.min(100, v)) / 100,
+                                       sub: Math.max(0, Math.min(100, v)) + "%" }
+        }
+        if (def.kind === "media") {
+            var parts = text.split("|")
+            return { on: parts[0] === "Playing", label: parts[1] || "Not Playing",
+                     sub: parts[2] || "" }
+        }
+        var word = text.split(/\s+/)[0].toLowerCase()
+        var patch = { on: ["on", "1", "true", "yes", "active", "enabled"].indexOf(word) >= 0 }
+        var rest = text.substring(word.length).trim()
+        if (rest !== "")
+            patch.sub = rest
+        return patch
+    }
+
+    function pollProviders() {
+        var now = Date.now()
+        for (var id in providers) {
+            var def = providers[id]
+            if (!def.state)
+                continue
+            if (!nextRun[id] || now >= nextRun[id]) {
+                tileBackend.request(id, def.state)
+                nextRun[id] = now + Math.max(500, Number(def.interval) || 2000)
+            }
+            var text = String(tileBackend.result(id))
+            if (text === lastResult[id] || now < (holdUntil[id] || 0))
+                continue
+            lastResult[id] = text
+            var patch = parseState(def, text)
+            if (patch)
+                applyState(id, patch)
+        }
+    }
+
+    function runCommand(command) {
+        if (command)
+            tileBackend.run(String(command))
+    }
+
+    function toggleAction(key, on) {
+        var def = providers[key]
+        if (!def)
+            return
+        holdUntil[key] = Date.now() + 1500
+        runCommand(def.kind === "button" ? def.run : (on ? def.on : def.off))
+    }
+
+    function setSliderAction(key, value, final) {
+        var def = providers[key]
+        if (!def || !def.set)
+            return
+        var now = Date.now()
+        if (!final && now - (lastSet[key] || 0) < 120)
+            return
+        lastSet[key] = now
+        holdUntil[key] = now + 1500
+        var percent = Math.max(Number(def.min) || 0, Math.round(value * 100))
+        runCommand(String(def.set).replace(/\{value\}/g, percent))
+    }
+
+    property url mediaArt: ""
+    property double mediaHold: 0
+
+    function mediaAction(key, which) {
+        mediaHold = Date.now() + 800
+        tileBackend.mediaCommand(which)
+    }
+
+    function pollMedia() {
+        if (Date.now() < mediaHold)
+            return
+        var parts = String(tileBackend.media()).split("\u001f")
+        var playing = parts[0] === "Playing"
+        applyState("media", { on: playing, label: parts[1] || (parts[0] ? "Unknown" : "Not Playing"),
+                              sub: parts[2] || "" })
+        var art = parts[3] ? "file://" + parts[3] : ""
+        if (String(mediaArt) !== art)
+            mediaArt = art
+    }
+
+    Timer {
+        interval: 400
+        running: window.visible
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: { window.pollProviders(); window.pollMedia() }
+    }
+
+    // Group ("folder") tiles: up to four small toggles in one 2x2 tile.
+    property string mergeTarget: ""
+
+    function groupAt(column, row, exceptKey) {
+        for (var i = 0; i < toggleModel.count; ++i) {
+            var g = toggleModel.get(i)
+            if (g.kind !== "group" || g.key === exceptKey)
+                continue
+            if (column >= g.gridX && column < g.gridX + g.colSpan &&
+                row >= g.gridY && row < g.gridY + g.rowSpan &&
+                JSON.parse(g.members).length < 4)
+                return g.key
+        }
+        return ""
+    }
+
+    function mergeInto(key, groupKey) {
+        var index = modelIndex(key)
+        var gIndex = modelIndex(groupKey)
+        if (index < 0 || gIndex < 0)
+            return
+        var item = toggleModel.get(index)
+        var members = JSON.parse(toggleModel.get(gIndex).members)
+        if (members.length >= 4)
+            return
+        members.push({ key: item.key, label: item.label, sub: item.sub,
+                       icon: String(item.icon), on: item.on })
+        toggleModel.setProperty(gIndex, "members", JSON.stringify(members))
+        toggleModel.remove(index)
+        bumpGrid()
+        saveLayout()
+    }
+
+    function ejectMember(groupKey, memberIndex) {
+        var gIndex = modelIndex(groupKey)
+        if (gIndex < 0)
+            return
+        var g = toggleModel.get(gIndex)
+        var members = JSON.parse(g.members)
+        if (memberIndex < 0 || memberIndex >= members.length || members.length <= 1)
+            return
+        var m = members[memberIndex]
+        var spot = findAvailablePosition(m.key, 1, 1, g.gridY + g.rowSpan)
+        if (!spot)
+            return
+        members.splice(memberIndex, 1)
+        toggleModel.setProperty(gIndex, "members", JSON.stringify(members))
+        toggleModel.append({
+            key: m.key, label: m.label, sub: m.sub, icon: m.icon, kind: "toggle",
+            on: !!m.on, value: 0, colSpan: 1, rowSpan: 1,
+            gridX: spot.column, gridY: spot.row, members: "[]", ext: false
+        })
+        bumpGrid()
+        saveLayout()
+    }
+
+    function toggleMember(groupKey, memberIndex) {
+        var gIndex = modelIndex(groupKey)
+        if (gIndex < 0)
+            return
+        var members = JSON.parse(toggleModel.get(gIndex).members)
+        if (memberIndex < 0 || memberIndex >= members.length)
+            return
+        members[memberIndex].on = !members[memberIndex].on
+        toggleModel.setProperty(gIndex, "members", JSON.stringify(members))
+        toggleAction(members[memberIndex].key, members[memberIndex].on)
+        saveLayout()
+    }
+
     Component.onCompleted: {
         loadLayout()
+        loadProviders()
+        syncProviderTiles()
         entranceAnimation.start()
     }
 
     ListModel {
         id: toggleModel
 
-        // gridX/gridY are the top-left cell. colSpan is horizontal and
-        // rowSpan is vertical. The default 2x1 form is the requested
-        // horizontal "1x2" control.
+        // gridX/gridY: top-left cell; colSpan/rowSpan: size in cells.
+        // A "group" tile holds up to four small toggles (members, JSON).
         ListElement {
-            key: "wifi"
-            label: "Wi-Fi"
-            sub: "Vamora-5G"
+            key: "connect"
+            label: "Connectivity"
+            sub: ""
             icon: "../../assets/icons/wifi/wifi.svg"
-            kind: "toggle"
-            on: true
+            kind: "group"
+            on: false
             value: 0
             colSpan: 2
-            rowSpan: 1
+            rowSpan: 2
             gridX: 0
             gridY: 0
+            ext: false
+            members: '[{"key":"wifi","label":"Wi-Fi","sub":"Vamora-5G","icon":"../../assets/icons/wifi/wifi.svg","on":true},{"key":"bluetooth","label":"Bluetooth","sub":"On","icon":"../../assets/icons/bluetooth.svg","on":true},{"key":"airplane","label":"Airplane","sub":"Off","icon":"../../assets/icons/airplane.svg","on":false},{"key":"hotspot","label":"Hotspot","sub":"Off","icon":"../../assets/icons/hotspot.svg","on":false}]'
+        }
+        ListElement {
+            key: "media"
+            label: "Not Playing"
+            sub: ""
+            icon: "../../assets/icons/volume-2.svg"
+            kind: "media"
+            on: false
+            value: 0
+            colSpan: 2
+            rowSpan: 2
+            gridX: 2
+            gridY: 0
+            ext: false
+            members: '[]'
         }
         ListElement {
             key: "notifications"
@@ -339,10 +658,12 @@ Window {
             kind: "toggle"
             on: false
             value: 0
-            colSpan: 2
+            colSpan: 1
             rowSpan: 1
-            gridX: 2
-            gridY: 0
+            gridX: 0
+            gridY: 2
+            ext: false
+            members: '[]'
         }
         ListElement {
             key: "awake"
@@ -352,88 +673,42 @@ Window {
             kind: "toggle"
             on: false
             value: 0
-            colSpan: 2
+            colSpan: 1
             rowSpan: 1
-            gridX: 0
-            gridY: 1
-        }
-        ListElement {
-            key: "top"
-            label: "Always on Top"
-            sub: "Pin windows"
-            icon: "../../assets/icons/pin.svg"
-            kind: "toggle"
-            on: false
-            value: 0
-            colSpan: 2
-            rowSpan: 1
-            gridX: 2
-            gridY: 1
-        }
-        ListElement {
-            key: "usb"
-            label: "USB Devices"
-            sub: "Manage devices"
-            icon: "../../assets/icons/usb.svg"
-            kind: "toggle"
-            on: false
-            value: 0
-            colSpan: 2
-            rowSpan: 1
-            gridX: 0
+            gridX: 1
             gridY: 2
+            ext: false
+            members: '[]'
         }
         ListElement {
-            key: "workspaces"
-            label: "Workspaces"
-            sub: "Overview"
-            icon: "../../assets/icons/computer.svg"
+            key: "rotation"
+            label: "Rotation Lock"
+            sub: "Locked"
+            icon: "../../assets/icons/refresh.svg"
             kind: "toggle"
             on: false
             value: 0
-            colSpan: 2
-            rowSpan: 1
-            gridX: 2
-            gridY: 2
-        }
-        ListElement {
-            key: "sharing"
-            label: "File Sharing"
-            sub: "Nearby devices"
-            icon: "../../assets/icons/folder.svg"
-            kind: "toggle"
-            on: false
-            value: 0
-            colSpan: 2
+            colSpan: 1
             rowSpan: 1
             gridX: 0
             gridY: 3
+            ext: false
+            members: '[]'
         }
         ListElement {
-            key: "focus"
-            label: "Focus Mode"
-            sub: "Quiet workspace"
-            icon: "../../assets/icons/info.svg"
+            key: "timer"
+            label: "Timer"
+            sub: ""
+            icon: "../../assets/icons/clock.svg"
             kind: "toggle"
             on: false
             value: 0
-            colSpan: 2
+            colSpan: 1
             rowSpan: 1
-            gridX: 2
+            gridX: 1
             gridY: 3
-        }
-        ListElement {
-            key: "volume"
-            label: "Volume"
-            sub: "65%"
-            icon: "../../assets/icons/volume-2.svg"
-            kind: "slider"
-            on: false
-            value: 0.65
-            colSpan: 4
-            rowSpan: 1
-            gridX: 0
-            gridY: 4
+            ext: false
+            members: '[]'
         }
         ListElement {
             key: "brightness"
@@ -443,137 +718,255 @@ Window {
             kind: "slider"
             on: false
             value: 0.8
-            colSpan: 4
+            colSpan: 1
+            rowSpan: 2
+            gridX: 2
+            gridY: 2
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "volume"
+            label: "Volume"
+            sub: "65%"
+            icon: "../../assets/icons/volume-2.svg"
+            kind: "slider"
+            on: false
+            value: 0.65
+            colSpan: 1
+            rowSpan: 2
+            gridX: 3
+            gridY: 2
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "focus"
+            label: "Focus"
+            sub: "Quiet workspace"
+            icon: "../../assets/icons/info.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 2
+            rowSpan: 1
+            gridX: 0
+            gridY: 4
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "top"
+            label: "On Top"
+            sub: "Pin windows"
+            icon: "../../assets/icons/pin.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 2
+            rowSpan: 1
+            gridX: 2
+            gridY: 4
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "usb"
+            label: "USB"
+            sub: "Manage devices"
+            icon: "../../assets/icons/usb.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 2
             rowSpan: 1
             gridX: 0
             gridY: 5
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "workspaces"
+            label: "Spaces"
+            sub: "Overview"
+            icon: "../../assets/icons/computer.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 2
+            rowSpan: 1
+            gridX: 2
+            gridY: 5
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "saver"
+            label: "Battery Saver"
+            sub: "Off"
+            icon: "../../assets/icons/battery/battery-low.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 1
+            rowSpan: 1
+            gridX: 0
+            gridY: 6
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "shot"
+            label: "Screenshot"
+            sub: ""
+            icon: "../../assets/icons/maximize.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 1
+            rowSpan: 1
+            gridX: 1
+            gridY: 6
+            ext: false
+            members: '[]'
+        }
+        ListElement {
+            key: "sharing"
+            label: "Sharing"
+            sub: "Nearby devices"
+            icon: "../../assets/icons/folder.svg"
+            kind: "toggle"
+            on: false
+            value: 0
+            colSpan: 2
+            rowSpan: 1
+            gridX: 2
+            gridY: 6
+            ext: false
+            members: '[]'
         }
     }
 
-    Rectangle {
+    component GlassButton: Rectangle {
+        id: btn
+        property url icon
+        property bool on: false
+        signal clicked()
+        width: window.fullscreen ? 36 : 26
+        height: width
+        radius: width / 2
+        color: on ? cAccent : (btnMouse.containsMouse ? cTileHover : cTile)
+        border.width: 1
+        border.color: cTileBorder
+
+        Image {
+            anchors.centerIn: parent
+            source: btn.icon
+            width: window.fullscreen ? 18 : 13
+            height: width
+            layer.enabled: true
+            layer.effect: ColorOverlay { color: btn.on ? cOnAccent : cText }
+        }
+
+        MouseArea {
+            id: btnMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: btn.clicked()
+        }
+    }
+
+    Item {
         id: panel
         anchors.fill: parent
-        color: cBg
-        border.color: cBorder
-        border.width: 1
-        radius: 32
         opacity: 0
-        scale: 0.9
+        scale: window.fullscreen ? 0.94 : 0.9
         transformOrigin: Item.TopRight
+        readonly property int radius: window.fullscreen ? 0 : 36
         transform: Translate {
             id: entranceOffset
-            x: 24
-            y: -24
+            x: window.fullscreen ? 0 : 24
+            y: window.fullscreen ? 0 : -24
+        }
+
+        // Frosted backdrop: the wallpaper, blurred and tinted. Aligned to
+        // screen coordinates so the popup looks like glass over the desktop.
+        Item {
+            id: backdrop
+            anchors.fill: parent
+            layer.enabled: !window.fullscreen
+            layer.effect: OpacityMask {
+                maskSource: Rectangle {
+                    width: panel.width
+                    height: panel.height
+                    radius: panel.radius
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                visible: window.panelStyle === "normal"
+                color: cBg
+            }
+
+            GlassBackdrop {
+                anchors.fill: parent
+                visible: window.panelStyle !== "normal"
+                tinted: window.panelStyle === "tint" || window.panelStyle === "accent"
+                accent: window.panelStyle === "accent" ? window.accentColor : "transparent"
+                dark: isDark
+                source: "file://" + deviceInfo.wallpaperPath()
+                offsetX: window.fullscreen ? 0 : window.posX
+                offsetY: window.posY
+            }
         }
 
         Rectangle {
+            visible: !window.fullscreen
+            anchors.fill: parent
+            radius: panel.radius
+            color: "transparent"
+            border.width: 1
+            border.color: cTileBorder
+        }
+
+        // Tap the empty area or swipe up to dismiss (full screen only).
+        MouseArea {
+            anchors.fill: parent
+            enabled: window.fullscreen && !window.editMode
+            property real pressY: 0
+            onPressed: pressY = mouse.y
+            onReleased: if (mouse.y < pressY - 80) window.close()
+            onClicked: window.close()
+        }
+
+        Item {
             id: topBar
             width: parent.width
-            height: 50
-            color: cTopBar
-            radius: parent.radius
+            height: window.topHeight
 
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: parent.radius
-                color: parent.color
-            }
-
-            Rectangle {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 1
-                color: cBorder
+            Row {
+                x: window.sidePad
+                y: window.fullscreen ? 14 : 12
+                spacing: 8
+                GlassButton {
+                    icon: "../../assets/icons/edit.svg"
+                    on: editMode
+                    onClicked: editMode = !editMode
+                }
             }
 
             Row {
-                x: 16
-                anchors.verticalCenter: parent.verticalCenter
+                x: parent.width - width - window.sidePad
+                y: window.fullscreen ? 14 : 12
                 spacing: 8
-
-                Rectangle {
-                    width: 28
-                    height: 28
-                    radius: 14
-                    color: cSurface
-                    border.width: 1
-                    border.color: cBorder
-
-                    Image {
-                        anchors.centerIn: parent
-                        source: "../../assets/icons/power.svg"
-                        width: 15
-                        height: 15
-                        layer.enabled: true
-                        layer.effect: ColorOverlay { color: cText }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onEntered: parent.color = cSurfaceHover
-                        onExited: parent.color = cSurface
-                        onClicked: appList.launchApp("althyn-power")
-                    }
-                }
-
-                Rectangle {
-                    width: 28
-                    height: 28
-                    radius: 14
-                    color: editMode ? cAccent : cSurface
-                    border.width: 1
-                    border.color: cBorder
-
-                    Image {
-                        anchors.centerIn: parent
-                        source: "../../assets/icons/edit.svg"
-                        width: 14
-                        height: 14
-                        layer.enabled: true
-                        layer.effect: ColorOverlay {
-                            color: editMode ? cOnAccent : cText
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        onEntered: parent.color = editMode ? cAccent : cSurfaceHover
-                        onExited: parent.color = editMode ? cAccent : cSurface
-                        onClicked: editMode = !editMode
-                    }
-                }
-            }
-
-            Rectangle {
-                x: parent.width - width - 16
-                anchors.verticalCenter: parent.verticalCenter
-                width: 28
-                height: 28
-                radius: 14
-                color: cSurface
-                border.width: 1
-                border.color: cBorder
-
-                Image {
-                    anchors.centerIn: parent
-                    source: "../../assets/icons/settings.svg"
-                    width: 15
-                    height: 15
-                    layer.enabled: true
-                    layer.effect: ColorOverlay { color: cText }
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    onEntered: parent.color = cSurfaceHover
-                    onExited: parent.color = cSurface
+                GlassButton {
+                    icon: "../../assets/icons/settings.svg"
                     onClicked: appList.launchApp("vamora-settings")
+                }
+                GlassButton {
+                    icon: "../../assets/icons/power.svg"
+                    onClicked: appList.launchApp("althyn-power")
                 }
             }
         }
@@ -583,10 +976,11 @@ Window {
             anchors.top: topBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.topMargin: 1
+            height: window.fullscreen
+                ? Math.min(contentHeight, parent.height - topBar.height)
+                : parent.height - topBar.height
             contentWidth: width
-            contentHeight: contentColumn.implicitHeight + 28
+            contentHeight: contentColumn.implicitHeight + 24
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
@@ -605,14 +999,15 @@ Window {
 
             Column {
                 id: contentColumn
-                width: scrollView.width - 32
-                x: 16
-                y: 14
-                spacing: 12
+                width: scrollView.width - 2 * window.sidePad
+                x: window.sidePad
+                y: 0
+                spacing: 10
 
                 Text {
-                    text: editMode ? "EDIT QUICK CONTROLS" : "QUICK CONTROLS"
-                    color: editMode ? cText : cTextFaint
+                    visible: editMode
+                    text: "EDIT QUICK CONTROLS"
+                    color: cText
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1.1
@@ -649,6 +1044,9 @@ Window {
                             tileIcon: model.icon
                             active: model.on
                             sliderControl: model.kind === "slider"
+                            mediaControl: model.kind === "media"
+                            groupControl: model.kind === "group"
+                            membersJson: model.members
                             sliderValue: model.value
 
                             x: model.gridX *
@@ -663,14 +1061,14 @@ Window {
                                 (spanRows - 1) * window.gridGap
 
                             Behavior on x {
-                                enabled: !dragArea.pressed
+                                enabled: !dragging
                                 NumberAnimation {
                                     duration: 140
                                     easing.type: Easing.OutCubic
                                 }
                             }
                             Behavior on y {
-                                enabled: !dragArea.pressed
+                                enabled: !dragging
                                 NumberAnimation {
                                     duration: 140
                                     easing.type: Easing.OutCubic
@@ -690,9 +1088,12 @@ Window {
                             }
 
                             onToggled: {
-                                if (!window.editMode && !sliderControl)
-                                    toggleModel.setProperty(index, "on",
-                                        !model.on)
+                                if (window.editMode || sliderControl || groupControl)
+                                    return
+                                var next = !model.on
+                                toggleModel.setProperty(index, "on", next)
+                                window.toggleAction(model.key, next)
+                                window.saveLayout()
                             }
                             onMoveRequested: function(key, column, row) {
                                 if (window.editMode)
@@ -719,10 +1120,23 @@ Window {
                                 if (itemIndex >= 0)
                                     toggleModel.setProperty(itemIndex,
                                         "value", value)
+                                window.setSliderAction(key, value, false)
+                            }
+                            onMediaAction: function(which) { window.mediaAction(model.key, which) }
+                            onMemberToggled: function(memberIndex) {
+                                if (!window.editMode)
+                                    window.toggleMember(model.key, memberIndex)
+                            }
+                            onMemberEjectRequested: function(memberIndex) {
+                                if (window.editMode)
+                                    window.ejectMember(model.key, memberIndex)
                             }
                             onResizeFinished: window.saveLayout()
                             onMoveFinished: window.saveLayout()
-                            onValueFinished: window.saveLayout()
+                            onValueFinished: {
+                                window.setSliderAction(model.key, model.value, true)
+                                window.saveLayout()
+                            }
                         }
                     }
                 }
@@ -745,7 +1159,7 @@ Window {
         NumberAnimation {
             target: panel
             property: "scale"
-            from: 0.9
+            from: window.fullscreen ? 0.94 : 0.9
             to: 1
             duration: 240
             easing.type: Easing.OutBack
@@ -754,7 +1168,7 @@ Window {
         NumberAnimation {
             target: entranceOffset
             property: "x"
-            from: 24
+            from: window.fullscreen ? 0 : 24
             to: 0
             duration: 210
             easing.type: Easing.OutCubic
@@ -762,7 +1176,7 @@ Window {
         NumberAnimation {
             target: entranceOffset
             property: "y"
-            from: -24
+            from: window.fullscreen ? 0 : -24
             to: 0
             duration: 210
             easing.type: Easing.OutCubic
@@ -782,9 +1196,17 @@ Window {
         property url tileIcon
         property bool active: false
         property bool sliderControl: false
+        property bool mediaControl: false
+        property bool groupControl: false
+        property string membersJson: "[]"
+        readonly property var memberList: {
+            try { return JSON.parse(membersJson) } catch (e) { return [] }
+        }
+        readonly property bool mergeHover: window.mergeTarget === controlKey
         property real sliderValue: 0.5
         property real dragOffsetX: 0
         property real dragOffsetY: 0
+        readonly property bool dragging: dragArea.pressed
 
         signal toggled()
         signal moveRequested(string key, int column, int row)
@@ -795,12 +1217,16 @@ Window {
         signal stackSlotToggled(int slot)
         signal valueRequested(string key, real value)
         signal valueFinished()
+        signal mediaAction(string which)
+        signal memberToggled(int memberIndex)
+        signal memberEjectRequested(int memberIndex)
 
-        readonly property bool isStack: !sliderControl &&
+        readonly property bool isStack: !sliderControl && !mediaControl && !groupControl &&
             spanColumns > 1 && spanRows > 1
         readonly property bool isCompact: spanColumns === 1 &&
-            spanRows === 1
-        readonly property bool isHorizontal: !isStack && !isCompact
+            spanRows === 1 && !mediaControl && !groupControl
+        readonly property bool isHorizontal: !isStack && !isCompact && !sliderControl && !mediaControl && !groupControl
+        readonly property bool vertical: spanRows > spanColumns
 
         function stackControlCount() {
             return 1
@@ -814,11 +1240,15 @@ Window {
             return slot === 0 && tile.active
         }
 
-        radius: 16
-        color: (!isStack && active) ? cAccent :
-            (tileMouse.containsMouse ? cSurfaceHover : cSurface)
-        border.width: 1
-        border.color: (!isStack && active) ? cAccent : cBorder
+        radius: (isStack || mediaControl || groupControl) ? Math.min(30, Math.min(width, height) * 0.26)
+                        : Math.min(width, height) / 2
+        readonly property bool lit: !isStack && !sliderControl && !mediaControl && !groupControl && active
+        gradient: Gradient {
+            GradientStop { position: 0; color: tile.lit ? cAccent : (tileMouse.containsMouse ? cTileHover : cTileTop) }
+            GradientStop { position: 1; color: tile.lit ? cAccent : (tileMouse.containsMouse ? cTileHover : cTile) }
+        }
+        border.width: mergeHover ? 2 : 1
+        border.color: mergeHover ? cAccent : ((!isStack && !sliderControl && !mediaControl && !groupControl && active) ? cAccent : cTileBorder)
 
         Behavior on color {
             ColorAnimation { duration: 120 }
@@ -827,7 +1257,7 @@ Window {
         MouseArea {
             id: tileMouse
             anchors.fill: parent
-            enabled: !window.editMode && !tile.isStack
+            enabled: !window.editMode && !tile.isStack && !tile.sliderControl && !tile.mediaControl && !tile.groupControl
             hoverEnabled: true
             preventStealing: true
             onClicked: tile.toggled()
@@ -836,7 +1266,7 @@ Window {
         Image {
             visible: tile.isCompact
             anchors.centerIn: parent
-            width: Math.min(28, parent.width - 22)
+            width: window.fullscreen ? 34 : 24
             height: width
             source: tile.tileIcon
             fillMode: Image.PreserveAspectFit
@@ -852,16 +1282,16 @@ Window {
         Row {
             visible: tile.isHorizontal
             anchors.fill: parent
-            anchors.leftMargin: 12
+            anchors.leftMargin: window.fullscreen ? 12 : 9
             anchors.rightMargin: 10
-            spacing: 10
+            spacing: 8
 
             Rectangle {
-                width: Math.min(34, parent.height - 20)
+                width: Math.min(window.fullscreen ? 38 : 28, parent.height - 20)
                 height: width
-                radius: 9
+                radius: width / 2
                 anchors.verticalCenter: parent.verticalCenter
-                color: cBg
+                color: tile.active ? "#1f000000" : cTileInner
 
                 Image {
                     anchors.centerIn: parent
@@ -880,14 +1310,14 @@ Window {
             }
 
             Column {
-                width: Math.max(0, parent.width - 44)
+                width: Math.max(0, parent.width - (window.fullscreen ? 52 : 38))
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
 
                 Text {
                     text: tile.tileLabel
                     color: tile.active ? cOnAccent : cText
-                    font.pixelSize: 12
+                    font.pixelSize: window.fullscreen ? 14 : 10
                     font.weight: Font.Medium
                     font.family: "Inter"
                     width: parent.width
@@ -899,7 +1329,7 @@ Window {
                     text: tile.active ? tile.tileSub : "Off"
                     color: tile.active ? cOnAccent : cTextMuted
                     opacity: tile.active ? 0.7 : 1
-                    font.pixelSize: 10
+                    font.pixelSize: window.fullscreen ? 12 : 9
                     font.family: "Inter"
                     width: parent.width
                     elide: Text.ElideRight
@@ -1031,6 +1461,208 @@ Window {
             }
         }
 
+        // Group ("folder"): up to four small toggles in one tile. In edit mode a
+        // tap on a member moves it back out; drop a 1x1 toggle here to add it.
+        Item {
+            id: groupBody
+            visible: tile.groupControl
+            anchors.fill: parent
+            anchors.margins: window.fullscreen ? 10 : 7
+
+            readonly property real gap: window.fullscreen ? 10 : 6
+            readonly property real cell: (width - gap) / 2
+
+            Repeater {
+                model: 4
+                delegate: Rectangle {
+                    id: dot
+                    readonly property var member: index < tile.memberList.length ? tile.memberList[index] : null
+                    x: (index % 2) * (groupBody.cell + groupBody.gap)
+                    y: Math.floor(index / 2) * (groupBody.cell + groupBody.gap)
+                    width: groupBody.cell
+                    height: groupBody.cell
+                    radius: width / 2
+                    visible: member !== null || window.editMode
+                    color: member === null ? "transparent" : (member.on ? cAccent : cTileInner)
+                    border.width: member === null ? 1 : 0
+                    border.color: cTileBorder
+
+                    Image {
+                        visible: parent.member !== null
+                        anchors.centerIn: parent
+                        width: window.fullscreen ? 26 : 18
+                        height: width
+                        source: parent.member ? parent.member.icon : ""
+                        fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 64
+                        sourceSize.height: 64
+                        layer.enabled: true
+                        layer.effect: ColorOverlay {
+                            color: dot.member && dot.member.on ? cOnAccent : cText
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        enabled: !window.editMode && parent.member !== null
+                        onClicked: tile.memberToggled(index)
+                    }
+                }
+            }
+        }
+
+        // Media: now-playing from any MPRIS player.
+        Item {
+            id: mediaBody
+            visible: tile.mediaControl
+            anchors.fill: parent
+            anchors.margins: 12
+
+            Rectangle {
+                id: mediaArt
+                width: window.fullscreen ? 44 : 34
+                height: width
+                radius: 10
+                color: cTileInner
+                Image {
+                    id: artImage
+                    anchors.fill: parent
+                    source: window.mediaArt
+                    fillMode: Image.PreserveAspectCrop
+                    sourceSize.width: 128
+                    asynchronous: true
+                    visible: false
+                }
+                OpacityMask {
+                    anchors.fill: parent
+                    source: artImage
+                    visible: artImage.status === Image.Ready
+                    maskSource: Rectangle { width: mediaArt.width; height: mediaArt.height; radius: mediaArt.radius }
+                }
+            }
+
+            Column {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                Text {
+                    width: parent.width
+                    text: tile.tileLabel
+                    elide: Text.ElideRight
+                    color: cText
+                    font.pixelSize: window.fullscreen ? 14 : 11
+                    font.weight: Font.Medium
+                    font.family: "Inter"
+                }
+                Text {
+                    visible: tile.tileSub !== ""
+                    width: parent.width
+                    text: tile.tileSub
+                    elide: Text.ElideRight
+                    color: cTextMuted
+                    font.pixelSize: window.fullscreen ? 12 : 9
+                    font.family: "Inter"
+                }
+            }
+
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                spacing: window.fullscreen ? 14 : 8
+                Repeater {
+                    model: ["prev", "play", "next"]
+                    delegate: Canvas {
+                        width: window.fullscreen ? 22 : 16
+                        height: width
+                        opacity: modelData === "play" ? 1 : 0.8
+                        Connections {
+                            target: tile
+                            function onActiveChanged() { requestPaint() }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            enabled: !window.editMode
+                            onClicked: tile.mediaAction(modelData)
+                        }
+                        onPaint: {
+                            var c = getContext("2d")
+                            c.clearRect(0, 0, width, height)
+                            c.fillStyle = isDark ? "#f4f4f5" : "#18181b"
+                            var u = width / 22
+                            function tri(x0, dir) {
+                                c.beginPath()
+                                c.moveTo(x0, 4 * u); c.lineTo(x0 + dir * 9 * u, 11 * u); c.lineTo(x0, 18 * u)
+                                c.closePath(); c.fill()
+                            }
+                            if (modelData === "play" && tile.active) {
+                                c.fillRect(5 * u, 4 * u, 4 * u, 14 * u)
+                                c.fillRect(13 * u, 4 * u, 4 * u, 14 * u)
+                            }
+                            else if (modelData === "play") { tri(6 * u, 1) }
+                            else if (modelData === "next") { tri(2 * u, 1); tri(11 * u, 1) }
+                            else { tri(20 * u, -1); tri(11 * u, -1) }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Slider: a frosted pill that fills from the bottom (tall) or left (wide).
+        Item {
+            id: sliderBody
+            visible: tile.sliderControl
+            anchors.fill: parent
+            layer.enabled: tile.sliderControl
+            layer.effect: OpacityMask {
+                maskSource: Rectangle {
+                    width: sliderBody.width
+                    height: sliderBody.height
+                    radius: tile.radius
+                }
+            }
+
+            Rectangle {
+                id: sliderFill
+                color: cAccent
+                width: tile.vertical ? parent.width : parent.width * tile.sliderValue
+                height: tile.vertical ? parent.height * tile.sliderValue : parent.height
+                y: tile.vertical ? parent.height - height : 0
+            }
+
+            Image {
+                id: sliderIcon
+                width: window.fullscreen ? 30 : 20
+                height: width
+                source: tile.tileIcon
+                fillMode: Image.PreserveAspectFit
+                sourceSize.width: 64
+                sourceSize.height: 64
+                x: tile.vertical ? (parent.width - width) / 2 : 16
+                y: tile.vertical ? parent.height - height - 16 : (parent.height - height) / 2
+                layer.enabled: true
+                layer.effect: ColorOverlay {
+                    color: (tile.vertical
+                            ? sliderFill.height > 16 + sliderIcon.height / 2
+                            : sliderFill.width > 16 + sliderIcon.width / 2)
+                        ? cOnAccent : cText
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: !window.editMode
+                preventStealing: true
+                function setFrom(m) {
+                    var v = tile.vertical ? 1 - m.y / height : m.x / width
+                    tile.valueRequested(tile.controlKey, Math.max(0, Math.min(1, v)))
+                }
+                onPressed: setFrom(mouse)
+                onPositionChanged: if (pressed) setFrom(mouse)
+                onReleased: tile.valueFinished()
+            }
+        }
+
         // Edit-mode dragging is separate from the normal toggle MouseArea.
         // preventStealing keeps Flickable from taking a touch/mouse gesture
         // that began on a tile, so moving and resizing remain reliable.
@@ -1047,8 +1679,12 @@ Window {
             property real startY: 0
             property int startColumn: 0
             property int startRow: 0
+            property real pressX: 0
+            property real pressY: 0
 
             onPressed: {
+                pressX = mouse.x
+                pressY = mouse.y
                 tile.dragOffsetX = 0
                 tile.dragOffsetY = 0
                 var point = dragArea.mapToItem(null, mouse.x, mouse.y)
@@ -1092,22 +1728,37 @@ Window {
                         (window.gridUnitHeight + window.gridGap)
                     tile.moveRequested(tile.controlKey, boundedColumn,
                                        boundedRow)
+                    window.mergeTarget = ""
                 } else {
                     tile.dragOffsetX = 0
                     tile.dragOffsetY = 0
+                    window.mergeTarget = (item.kind === "toggle" && item.colSpan === 1
+                        && item.rowSpan === 1)
+                        ? window.groupAt(boundedColumn, boundedRow, tile.controlKey) : ""
                 }
             }
 
             onReleased: {
                 tile.dragOffsetX = 0
                 tile.dragOffsetY = 0
-                tile.moveFinished()
+                var target = window.mergeTarget
+                window.mergeTarget = ""
+                var moved = Math.abs(mouse.x - pressX) + Math.abs(mouse.y - pressY)
+                if (target !== "") {
+                    var key = tile.controlKey
+                    Qt.callLater(function() { window.mergeInto(key, target) })
+                } else if (tile.groupControl && moved < 6) {
+                    var slot = (mouse.y > tile.height / 2 ? 2 : 0) + (mouse.x > tile.width / 2 ? 1 : 0)
+                    tile.memberEjectRequested(slot)
+                } else {
+                    tile.moveFinished()
+                }
             }
         }
 
         Rectangle {
             id: resizeHandle
-            visible: window.editMode
+            visible: window.editMode && !tile.groupControl
             z: 10
             width: 16
             height: 16

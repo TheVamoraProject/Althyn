@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import Qt5Compat.GraphicalEffects
-import com.vamora
+import "../components"
+import lib.vamora.althyn
 
 Window {
     id: notificationWindow
@@ -28,17 +29,28 @@ Window {
     LayerShell.Window.margins.left: Math.max(0, posX)
     LayerShell.Window.margins.top: Math.max(0, posY)
 
+    readonly property bool glass: panelBg.glass
     readonly property color cBg: isDark ? "#18181b" : "#fafafa"
-    readonly property color cTopBar: isDark ? "#27272a" : "#f4f4f5"
-    readonly property color cSurface: isDark ? "#27272a" : "#f4f4f5"
-    readonly property color cHover: isDark ? "#3f3f46" : "#e4e4e7"
-    readonly property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"
+    readonly property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")
+    readonly property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")
+    readonly property color cHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7")
+    readonly property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")
     readonly property color cText: isDark ? "#f4f4f5" : "#18181b"
-    readonly property color cMuted: isDark ? "#a1a1aa" : "#52525b"
+    readonly property color cMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b")
     readonly property color cAccent: isDark ? "#ffffff" : "#18181b"
     readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"
 
     property bool isDark: true
+
+    ThemeManager { id: themeManager }
+
+    Timer {
+        interval: 5000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: isDark = themeManager.refresh()
+    }
 
     // Real notifications, from the compositor's notification service.
     property var items: []
@@ -69,11 +81,20 @@ Window {
 
     Rectangle {
         anchors.fill: parent
-        color: notificationWindow.cBg
+        color: "transparent"
         radius: 24
-        border.width: 1
-        border.color: notificationWindow.cBorder
 
+        PanelBackground {
+            id: panelBg
+            anchors.fill: parent
+            z: -2
+            dark: notificationWindow.isDark
+            radius: 24
+            solid: notificationWindow.cBg
+            border: notificationWindow.cBorder
+            offsetX: Math.max(0, posX)
+            offsetY: Math.max(0, posY)
+        }
         Item {
             anchors.fill: parent
             anchors.margins: 16

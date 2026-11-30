@@ -196,7 +196,7 @@ impl State {
             .insert_source(nrx, |event, _, _| {
                 if let channel::Event::Msg(msg) = event {
                     match msg {
-                        crate::notify::Msg::Notify { n, .. } => crate::notify::show(n),
+                        crate::notify::Msg::Notify(n) => crate::notify::show(n),
                         crate::notify::Msg::Close(id) => {
                             crate::notify::close(id, crate::notify::REASON_CLOSED)
                         }

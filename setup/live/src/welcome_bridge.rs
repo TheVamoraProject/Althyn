@@ -1,4 +1,4 @@
-/// CXX-Qt bridge — exposes WelcomeController to QML under com.vamora.welcome.
+/// CXX-Qt bridge — exposes WelcomeController to QML under lib.vamora.althyn.welcome.
 
 #[cxx_qt::bridge]
 pub mod qobject {

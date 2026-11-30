@@ -12,28 +12,34 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "althyn-bar"
 version = "0.5.0"
 dependencies = [
+ "althyn-common",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
  "image",
  "serde",
- "wayland-client",
- "wayland-protocols-wlr",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "althyn-common"
+version = "0.1.0"
+dependencies = [
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]
 name = "althyn-dock"
 version = "0.1.0"
 dependencies = [
+ "althyn-common",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
- "wayland-client",
- "wayland-protocols-wlr",
  "x11rb",
 ]
 
@@ -41,6 +47,7 @@ dependencies = [
 name = "althyn-home"
 version = "0.1.0"
 dependencies = [
+ "althyn-common",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",

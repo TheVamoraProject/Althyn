@@ -1,5 +1,7 @@
 # althyn-power
 
+<img src="../docs/screenshots/power-menu.png" alt="Power menu" height="300">
+
 Standalone Qt/QML power overlay for the Vamora desktop.
 
 ## Behavior

@@ -31,7 +31,7 @@ impl qobject::BarLuma {
 }
 
 fn sample(x: i32, y: i32, w: i32, h: i32) -> Option<f64> {
-    if !crate::x11maximize::should_use_x11() {
+    if !althyn_common::session::use_x11() {
         return sample_wallpaper(x, y, w, h);
     }
     if std::env::var_os("DISPLAY").is_none() {
@@ -95,8 +95,6 @@ fn sample(x: i32, y: i32, w: i32, h: i32) -> Option<f64> {
 
 use std::sync::OnceLock;
 
-const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/background.jpg";
-
 struct Thumb {
     w: u32,
     h: u32,
@@ -108,8 +106,7 @@ fn wallpaper_thumb() -> Option<&'static Thumb> {
     static THUMB: OnceLock<Option<Thumb>> = OnceLock::new();
     THUMB
         .get_or_init(|| {
-            let path = std::env::var("VAMORA_WALLPAPER").unwrap_or_else(|_| DEFAULT_WALLPAPER.into());
-            let img = image::open(path).ok()?;
+            let img = image::open(crate::device::wallpaper_file()).ok()?;
             let img = img.thumbnail(256, 256).to_rgb8();
             let luma = img
                 .pixels()

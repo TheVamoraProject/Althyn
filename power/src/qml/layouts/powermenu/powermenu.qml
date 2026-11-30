@@ -1,7 +1,7 @@
 import QtQuick
 import Qt5Compat.GraphicalEffects
 import QtQuick.Window
-import com.vamora.powermenu
+import lib.vamora.althyn.powermenu
 
 Window {
     id: window
@@ -258,7 +258,7 @@ Window {
                             // The inset keeps even an unmasked square image
                             // fully inside the outer circular frame.
                             anchors.margins: 14
-                            source: userInfo.pfpPath
+                            source: userInfo.pfp_path
                             fillMode: Image.PreserveAspectCrop
                             smooth: true
                             visible: status === Image.Ready

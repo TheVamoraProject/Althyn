@@ -51,8 +51,6 @@ pub struct Notification {
     /// App icon and (optional) picture, as files.
     pub icon: Option<PathBuf>,
     pub image: Option<PathBuf>,
-    #[allow(dead_code)]
-    pub critical: bool,
 }
 
 pub struct Toast {
@@ -76,7 +74,7 @@ pub struct TextKey {
 pub static TOASTS: Mutex<Vec<Toast>> = Mutex::new(Vec::new());
 
 /// Everything that was shown, newest first, for the status bar's notification
-/// centre (`org.vamora.Notifications`). Closing a toast does not remove it.
+/// centre (`service.vamora.althyn.notifications`). Closing a toast does not remove it.
 #[derive(Clone)]
 pub struct Entry {
     pub id: u32,
@@ -144,7 +142,7 @@ fn history_json() -> String {
 }
 
 pub enum Msg {
-    Notify { n: Notification, #[allow(dead_code)] replaces: u32 },
+    Notify(Notification),
     Close(u32),
 }
 
@@ -155,9 +153,19 @@ pub fn toast_rect(zone: Rectangle<i32, Logical>, index: usize) -> Rectangle<i32,
     Rectangle::new((x, y).into(), (TOAST_W, TOAST_H).into())
 }
 
+/// Toasts are suppressed (history still records) while this flag file exists;
+/// the control center's Do Not Disturb tile creates and removes it.
+fn do_not_disturb() -> bool {
+    std::env::var_os("HOME")
+        .is_some_and(|h| std::path::Path::new(&h).join(".VamoraSys/althyn/statusbar/dnd").exists())
+}
+
 /// Adds or replaces a toast (event-loop side).
 pub fn show(n: Notification) {
     record(&n);
+    if do_not_disturb() {
+        return;
+    }
     let mut toasts = TOASTS.lock().unwrap();
     if let Some(t) = toasts.iter_mut().find(|t| t.n.id == n.id) {
         t.n = n;
@@ -259,8 +267,8 @@ impl Server {
         };
         let icon = notify_icons::resolve_icon(&app_icon);
         let image = notify_icons::hint_image(&hints, id);
-        let n = Notification { id, app: app_name, summary, body: strip_markup(&body), timeout, icon, image, critical };
-        let _ = self.tx.send(Msg::Notify { n, replaces: replaces_id });
+        let n = Notification { id, app: app_name, summary, body: strip_markup(&body), timeout, icon, image };
+        let _ = self.tx.send(Msg::Notify(n));
         id
     }
 
@@ -276,7 +284,7 @@ impl Server {
 /// The status bar's side: read the history, clear it, drop one entry.
 struct VamoraServer;
 
-#[zbus::interface(name = "org.vamora.Notifications")]
+#[zbus::interface(name = "service.vamora.althyn.notifications")]
 impl VamoraServer {
     fn list(&self) -> String {
         history_json()
@@ -315,7 +323,7 @@ pub fn spawn(tx: Sender<Msg>) {
             let built = zbus::blocking::connection::Builder::session()
                 .and_then(|b| b.name("org.freedesktop.Notifications"))
                 .and_then(|b| b.serve_at("/org/freedesktop/Notifications", Server { tx }))
-                .and_then(|b| b.serve_at("/org/vamora/Notifications", VamoraServer))
+                .and_then(|b| b.serve_at("/service/vamora/althyn/notifications", VamoraServer))
                 .and_then(|b| b.build());
             match built {
                 Ok(conn) => {
@@ -410,7 +418,8 @@ mod tests {
             summary: summary.into(),
             body: "line1\nsay \"hi\"".into(),
             timeout: None,
-            critical: false,
+            icon: None,
+            image: None,
         };
         record(&mk(1, "first"));
         record(&mk(2, "second"));
@@ -442,7 +451,6 @@ mod tests {
             timeout,
             icon: None,
             image: None,
-            critical: false,
         };
         show(mk(1, Some(Duration::from_millis(1))));
         show(mk(1, Some(Duration::from_millis(1))));

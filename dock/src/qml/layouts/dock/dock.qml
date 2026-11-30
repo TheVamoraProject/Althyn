@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import "../components"
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     id: window
@@ -28,7 +28,7 @@ Window {
     readonly property int iconSpacing: 10
     readonly property int dockPadding: 10
     readonly property int dockMarginBottom: 10
-    readonly property int slideDuration: 220
+    readonly property int slideDuration: 180
     // Extra space reserved above the bar so DockIcon's hover tooltip has
     // somewhere to render — without this the window is exactly bar-height
     // tall and the tooltip gets clipped by the window's own top edge.
@@ -71,6 +71,20 @@ Window {
 
     DockAutoHide {
         id: autoHide
+    }
+
+    // Phone/tablet: swiping up on the dock opens the start menu.
+    DragHandler {
+        property bool fired: false
+        target: null
+        enabled: dockModel.isTouchDevice()
+        onActiveChanged: if (active) fired = false
+        onTranslationChanged: {
+            if (active && !fired && translation.y < -40 && Math.abs(translation.x) < -translation.y * 0.6) {
+                fired = true
+                dockModel.openStartMenu("maximized")
+            }
+        }
     }
 
     function load() {
@@ -176,7 +190,7 @@ Window {
     // while the dock only has dummy icons. shouldHide() is true whenever
     // the active window is maximized, except when it's althyn-home.
     Timer {
-        interval: 300
+        interval: 80
         running: true
         repeat: true
         onTriggered: window.systemWantsHide = autoHide.shouldHide()
@@ -266,6 +280,7 @@ Window {
                 model: window.apps
 
                 delegate: DockIcon {
+                    id: dockIconItem
                     baseSize: window.iconSize
                     iconSource: modelData.iconPath
                     appName: modelData.appName
@@ -274,7 +289,14 @@ Window {
                     iconCornerRadiusRaw: window.iconCornerRadiusRaw
                     openWindowCount: window.windowStateFor(modelData.execStr).windowCount
                     focusedWindowIndex: window.windowStateFor(modelData.execStr).focusedIndex
-                    onClicked: dockModel.launchApp(modelData.execStr)
+                    onClicked: {
+                        var lr = dockIconItem.launchRect()
+                        var ex = modelData.execStr
+                        var bg = dockIconItem.effectiveBgColor
+                        var oy = window.screen.height - window.height + lr.y
+                        var go = function(ok) { dockModel.noteLaunchOrigin(lr.x, oy, lr.w, lr.h, lr.r, ok, bg); dockModel.launchApp(ex) }
+                        if (!dockIconItem.iconItem.grabToImage(function(res) { go(res.saveToFile(dockModel.launchIconFile())) })) go(false)
+                    }
                 }
             }
         }

@@ -12,9 +12,11 @@ mod handlers;
 mod input;
 mod render;
 mod titlebar;
+mod launch;
 mod notify;
 mod notify_icons;
 mod shell;
+mod shortcut;
 mod state;
 
 use std::process::{Command, Stdio};

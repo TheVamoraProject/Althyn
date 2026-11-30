@@ -280,7 +280,7 @@ impl qobject::SysInfo {
         qs(&hardware_json(&hardware))
     }
 
-    pub fn set_appearance_theme(mut self: Pin<&mut Self>, theme: QString) -> QString {
+    pub fn set_appearance_theme(self: Pin<&mut Self>, theme: QString) -> QString {
         let selected = theme.to_string().trim().to_lowercase();
         if selected != "dark" && selected != "light" {
             return qs("error: theme must be light or dark");

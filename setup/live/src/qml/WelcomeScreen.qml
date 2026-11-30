@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import Qt5Compat.GraphicalEffects
 import QtQuick.Window
-import com.vamora.welcome
+import lib.vamora.althyn.welcome
 
 Window {
     id: root
@@ -311,7 +311,6 @@ Window {
         onTriggered: {
             if (root.helloCharCount < root.greetings[0].hello.length) {
                 root.helloCharCount++
-                charBounce.restart()
             } else {
                 root.introAnimDone = true
                 typewriterTimer.stop()

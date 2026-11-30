@@ -3,6 +3,7 @@
 </p>
 
 # Vamora HomeScreen (X11)
+
 Part of [**VamoraOS**](https://github.com/TheVamoraProject/VamoraOS/) — a Qt6/QML + Rust ([cxx-qt](https://github.com/KDAB/cxx-qt)) desktop/home layer for VamoraOS. This component targets **X11** window managers (developed and tested on Openbox) as a pre-alpha build.
 
 > [!IMPORTANT]

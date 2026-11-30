@@ -82,7 +82,7 @@ impl qobject::UserInfo {
 }
 
 fn current_username() -> String {
-    env::var("USER").unwrap_or_default()
+    login_name()
 }
 
 /// Reads the user's display name from the GECOS field. If no full name is
@@ -125,27 +125,65 @@ fn find_full_name() -> String {
     user
 }
 
+/// Login name: $USER, $LOGNAME, then the passwd entry of the current uid
+/// (compositor-launched sessions often have neither variable set).
+fn login_name() -> String {
+    for key in ["USER", "LOGNAME"] {
+        if let Ok(v) = env::var(key) {
+            if !v.is_empty() {
+                return v;
+            }
+        }
+    }
+    let uid = std::fs::read_to_string("/proc/self/status").ok().and_then(|st| {
+        st.lines()
+            .find(|l| l.starts_with("Uid:"))
+            .and_then(|l| l.split_whitespace().nth(1).map(String::from))
+    });
+    if let (Some(uid), Ok(passwd)) = (uid, std::fs::read_to_string("/etc/passwd")) {
+        for line in passwd.lines() {
+            let f: Vec<&str> = line.split(':').collect();
+            if f.get(2).copied() == Some(uid.as_str()) {
+                return f[0].to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn home_dir() -> String {
+    if let Ok(h) = env::var("HOME") {
+        if !h.is_empty() {
+            return h;
+        }
+    }
+    let user = login_name();
+    format!("/home/{}", user)
+}
+
 /// Checks the common places a Linux profile picture actually lives, in
 /// priority order, and returns a file:// URL QML's Image can load directly.
-/// Falls back to the bundled account.svg if the user has no pfp set.
+/// A candidate only counts if it can really be opened and is not empty
+/// (AccountsService icons are sometimes unreadable). Falls back to the
+/// bundled account.svg if the user has no pfp set.
 fn find_pfp_path() -> String {
-    let user = env::var("USER").unwrap_or_default();
-    let home = env::var("HOME").unwrap_or_default();
+    let user = login_name();
+    let home = home_dir();
 
     let candidates = [
-        // AccountsService — what GNOME/Budgie's user switcher actually reads
-        format!("/var/lib/AccountsService/icons/{}", user),
-        // classic dotfile convention (some DMs/greeters use this)
         format!("{}/.face", home),
         format!("{}/.face.icon", home),
+        // AccountsService — what GNOME/Budgie's user switcher actually reads
+        format!("/var/lib/AccountsService/icons/{}", user),
     ];
 
     for candidate in candidates {
-        if PathBuf::from(&candidate).exists() {
-            return format!("file://{}", candidate);
+        if let Ok(meta) = std::fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() > 0 && std::fs::File::open(&candidate).is_ok() {
+                return format!("file://{}", candidate);
+            }
         }
     }
 
-    // fallback: your existing bundled icon, unchanged
     "qrc:/assets/icons/account.svg".to_string()
 }

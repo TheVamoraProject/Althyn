@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import Qt5Compat.GraphicalEffects
-import com.vamora
+import lib.vamora.althyn
 
 Item {
     id: tile

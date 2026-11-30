@@ -60,8 +60,8 @@ impl State {
             return;
         };
 
-        // The only compositor-level shortcuts in the base are the kernel-style
-        // VT switches (Ctrl+Alt+F1..F12), which are meaningless on a nested
+        // Compositor-level shortcuts: the start-menu key (shortcut.rs) and the
+        // kernel-style VT switches (Ctrl+Alt+F1..F12), meaningless on a nested
         // window but essential on real hardware. Everything else goes to the
         // focused client.
         let vt = keyboard.input::<u32, _>(
@@ -70,8 +70,11 @@ impl State {
             key_state,
             serial,
             time,
-            |_, _, handle| {
+            |_, modifiers, handle| {
                 let sym = handle.modified_sym().raw();
+                if crate::shortcut::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt) {
+                    return FilterResult::Intercept(0);
+                }
                 if key_state == KeyState::Pressed
                     && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym)
                 {
@@ -81,7 +84,7 @@ impl State {
                 }
             },
         );
-        if let Some(vt) = vt {
+        if let Some(vt) = vt.filter(|vt| *vt > 0) {
             self.backend.switch_vt(vt as i32);
         }
     }

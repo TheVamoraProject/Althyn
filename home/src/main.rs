@@ -5,21 +5,8 @@ mod x11below;
 
 const HOMESCREEN_TITLE: &str = "Vamora Homescreen";
 
-/// Session type, following the Runner: `--run-x11` means X11 (Openbox); no
-/// flag means the Wayland session. On Wayland, Qt must load the layer-shell
-/// integration (LayerShellQt) *before* the application object exists, so
-/// the windows' `LayerShell.Window.*` properties in QML take effect.
-fn session_is_x11() -> bool {
-    let run_x11 = std::env::args().skip(1).any(|arg| arg == "--run-x11");
-    if !run_x11 && std::env::var_os("QT_WAYLAND_SHELL_INTEGRATION").is_none() {
-        // SAFETY: called first thing in main(), before any threads exist.
-        unsafe { std::env::set_var("QT_WAYLAND_SHELL_INTEGRATION", "layer-shell") };
-    }
-    run_x11
-}
-
 fn main() {
-    let run_x11 = session_is_x11();
+    let run_x11 = althyn_common::session::init();
 
     let mut app = QGuiApplication::new();
     let mut engine = QQmlApplicationEngine::new();

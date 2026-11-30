@@ -4,13 +4,13 @@ import Qt5Compat.GraphicalEffects
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import "../components"
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     id: window
     visible: true
     width: screen.width
-    height: 30
+    height: deviceInfo.statusbarSize()
     title: "Vamora StatusBar"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
@@ -47,6 +47,63 @@ Window {
         item.posY = py
     }
 
+    function closePanels() {
+        calendarLoader.active = false
+        quickSettingsLoader.active = false
+        notificationLoader.active = false
+        trayLoader.active = false
+    }
+
+    // mode: "popup" (under the Vamora button), "center" or "maximized".
+    function openStartMenu(mode) {
+        closePanels()
+        startMenu.active = true
+        var m = startMenu.item
+        if (mode === "center")
+            placePopup(m, Math.round((Screen.width - m.width) / 2), Math.round((Screen.height - m.height) / 2))
+        else
+            placePopup(m, window.x + 8, window.y + window.height + 6)
+        if (mode === "maximized") {
+            m.statusBarHeight = window.height
+            m.toggleMaximize()
+        }
+        m.requestActivate()
+    }
+
+    MenuApi { id: menuApi }
+    // Colour an app asked for over D-Bus (service.vamora.althyn.statusbar); "" = shell default.
+    property string overrideColor: ""
+    readonly property bool hasOverride: overrideColor !== "" && !panelOpen
+    readonly property bool overrideDark: {
+        if (overrideColor === "") return false
+        var c = Qt.color(overrideColor)
+        return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) < 0.5
+    }
+
+    Timer {
+        interval: 150
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            var bar = String(menuApi.takeBar())
+            if (bar !== "") {
+                var bp = bar.split(" ")
+                window.overrideColor = bp[0] === "color" ? bp[1] : ""
+            }
+            var request = String(menuApi.take())
+            if (request === "")
+                return
+            var parts = request.split(" ")
+            if (parts[0] === "close")
+                startMenu.active = false
+            else if (parts[0] === "toggle" && startMenu.active)
+                startMenu.active = false
+            else
+                openStartMenu(parts[1])
+        }
+    }
+
     function openQuickSettings() {
         if (quickSettingsLoader.active) {
             quickSettingsLoader.active = false
@@ -56,9 +113,10 @@ Window {
             notificationLoader.active = false
             trayLoader.active = false
             quickSettingsLoader.active = true
+            var full = quickSettingsLoader.item.fullscreen
             placePopup(quickSettingsLoader.item,
-                window.x + window.width - quickSettingsLoader.item.width - window.sideInset,
-                window.y + window.height + 6)
+                full ? 0 : window.x + window.width - quickSettingsLoader.item.width - window.sideInset,
+                full ? window.y + window.height : window.y + window.height + 6)
         }
     }
 
@@ -99,7 +157,7 @@ Window {
     }
     property bool appMaximized: false
     Timer {
-        interval: 300
+        interval: 60
         running: true
         repeat: true
         triggeredOnStart: true
@@ -115,7 +173,13 @@ Window {
         id: barLuma
     }
     property bool underDark: false
-    readonly property bool effDark: window.appMaximized ? isDark : window.underDark
+    // Full-screen control center (phones): the bar stays visible on top of the same blurred backdrop.
+    readonly property bool ccOpen: quickSettingsLoader.item !== null
+        && quickSettingsLoader.item.visible && quickSettingsLoader.item.fullscreen
+    readonly property bool menuMax: startMenu.item !== null && startMenu.item.isMaximized
+    // A full-screen panel is open under the bar: the bar shows the same backdrop.
+    readonly property bool panelOpen: ccOpen || menuMax
+    readonly property bool effDark: window.hasOverride ? window.overrideDark : ((window.panelOpen || window.appMaximized) ? isDark : window.underDark)
     Timer {
         interval: 500
         running: !window.appMaximized
@@ -161,6 +225,8 @@ Window {
     // notifies dependents on assignment, regardless of what's happening on
     // the Rust side.
     property bool isDark: true
+    property string panelStyle: "tint"
+    property color accentColor: "#2563eb"
 
     // Same trick for the network indicators: mirror the Rust values into
     // plain QML properties on every refresh so the icons always update.
@@ -205,16 +271,42 @@ Window {
         triggeredOnStart: true
         onTriggered: {
             isDark = themeManager.refresh()
+            panelStyle = themeManager.panelStyle()
+            accentColor = themeManager.accentColor()
         }
     }
 
     Rectangle {
         id: dock
         anchors.fill: parent
-        color: window.appMaximized ? cBarBg : "transparent"
-        Behavior on color { ColorAnimation { duration: 150 } }
+        // Bar states: see statusbar/README.md ("Status bar states"). While a panel is open the
+        // base stays transparent and the panel overlay below paints the bar, so it can never
+        // look like a separate component.
+        color: window.hasOverride ? window.overrideColor : ((window.appMaximized && !window.panelOpen) ? cBarBg : "transparent")
+        Behavior on color { ColorAnimation { duration: 120 } }
         radius: 0
         border.width: 0
+
+        GlassBackdrop {
+            anchors.fill: parent
+            visible: window.panelOpen && panelStyle !== "normal"
+            opacity: window.menuMax ? startMenu.item.openProgress : 1
+            tinted: panelStyle === "tint" || panelStyle === "accent"
+            accent: panelStyle === "accent" ? accentColor : "transparent"
+            dark: isDark
+            source: "file://" + deviceInfo.wallpaperPath()
+        }
+        // Panel open (maximized start menu / full-screen control centre): the bar wears the
+        // panel's own top colour. Phone: the panel is one flat colour, so the bar is that colour.
+        // Desktop start menu: the menu's title-bar colour. Fades in with the panel's slide-up.
+        Rectangle {
+            anchors.fill: parent
+            visible: window.panelOpen
+            opacity: window.menuMax ? startMenu.item.openProgress : 1
+            color: window.phoneOrTablet
+                ? (panelStyle !== "normal" ? "transparent" : (isDark ? "#18181b" : "#fafafa"))
+                : (panelStyle !== "normal" ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5"))
+        }
 
         // Touch-first devices: swipe down from the top edge — left half opens
         // the notification centre, right half opens the control centre.
@@ -270,12 +362,7 @@ Window {
                         if ( startMenu.active ) {
                         startMenu.active = false;
                         } else {
-                        calendarLoader.active = false;   // force the other one shut first
-                        quickSettingsLoader.active = false;
-                        notificationLoader.active = false;
-                        trayLoader.active = false;
-                        startMenu.active = true;
-                        placePopup(startMenu.item, window.x + 8, window.y + window.height + 6)
+                        openStartMenu("popup")
                         }
                     }
                     Image {

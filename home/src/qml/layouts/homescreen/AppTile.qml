@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Window
 import Qt5Compat.GraphicalEffects
-import com.vamora
+import lib.vamora.althyn
 
 Item {
     id: tile
@@ -47,6 +47,12 @@ Item {
     property int tileSpanH: 1
 
     signal clicked()
+    // Icon rectangle in window coordinates, for the open animation.
+    property var iconItem: iconSlot
+    function launchRect() {
+        var p = iconSlot.mapToItem(null, 0, 0)
+        return { x: p.x, y: p.y, w: iconSlot.width, h: iconSlot.height, r: iconSlot.radiusFor(Math.min(iconSlot.width, iconSlot.height)) }
+    }
     signal rightClicked(real x, real y)
 
     readonly property bool hasApp: appName !== ""

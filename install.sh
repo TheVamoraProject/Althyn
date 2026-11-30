@@ -28,8 +28,9 @@
 # Anything installed under the previous names (vamora-dock, vamora-homescreen,
 # vamora-statusbar, ...) is removed so nothing stale is left on PATH.
 # Sessions -> /usr/share/xsessions/vamora.desktop
-#             /usr/share/wayland-sessions/com.vamora.althyn.desktop
+#             /usr/share/wayland-sessions/session.vamora.althyn.desktop
 # Wallpapers -> /etc/VamoraSys/wallpapers/
+# Control center tiles -> /etc/VamoraSys/althyn/statusbar/controlcenter/tiles/
 #
 # `vamorasys` itself is a separate component and is expected to already
 # be on PATH — this script only checks for it and warns, it doesn't try
@@ -217,14 +218,20 @@ if [ "$WITH_COMPOSITOR" -eq 1 ]; then
   put "$COMPOSITOR_DIR/target/release/$COMPOSITOR_BIN" "/usr/local/bin/$COMPOSITOR_BIN" 755
 fi
 put "runner/althyn" "/usr/local/bin/althyn" 755
+put "runner/althyn-startmenu" "/usr/local/bin/althyn-startmenu" 755
 
 echo "install.sh: installing session files"
 put "runner/x11/vamora.desktop" "/usr/share/xsessions/vamora.desktop" 644
-put "runner/wayland/com.vamora.althyn.desktop" "/usr/share/wayland-sessions/com.vamora.althyn.desktop" 644
+put "runner/wayland/session.vamora.althyn.desktop" "/usr/share/wayland-sessions/session.vamora.althyn.desktop" 644
 
 echo "install.sh: installing wallpapers"
 for f in branding/wallpapers/*; do
   put "$f" "/etc/VamoraSys/wallpapers/$(basename "$f")" 644
+done
+
+echo "install.sh: installing control center tile providers"
+for f in statusbar/tiles/*.json; do
+  put "$f" "/etc/VamoraSys/althyn/statusbar/controlcenter/tiles/$(basename "$f")" 644
 done
 
 # Small breadcrumb for "did this get updated, and when" — not required to

@@ -1,6 +1,6 @@
 [Widget]
 Name=Weather
-Id=com.vamora.weather
+Id=widget.vamora.weather
 Package=Weather
 Vamify=true
 

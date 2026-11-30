@@ -2,6 +2,7 @@
 [workspace]
 resolver = "3"
 members = [
+    "common",
     "dock",
     "home",
     "launcher",

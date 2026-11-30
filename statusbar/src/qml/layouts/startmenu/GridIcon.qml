@@ -6,6 +6,7 @@ Button {
     implicitWidth: 80
     implicitHeight: 80
 
+    property var iconItem: iconSlot
     property string appName: ""
     property string iconPath: ""
     property string execStr: ""

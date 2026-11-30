@@ -29,6 +29,11 @@ pub struct WindowData {
     pub placed: bool,
     /// When the window first appeared (drives the open animation).
     pub opened_at: Option<std::time::Instant>,
+    /// Icon this window was launched from (output coordinates) and its corner
+    /// radius in logical px: the open animation grows the window out of it.
+    pub open_from: Option<crate::launch::Hint>,
+    /// Last drawn rectangle (titlebar included), kept for the close animation.
+    pub last_rect: Option<Rectangle<i32, Logical>>,
     /// Geometry to return to when leaving maximized / fullscreen.
     pub restore: Option<Rectangle<i32, Logical>>,
     /// Handle announced through ext-foreign-toplevel-list.
@@ -98,7 +103,9 @@ impl State {
         {
             let mut data = window_data(window).borrow_mut();
             data.placed = true;
-            data.opened_at = Some(std::time::Instant::now());
+            data.opened_at = Some(crate::launch::clock());
+            data.open_from = crate::launch::take_hint();
+            tracing::info!(hint = data.open_from.is_some(), icon = data.open_from.as_ref().is_some_and(|h| h.icon.is_some()), "window placed");
         }
     }
 

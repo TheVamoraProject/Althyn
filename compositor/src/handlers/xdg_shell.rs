@@ -71,6 +71,16 @@ impl XdgShellHandler for State {
         if let Some(handle) = window_data(&window).borrow_mut().foreign.take() {
             handle.send_closed();
         }
+        if let Some(hint) = window_data(&window).borrow().open_from.clone()
+            && !hint.fade
+            && hint.page.is_none_or(|p| crate::launch::home_page() == Some(p))
+            && let Some(rect) = window_data(&window).borrow().last_rect
+        {
+            let corner = if crate::render::is_self_decorated(&crate::render::app_id(&window)) { 0.0 } else { 12.0 };
+            crate::launch::CLOSING.with(|c| {
+                c.borrow_mut().push(crate::launch::Closing { rect, corner, expanded: crate::render::is_expanded(&window), hint, at: crate::launch::clock() })
+            });
+        }
         self.space.unmap_elem(&window);
 
         if had_focus && !self.focus_exclusive_layer() {

@@ -223,7 +223,35 @@ impl State {
                 &elements,
                 CLEAR_COLOR,
             ) {
-                Ok(result) => result.damage.cloned(),
+                Ok(result) => {
+                    let damaged = result.damage.cloned();
+                    // ALTHYN_DUMP=<dir>: write every changed frame as a PNG (for
+                    // recording animations with the virtual clock, ALTHYN_VCLOCK)
+                    if damaged.is_some()
+                        && let Some(dir) = std::env::var_os("ALTHYN_DUMP")
+                    {
+                        use smithay::backend::renderer::ExportMem;
+                        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                        let region = smithay::utils::Rectangle::<i32, smithay::utils::Buffer>::from_size((size.w, size.h).into());
+                        if let Ok(map) = renderer.copy_framebuffer(&framebuffer, region, smithay::backend::allocator::Fourcc::Abgr8888)
+                        {
+                            let flipped = smithay::backend::renderer::TextureMapping::flipped(&map);
+                            if let Ok(bytes) = renderer.map_texture(&map) {
+                                let (w, h) = (size.w as usize, size.h as usize);
+                                let mut px = Vec::with_capacity(bytes.len());
+                                for row in 0..h {
+                                    let r = if flipped { h - 1 - row } else { row };
+                                    px.extend_from_slice(&bytes[r * w * 4..(r + 1) * w * 4]);
+                                }
+                                if let Some(img) = image::RgbaImage::from_raw(w as u32, h as u32, px) {
+                                    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    let _ = img.save(std::path::Path::new(&dir).join(format!("f{n:05}.png")));
+                                }
+                            }
+                        }
+                    }
+                    damaged
+                }
                 Err(err) => {
                     warn!("render error: {err}");
                     None

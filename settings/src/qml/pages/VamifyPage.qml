@@ -102,6 +102,7 @@ Item {
     property string fontSize: "16"
     property string iconThemeName: "default"
     property string primaryColor: "#2563eb"
+    property string panelStyle: "tint"
     property string secondaryColor: "#0ea5e9"
     property string successColor: "#16a34a"
     property string warningColor: "#f59e0b"
@@ -163,6 +164,7 @@ Item {
             fontSize = readSetting("appearance.font_size", fontSize)
             iconThemeName = readSetting("appearance.icon_theme", iconThemeName)
             primaryColor = readSetting("appearance.primary_color", primaryColor)
+            panelStyle = readSetting("appearance.panel_style", panelStyle)
             secondaryColor = readSetting("appearance.secondary_color", secondaryColor)
             successColor = readSetting("appearance.success_color", successColor)
             warningColor = readSetting("appearance.warning_color", warningColor)
@@ -1405,6 +1407,58 @@ Item {
                         }
                     }
                     Card {
+                        implicitHeight: panelContent.implicitHeight + 24
+                        content: Column {
+                            id: panelContent
+                            Layout.fillWidth: true
+                            Layout.margins: 16
+                            spacing: 12
+
+                            Text {
+                                text: "Panel background"
+                                color: pageMuted
+                                font { pixelSize: 11; weight: Font.Medium }
+                            }
+
+                            Row {
+                                spacing: 8
+                                Repeater {
+                                    model: [
+                                        { value: "normal", label: "Normal" },
+                                        { value: "blur", label: "Blurred" },
+                                        { value: "tint", label: "Tinted" },
+                                        { value: "accent", label: "Accent" }
+                                    ]
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        readonly property bool isSelected: vamifyPage.panelStyle === modelData.value
+                                        width: 80; height: 36; radius: 10
+                                        color: isSelected ? vamifyPage.accentColor : pageHover
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: parent.modelData.label
+                                            color: parent.isSelected ? "#ffffff" : pageText
+                                            font { pixelSize: 12; weight: Font.Medium }
+                                        }
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: vamifyPage.setStringSetting("appearance.panel_style", "panelStyle", parent.modelData.value)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Text {
+                                width: parent.width
+                                wrapMode: Text.WordWrap
+                                text: "Start menu, calendar, notifications, tray and control center. Tinted blurs the wallpaper and follows light or dark mode; Accent also adds your accent color."
+                                color: pageMuted
+                                font.pixelSize: 11
+                            }
+                        }
+                    }
+                    Card {
                         implicitHeight: appearanceMore.implicitHeight
                         content: Column {
                             id: appearanceMore
@@ -1989,7 +2043,7 @@ Item {
                     }
                     LabeledSlider {
                         label: "Statusbar size"; valueText: Math.round(vamifyPage.statusbarSize) + "px"
-                        value: vamifyPage.statusbarSize; fromVal: 20; toVal: 48; stepVal: 1
+                        value: vamifyPage.statusbarSize; fromVal: 29; toVal: 96; stepVal: 1
                         onMoved: function(v) { vamifyPage.setNumberSetting("statusbar.size", "statusbarSize", v) }
                     }
                 }

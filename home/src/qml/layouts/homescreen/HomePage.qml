@@ -8,6 +8,7 @@ Item {
     property color textColor: "#f4f4f5"
     property color hoverColor: "#26f4f4f5"
     signal launch(string execStr)
+    signal launchFrom(real x, real y, real w, real h, real r, var item, string execStr, string bg)
     signal itemChanged(var item)
     signal appRightClicked(real x, real y, var itemData)
     signal bgRightClicked(real x, real y)
@@ -214,6 +215,7 @@ Item {
             Component {
                 id: appTileComponent
                 AppTile {
+                    id: tileItem
                     appName: itemData.appName || (itemData.type === "folder" ? (itemData.name || "Folder") : "")
                     iconPath: itemData.type === "folder" ? "../../assets/icons/folder.svg" : (itemData.iconPath || "../../assets/icons/unknown.svg")
                     directRound: !!itemData.directRound || !itemData.iconPath
@@ -223,7 +225,10 @@ Item {
                     tileSpanH: itemData.height || 1
                     textColor: page.textColor; hoverColor: page.hoverColor
                     onClicked: {
-                        if (itemData.type === "app") page.launch(itemData.execStr || "")
+                        if (itemData.type === "app") {
+                            var lr = tileItem.launchRect()
+                            page.launchFrom(lr.x, lr.y, lr.w, lr.h, lr.r, tileItem.iconItem, itemData.execStr || "", tileItem.effectiveBgColor)
+                        }
                         else if (itemData.type === "folder") page.openFolder(itemData.path || "")
                     }
                     onRightClicked: function(px,py) { page.appRightClicked(px,py,itemData) }

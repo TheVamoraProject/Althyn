@@ -38,6 +38,7 @@
         <file>assets/icons/volume/off.svg</file>
         <file>assets/icons/maximize.svg</file>
         <file>assets/icons/minimize.svg</file>
+        <file>assets/icons/stackview.svg</file>
         <file>assets/icons/restore.svg</file>
         <file>assets/icons/battery/battery-charging.svg</file>
         <file>assets/icons/battery/battery-full.svg</file>
@@ -56,6 +57,8 @@
         <file>assets/icons/bluetooth.svg</file>
         <file>assets/icons/wifi/wifi-high.svg</file>
         <file>assets/icons/wifi/wifi-low.svg</file>
+        <file>assets/icons/airplane.svg</file>
+        <file>assets/icons/hotspot.svg</file>
         <file>assets/icons/wifi/wifi-off.svg</file>
         <file>assets/icons/wifi/wifi-zero.svg</file>
         <file>assets/icons/wifi/wifi.svg</file>

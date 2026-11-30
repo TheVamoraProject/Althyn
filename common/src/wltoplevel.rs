@@ -1,19 +1,8 @@
 //! Wayland window tracking through `wlr-foreign-toplevel-management`.
 //!
-//! The Wayland counterpart of what `x11maximize.rs` reads from EWMH: the list
-//! of application windows, which one is active, whether it is maximized, and
-//! a way to activate one. It is used when the session is not X11; the compositor
-//! (althyn-core, or any other compositor that implements it) provides the protocol.
-//!
-//! A background thread keeps a snapshot up to date; callers only ever read
-//! the snapshot, so the QML side never blocks on the socket. If there is no
-//! Wayland display or the compositor lacks the protocol, the snapshot stays
-//! empty and everything degrades to "no windows" (the Dock stays visible).
-//!
-//! This file is identical in the Dock and StatusBar crates (like the x11
-//! modules, it is duplicated rather than shared), so each crate only uses
-//! part of it.
-#![allow(dead_code)]
+//! A background thread keeps a snapshot of the compositor's windows; callers only
+//! read it, so the QML side never blocks. Without a Wayland display or the
+//! protocol the snapshot stays empty ("no windows").
 
 use std::sync::{Arc, Mutex, OnceLock};
 

@@ -19,6 +19,17 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "launchApp"]
         fn launch_app(self: &AppList, exec: &QString);
+        /// Reports the launched icon's rectangle (output coordinates) and corner
+        /// radius to the compositor for the open animation.
+        #[qinvokable]
+        #[cxx_name = "noteLaunchOrigin"]
+        fn note_launch_origin(self: &AppList, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString);
+
+        /// Where the shell saves a snapshot of the launched icon (PNG).
+        #[qinvokable]
+        #[cxx_name = "launchIconFile"]
+        fn launch_icon_file(self: &AppList) -> QString;
+
 
         /// Copies a .desktop file to ~/Desktop/.
         #[qinvokable]
@@ -53,6 +64,15 @@ pub mod qobject {
         /// Reads `icons.corner_radius` (0-32, 32 = full circle) from
         /// VamoraSys once at startup, same as the launcher and
         /// homescreen.
+        /// `startmenu.animation` (1 or higher).
+        #[qinvokable]
+        #[cxx_name = "getStartMenuAnimation"]
+        fn get_start_menu_animation(self: &AppList) -> i32;
+
+        #[qinvokable]
+        #[cxx_name = "getHomescreenGrid"]
+        fn get_homescreen_grid(self: &AppList) -> QString;
+
         #[qinvokable]
         #[cxx_name = "getIconCornerRadius"]
         fn get_icon_corner_radius(self: &AppList) -> QString;
@@ -71,6 +91,9 @@ impl qobject::AppList {
         let apps = scan_desktop_files();
         QString::from(apps_to_json(&apps).as_str())
     }
+
+    pub fn note_launch_origin(&self, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString) { write_launch_origin(x, y, w, h, radius, has_icon, &bg.to_string()); }
+    pub fn launch_icon_file(&self) -> QString { QString::from(launch_dir().join("vamora-launch.png").to_string_lossy().as_ref()) }
 
     pub fn launch_app(&self, exec: &QString) {
         let raw = format!("{}", exec);
@@ -169,6 +192,20 @@ impl qobject::AppList {
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::write(path, format!("{}", layout));
+    }
+
+    pub fn get_start_menu_animation(&self) -> i32 {
+        althyn_common::shell::setting_int("startmenu.animation", 1).max(1)
+    }
+
+    /// `homescreen.grid` ("COLSxROWS") from VamoraSys, default "4x6".
+    pub fn get_homescreen_grid(&self) -> QString {
+        let raw = Command::new("vamorasys").args(["settings", "get", "homescreen.grid"]).output().ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default();
+        let valid = raw.split_once('x').is_some_and(|(c, r)| c.parse::<u32>().is_ok() && r.parse::<u32>().is_ok());
+        QString::from(if valid { raw.as_str() } else { "4x6" })
     }
 
     pub fn get_icon_corner_radius(&self) -> QString {
@@ -465,4 +502,16 @@ fn pack_is_vamora(icon_url: &str) -> bool {
     std::fs::read_to_string(format!("/usr/share/icons/{theme}/index.theme")).map(|s| {
         s.lines().any(|l| { let l = l.trim(); l.eq_ignore_ascii_case("VamoraPackage=true") })
     }).unwrap_or(false)
+}
+
+/// Tells the compositor which icon an app is being launched from, so its
+/// window can grow out of it. Output coordinates, corner radius in px.
+fn launch_dir() -> std::path::PathBuf { std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())) }
+
+fn write_launch_origin(x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &str) {
+    if ![x, y, w, h, radius].iter().all(|v| v.is_finite()) { return }
+    let mut parts = bg.split_whitespace();
+    let color: String = parts.next().unwrap_or("").trim_start_matches('#').chars().filter(char::is_ascii_hexdigit).collect();
+    let tail = if parts.next() == Some("fade") { " fade" } else { "" };
+    let _ = std::fs::write(launch_dir().join("vamora-launch"), format!("{} {} {} {} {} {} {}{}\n", x.round(), y.round(), w.round(), h.round(), radius, has_icon as u8, color, tail));
 }

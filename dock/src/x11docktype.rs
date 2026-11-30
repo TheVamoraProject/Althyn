@@ -33,7 +33,7 @@ pub fn mark_as_dock(title: &'static str) {
     // Wayland client. In that case this dock is not present in the X11
     // client list, so do not spend six seconds retrying or emit a misleading
     // X11 warning. The X11 runner explicitly selects xcb when needed.
-    if !should_use_x11() {
+    if !althyn_common::session::use_x11() {
         return;
     }
 
@@ -46,28 +46,6 @@ pub fn mark_as_dock(title: &'static str) {
             );
         }
     });
-}
-
-fn should_use_x11() -> bool {
-    let qt_platform = std::env::var("QT_QPA_PLATFORM")
-        .unwrap_or_default()
-        .to_lowercase();
-    if qt_platform == "wayland" || qt_platform.starts_with("wayland-") {
-        return false;
-    }
-
-    if qt_platform == "xcb" {
-        return std::env::var_os("DISPLAY").is_some();
-    }
-
-    if std::env::var("XDG_SESSION_TYPE")
-        .unwrap_or_default()
-        .eq_ignore_ascii_case("wayland")
-    {
-        return false;
-    }
-
-    std::env::var_os("DISPLAY").is_some()
 }
 
 fn try_mark_as_dock(title: &str) -> Result<(), Box<dyn std::error::Error>> {

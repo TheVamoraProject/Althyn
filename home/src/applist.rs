@@ -14,6 +14,21 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getGrid"]
         fn get_grid(self: &AppList) -> QString;
+        /// `statusbar.size` in px (minimum 29, no maximum).
+        #[qinvokable]
+        #[cxx_name = "statusbarSize"]
+        fn statusbar_size(self: &AppList) -> i32;
+        /// Phone or tablet: swiping up opens the start menu.
+        #[qinvokable]
+        #[cxx_name = "isTouchDevice"]
+        fn is_touch_device(self: &AppList) -> bool;
+        #[qinvokable]
+        #[cxx_name = "openStartMenu"]
+        fn open_start_menu(self: &AppList, mode: &QString);
+        /// `homescreen.unlock_animation` (1 or higher).
+        #[qinvokable]
+        #[cxx_name = "unlockAnimation"]
+        fn unlock_animation(self: &AppList) -> i32;
         #[qinvokable]
         #[cxx_name = "loadLayout"]
         fn load_layout(self: &AppList) -> QString;
@@ -23,6 +38,23 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "launchApp"]
         fn launch_app(self: &AppList, exec: &QString);
+        /// Reports the launched icon's rectangle (output coordinates) and corner
+        /// radius to the compositor for the open animation.
+        #[qinvokable]
+        #[cxx_name = "noteLaunchOrigin"]
+        fn note_launch_origin(self: &AppList, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString);
+
+        /// Tells the compositor which page is showing, so a closing app only
+        /// flies back to its icon when that icon is still visible.
+        #[qinvokable]
+        #[cxx_name = "notePage"]
+        fn note_page(self: &AppList, page: i32);
+
+        /// Where the shell saves a snapshot of the launched icon (PNG).
+        #[qinvokable]
+        #[cxx_name = "launchIconFile"]
+        fn launch_icon_file(self: &AppList) -> QString;
+
         #[qinvokable]
         #[cxx_name = "removeApp"]
         fn remove_app(self: &AppList, desktop_path: &QString);
@@ -63,6 +95,10 @@ pub struct AppListRust;
 
 impl qobject::AppList {
     pub fn get_apps_json(&self) -> QString { QString::from(apps_to_json(&scan_desktop_dir()).as_str()) }
+    pub fn statusbar_size(&self) -> i32 { althyn_common::shell::statusbar_size() }
+    pub fn is_touch_device(&self) -> bool { althyn_common::shell::is_touch_form() }
+    pub fn open_start_menu(&self, mode: &QString) { althyn_common::shell::open_start_menu(&mode.to_string()) }
+    pub fn unlock_animation(&self) -> i32 { althyn_common::shell::setting_int("homescreen.unlock_animation", 1).max(1) }
     pub fn get_grid(&self) -> QString {
         let output = Command::new("vamorasys").args(["settings", "get", "homescreen.grid"]).output();
         let raw = output.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
@@ -71,6 +107,10 @@ impl qobject::AppList {
     }
     pub fn load_layout(&self) -> QString { QString::from(read_layout().as_deref().unwrap_or("") ) }
     pub fn save_layout(&self, json: &QString) { let _ = write_layout(&format!("{}", json)); }
+    pub fn note_launch_origin(&self, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString) { write_launch_origin(x, y, w, h, radius, has_icon, &bg.to_string()); }
+    pub fn note_page(&self, page: i32) { let _ = std::fs::write(launch_dir().join("vamora-home-page"), format!("{}\n", page)); }
+    pub fn launch_icon_file(&self) -> QString { QString::from(launch_dir().join("vamora-launch.png").to_string_lossy().as_ref()) }
+
     pub fn launch_app(&self, exec: &QString) {
         let cleaned = clean_exec(&format!("{}", exec)); let mut parts = cleaned.split_whitespace();
         if let Some(bin) = parts.next() { let _ = Command::new(bin).args(parts).spawn(); }
@@ -124,7 +164,7 @@ struct App { name: String, icon_path: String, exec: String, desktop_path: String
 //   [Widget]
 //   Name=Clock
 //   Id=clock
-//   Package=com.vamora.clock
+//   Package=widget.vamora.clock
 //   Version=1.0
 //
 //   [UI]
@@ -424,4 +464,16 @@ fn pack_is_vamora(icon_url: &str) -> bool {
     std::fs::read_to_string(format!("/usr/share/icons/{theme}/index.theme")).map(|s| {
         s.lines().any(|l| { let l = l.trim(); l.eq_ignore_ascii_case("VamoraPackage=true") })
     }).unwrap_or(false)
+}
+
+/// Tells the compositor which icon an app is being launched from, so its
+/// window can grow out of it. Output coordinates, corner radius in px.
+fn launch_dir() -> std::path::PathBuf { std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())) }
+
+fn write_launch_origin(x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &str) {
+    if ![x, y, w, h, radius].iter().all(|v| v.is_finite()) { return }
+    let mut parts = bg.split_whitespace();
+    let color: String = parts.next().unwrap_or("").trim_start_matches('#').chars().filter(char::is_ascii_hexdigit).collect();
+    let tail: String = parts.filter(|t| t.starts_with("page=") && t[5..].chars().all(|c| c.is_ascii_digit())).map(|t| format!(" {}", t)).collect();
+    let _ = std::fs::write(launch_dir().join("vamora-launch"), format!("{} {} {} {} {} {} {}{}\n", x.round(), y.round(), w.round(), h.round(), radius, has_icon as u8, color, tail));
 }

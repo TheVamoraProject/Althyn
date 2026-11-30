@@ -4,7 +4,7 @@ import Qt5Compat.GraphicalEffects
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import "../components"
-import com.vamora
+import lib.vamora.althyn
 
 Window {
     width: 320
@@ -28,14 +28,15 @@ Window {
     LayerShell.Window.margins.top: Math.max(0, posY)
 
     // ---- Vamora/AlthynUI palette (zinc, follows appearance.theme) ----
+    readonly property bool glass: panelBg.glass
     readonly property color cBg: isDark ? "#18181b" : "#fafafa"        // zinc-900/50, solid
-    readonly property color cTopBar: isDark ? "#27272a" : "#f4f4f5"    // zinc-800/100, solid
-    readonly property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"    // zinc-700/300
-    readonly property color cSurface: isDark ? "#27272a" : "#f4f4f5"   // zinc-800/100
-    readonly property color cSurfaceHover: isDark ? "#3f3f46" : "#e4e4e7" // zinc-700/200
+    readonly property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")    // zinc-800/100, solid
+    readonly property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")    // zinc-700/300
+    readonly property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")   // zinc-800/100
+    readonly property color cSurfaceHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7") // zinc-700/200
     readonly property color cText: isDark ? "#f4f4f5" : "#18181b"      // zinc-100/900
-    readonly property color cTextMuted: isDark ? "#a1a1aa" : "#52525b" // zinc-400/600
-    readonly property color cTextFaint: "#71717a" // zinc-500, subtle in both themes
+    readonly property color cTextMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b") // zinc-400/600
+    readonly property color cTextFaint: glass ? (isDark ? "#a8a8b2" : "#52525b") : ("#71717a") // zinc-500, subtle in both themes
     readonly property color cAccent: isDark ? "#ffffff" : "#18181b"    // sole accent: white on dark, near-black on light (today marker)
     readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"  // text on the accent
 
@@ -79,26 +80,35 @@ Window {
 
     Rectangle {
         id: calendar
-        color: cBg
+        color: "transparent"
         width: parent.width
         height: parent.height
-        border.color: cBorder
-        border.width: 1
         radius: 24
 
+        PanelBackground {
+            id: panelBg
+            anchors.fill: parent
+            z: -2
+            dark: isDark
+            radius: 24
+            solid: cBg
+            border: cBorder
+            offsetX: Math.max(0, posX)
+            offsetY: Math.max(0, posY)
+        }
         // TOP BAR
         Rectangle {
             id: topBar
-            color: cTopBar
+            color: "transparent"
             width: parent.width
             height: 50
-            radius: 24
+            clip: true
 
             Rectangle {
-                color: parent.color
+                color: cTopBar
                 width: parent.width
-                height: parent.height / 2
-                y: parent.height / 2
+                height: parent.height + radius
+                radius: 24
             }
 
             Rectangle {

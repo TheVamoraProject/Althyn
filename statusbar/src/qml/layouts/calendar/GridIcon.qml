@@ -7,8 +7,6 @@ Button {
 
     background: Rectangle {
         color: "#00ffffff"
-        // border.width: 1
-        // border.color: "#20ffffff"
         radius: width / 6
 
         MouseArea {
@@ -16,7 +14,6 @@ Button {
             height: parent.height
             hoverEnabled: true
 
-            // onEntered: parent.color = "#0Fffffff"
             onEntered: parent.color = "#0Affffff"
             onExited: parent.color = "#00ffffff"
         }

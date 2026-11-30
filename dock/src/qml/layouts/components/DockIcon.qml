@@ -31,14 +31,17 @@ Item {
     }
 
     signal clicked()
+    // Icon rectangle in window coordinates, for the open animation.
+    property var iconItem: iconSlot
+    function launchRect() {
+        var p = iconSlot.mapToItem(null, 0, 0)
+        var q = iconSlot.mapToItem(null, iconSlot.width, iconSlot.height)
+        var w = q.x - p.x
+        return { x: p.x, y: p.y, w: w, h: q.y - p.y, r: dockIcon.radiusFor(w) }
+    }
 
     width: baseSize
     height: baseSize
-    scale: magnified ? 1.35 : 1.0
-
-    Behavior on scale {
-        NumberAnimation { duration: 140; easing.type: Easing.OutBack }
-    }
 
     // Tooltip label shown above the icon on hover
     Item {
@@ -160,26 +163,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         onClicked: {
-            bounceAnim.start()
             dockIcon.clicked()
-        }
-    }
-
-    SequentialAnimation {
-        id: bounceAnim
-        NumberAnimation {
-            target: dockIcon
-            property: "scale"
-            to: dockIcon.magnified ? 1.5 : 1.15
-            duration: 90
-            easing.type: Easing.OutQuad
-        }
-        NumberAnimation {
-            target: dockIcon
-            property: "scale"
-            to: dockIcon.magnified ? 1.35 : 1.0
-            duration: 140
-            easing.type: Easing.OutBack
         }
     }
 }
