@@ -28,7 +28,7 @@
 //! notifies the compositor when something actually changed.
 
 use std::{
-    process::{Command, Stdio},
+
     sync::mpsc,
     thread,
     time::Duration,
@@ -96,16 +96,7 @@ impl Default for Config {
 
 /// `vamorasys settings get <key>`; `None` on any failure or empty output.
 pub(crate) fn get_setting(key: &str) -> Option<String> {
-    let out = Command::new("vamorasys")
-        .args(["settings", "get", key])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let value = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let value = crate::sys::get(key)?.trim().to_string();
     // Settings treats a leading "error:" as a failed read; do the same.
     if value.is_empty() || value.starts_with("error:") {
         return None;

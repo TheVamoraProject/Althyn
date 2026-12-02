@@ -1,7 +1,5 @@
 # Althyn Compositor
 
-<img src="../docs/screenshots/desktop.png" alt="Althyn desktop running on the compositor" height="300">
-
 Althyn's Wayland compositor, written in Rust on [Smithay](https://github.com/Smithay/smithay).
 Its structure follows Smithay's `smallvil` and `anvil` examples (MIT).
 It is a plain floating window manager: a base that works, to build features on.

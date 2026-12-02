@@ -131,12 +131,7 @@ impl qobject::AppList {
     }
 
     pub fn get_panel_style(&self) -> QString {
-        let get = |key: &str| {
-            Command::new("vamorasys").args(["settings", "get", key]).output().ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase())
-                .unwrap_or_default()
-        };
+        let get = |key: &str| althyn_common::shell::setting(key).to_lowercase();
         let style = get("appearance.panel_style");
         let style = if matches!(style.as_str(), "normal" | "blur" | "tint" | "accent") { style } else { "tint".into() };
         let accent = get("appearance.accent_color");
@@ -153,11 +148,7 @@ impl qobject::AppList {
     }
 
     pub fn get_theme(&self) -> QString {
-        let theme = Command::new("vamorasys")
-            .args(["settings", "get", "appearance.theme"])
-            .output()
-            .ok()
-            .and_then(|output| String::from_utf8(output.stdout).ok())
+        let theme = althyn_common::sys::get("appearance.theme")
             .map(|value| value.trim().to_lowercase())
             .filter(|value| value == "light" || value == "dark")
             .unwrap_or_else(|| "dark".to_string());
@@ -166,13 +157,8 @@ impl qobject::AppList {
     }
 
     pub fn get_icon_corner_radius(&self) -> QString {
-        let radius = Command::new("vamorasys")
-            .args(["settings", "get", "icons.corner_radius"])
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|v| v.trim().to_string())
-            .and_then(|v| v.parse::<f64>().ok())
+        let radius = althyn_common::sys::get("icons.corner_radius")
+            .and_then(|v| v.trim().parse::<f64>().ok())
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(8.0);
         QString::from(radius.to_string().as_str())
@@ -588,9 +574,7 @@ fn commands_to_json(commands: &[CommandResult]) -> String {
 /// Icon pack chosen in settings (`icons.theme`); falls back to hicolor when unset
 /// or unknown to VamoraSys.
 fn icon_theme() -> String {
-    std::process::Command::new("vamorasys").args(["settings", "get", "icons.theme"]).output().ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
+    althyn_common::sys::get("icons.theme")
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && !s.contains('/') && !s.contains(".."))
         .unwrap_or_else(|| "hicolor".to_string())

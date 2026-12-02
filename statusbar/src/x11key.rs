@@ -3,7 +3,6 @@
 //! watches raw key events, no key grabs, so other shortcuts keep working.
 
 use std::collections::HashSet;
-use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -53,8 +52,7 @@ fn parse(value: &str) -> Binding {
 }
 
 fn read_binding() -> Binding {
-    let out = Command::new("vamorasys").args(["settings", "get", "keyboard.startmenu_key"]).output();
-    parse(&out.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase()).unwrap_or_default())
+    parse(&althyn_common::shell::setting("keyboard.startmenu_key").to_lowercase())
 }
 
 pub fn watch() {

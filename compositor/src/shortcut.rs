@@ -61,8 +61,7 @@ fn default_binding() -> Binding {
 }
 
 fn read_binding() -> Binding {
-    let out = Command::new("vamorasys").args(["settings", "get", "keyboard.startmenu_key"]).output();
-    parse(&out.ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase()).unwrap_or_default())
+    parse(&crate::sys::get("keyboard.startmenu_key").map(|v| v.trim().to_lowercase()).unwrap_or_default())
 }
 
 /// The configured key, re-read in the background at most every 5 seconds.

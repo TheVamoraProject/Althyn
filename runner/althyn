@@ -87,10 +87,18 @@ if [ "$RUN_X11" -eq 1 ]; then
 
   feh --bg-fill "$WALLPAPER" &
   picom &
+  # Settings daemon: apps read settings from it and get told when one changes.
+  command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &
 
-  start_homescreen --run-x11
-  althyn-bar --run-x11 &
-  althyn-dock --run-x11 &
+  # First run: the welcome screen owns the display, so the bar and dock
+  # only start after it finishes (nothing to reveal by touching the edges).
+  if [ "$FIRST_RUN" -eq 1 ]; then
+    ( althyn-setup; althyn-home --run-x11 & althyn-bar --run-x11 & althyn-dock --run-x11 & wait ) &
+  else
+    althyn-home --run-x11 &
+    althyn-bar --run-x11 &
+    althyn-dock --run-x11 &
+  fi
 else
   # ---- Wayland session ----
   # Althyn's own compositor (compositor/, installed by install.sh as
@@ -117,12 +125,16 @@ else
     echo '#!/bin/sh'
     echo "swaybg -i \"$WALLPAPER\" -m fill &"
     if [ "$FIRST_RUN" -eq 1 ]; then
-      echo 'althyn-setup && althyn-home &'
+      # Welcome screen first: no status bar, no dock (so no bottom-edge
+      # reveal either) until it finishes.
+      echo 'command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &'
+      echo 'althyn-setup; althyn-home & althyn-bar & althyn-dock & wait'
     else
+      echo 'command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &'
       echo 'althyn-home &'
+      echo 'althyn-bar &'
+      echo 'althyn-dock &'
     fi
-    echo 'althyn-bar &'
-    echo 'althyn-dock &'
   } > "$STARTUP_SCRIPT"
   chmod +x "$STARTUP_SCRIPT"
 

@@ -17,9 +17,9 @@ Window {
     readonly property bool darkMode: isDark
     readonly property color cBg: darkMode ? "#18181b" : "#fafafa"
     readonly property color cTopBar: darkMode ? "#27272a" : "#ffffff"
-    readonly property color cBorder: darkMode ? "#3f3f46" : "#d4d4d8"
-    readonly property color cSurface: darkMode ? "#27272a" : "#ffffff"
-    readonly property color cSurfaceHover: darkMode ? "#3f3f46" : "#e4e4e7"
+    readonly property color cBorder: glass ? (darkMode ? "#26ffffff" : "#26000000") : (darkMode ? "#3f3f46" : "#d4d4d8")
+    readonly property color cSurface: glass ? (darkMode ? "#1fffffff" : "#59ffffff") : (darkMode ? "#27272a" : "#ffffff")
+    readonly property color cSurfaceHover: glass ? (darkMode ? "#33ffffff" : "#80ffffff") : (darkMode ? "#3f3f46" : "#e4e4e7")
     readonly property color cText: darkMode ? "#f4f4f5" : "#18181b"
     readonly property color cTextMuted: darkMode ? "#a1a1aa" : "#71717a"
     readonly property color cTextFaint: darkMode ? "#71717a" : "#a1a1aa"
@@ -48,6 +48,15 @@ Window {
     }
 
     property bool isDark: true
+    property string panelStyle: "tint"
+    property string accentColor: "#2563eb"
+    // Phone: the whole screen is glass. PC: the card keeps the plain white/black look,
+    // and the glass is the backdrop behind it (same as the panels and the status bar).
+    readonly property bool panelGlass: panelStyle !== "normal"
+    readonly property bool glass: panelGlass && full
+    // Phone-sized screens: the card fills the screen (like the start menu),
+    // so the status bar sits on the same glass instead of on a dimmed desktop.
+    readonly property bool full: width <= 700
 
     ThemeManager { id: themeManager }
     UserInfo { id: userInfo }
@@ -84,12 +93,20 @@ Window {
         closeWithAnimation()
     }
 
+    Timer {
+        interval: 1000
+        running: window.visible && !window.isClosing
+        repeat: true
+        onTriggered: powerActions.barPanel(true)
+    }
+
     function closeWithAnimation() {
         if (isClosing)
             return
 
         isClosing = true
         readyForFocus = false
+        powerActions.barPanel(false)
         panel.opacity = 0
         panel.scale = 0.96
         backdropShade.opacity = 0
@@ -124,7 +141,7 @@ Window {
             anchors.fill: parent
             fillMode: Image.Stretch
             cache: false
-            visible: source !== ""
+            visible: source !== "" && !window.panelGlass
             smooth: true
             layer.enabled: visible
             layer.effect: FastBlur {
@@ -133,9 +150,22 @@ Window {
             }
         }
 
+        GlassBackdrop {
+            id: glassBackdrop
+            anchors.fill: parent
+            visible: window.panelGlass && !window.full
+            dark: window.darkMode
+            tinted: window.panelStyle === "tint" || window.panelStyle === "accent"
+            accent: window.panelStyle === "accent" ? window.accentColor : "transparent"
+            source: powerActions.wallpaperPath()
+            offsetX: 0
+            offsetY: Screen.height - window.height
+        }
+
         Rectangle {
             id: backdropShade
             anchors.fill: parent
+            visible: !window.panelGlass
             color: window.cBackdrop
             opacity: 0
 
@@ -154,16 +184,36 @@ Window {
 
         Rectangle {
             id: panel
-            width: Math.min(470, window.width - 48)
-            height: Math.min(590, window.height - 48)
+            width: window.full ? window.width : Math.min(470, window.width - 48)
+            height: window.full ? window.height : Math.min(590, window.height - 48)
             anchors.centerIn: parent
             z: 3
-            radius: 24
-            color: window.cBg
-            border.width: 1
+            radius: window.full ? 0 : 24
+            color: window.glass ? "transparent" : window.cBg
+            border.width: window.full ? 0 : 1
             border.color: window.cBorder
             opacity: 0
             scale: 0.96
+
+            // Same glass as the start menu and control center.
+            Item {
+                anchors.fill: parent
+                visible: window.glass
+                z: -1
+                layer.enabled: window.glass
+                layer.effect: OpacityMask {
+                    maskSource: Rectangle { width: panel.width; height: panel.height; radius: panel.radius }
+                }
+                GlassBackdrop {
+                    anchors.fill: parent
+                    dark: window.darkMode
+                    tinted: window.panelStyle === "tint" || window.panelStyle === "accent"
+                    accent: window.panelStyle === "accent" ? window.accentColor : "transparent"
+                    source: powerActions.wallpaperPath()
+                    offsetX: panel.x
+                    offsetY: panel.y
+                }
+            }
 
             Behavior on opacity {
                 NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -182,13 +232,14 @@ Window {
                 id: panelHeader
                 width: parent.width
                 height: 170
-                radius: 24
-                color: window.cTopBar
+                radius: panel.radius
+                color: window.glass ? "transparent" : window.cTopBar
 
                 Rectangle {
                     width: parent.width
                     height: parent.height / 2
                     y: parent.height / 2
+                    visible: !window.glass
                     color: parent.color
                 }
 
@@ -196,6 +247,7 @@ Window {
                     width: parent.width
                     height: 1
                     y: parent.height - 1
+                    visible: !window.glass
                     color: window.cBorder
                 }
 
@@ -255,9 +307,6 @@ Window {
                         Image {
                             id: pfpImage
                             anchors.fill: parent
-                            // The inset keeps even an unmasked square image
-                            // fully inside the outer circular frame.
-                            anchors.margins: 14
                             source: userInfo.pfp_path
                             fillMode: Image.PreserveAspectCrop
                             smooth: true
@@ -337,7 +386,7 @@ Window {
                                 radius: 14
                                 color: cardMouse.containsMouse ? window.cSurfaceHover : window.cSurface
                                 border.width: 1
-                                border.color: cardMouse.containsMouse ? window.cTextFaint : window.cBorder
+                                border.color: window.glass ? "transparent" : (cardMouse.containsMouse ? window.cTextFaint : window.cBorder)
 
                                 Behavior on color {
                                     ColorAnimation { duration: 120 }
@@ -401,7 +450,7 @@ Window {
                 visible: window.confirmAction !== ""
                 anchors.fill: parent
                 radius: 24
-                color: window.cBg
+                color: window.glass ? (window.darkMode ? "#cc18181b" : "#ccfafafa") : window.cBg
                 z: 10
 
                 Column {
@@ -492,10 +541,13 @@ Window {
         // its own backdrop. There is no repeating screenshot or theme timer.
         var capturedPath = powerActions.captureScreen()
         window.isDark = themeManager.refresh()
-        if (capturedPath !== "")
-            desktopImage.source = capturedPath
+        window.panelStyle = String(themeManager.panelStyle())
+        window.accentColor = String(themeManager.accentColor())
+        // Wayland has no root-window capture: fall back to the blurred wallpaper.
+        desktopImage.source = capturedPath !== "" ? capturedPath : powerActions.wallpaperPath()
 
         window.visible = true
+        powerActions.barPanel(true)
         backdropShade.opacity = 1
         panel.opacity = 1
         panel.scale = 1

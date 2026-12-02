@@ -2,14 +2,12 @@
 <img height="300" alt="HomeScreen" src="https://github.com/user-attachments/assets/9a21879b-c1e9-45ba-af32-6fb0f6d283fb" />
 </p>
 
-# Vamora HomeScreen (X11)
+# Althyn HomeScreen
 
-Part of [**VamoraOS**](https://github.com/TheVamoraProject/VamoraOS/) — a Qt6/QML + Rust ([cxx-qt](https://github.com/KDAB/cxx-qt)) desktop/home layer for VamoraOS. This component targets **X11** window managers (developed and tested on Openbox) as a pre-alpha build.
+Part of [**VamoraOS**](https://github.com/TheVamoraProject/VamoraOS/) — a Qt6/QML + Rust ([cxx-qt](https://github.com/KDAB/cxx-qt)) desktop/home layer for VamoraOS. On Wayland it runs as a layer-shell surface on the Althyn compositor; X11 is an optional extra, started with `--run-x11` (developed and tested on Openbox).
 
-> [!IMPORTANT]
-> This X11 build is a compatibility track, not the priority. **[Althyn](https://github.com/TheVamoraProject/Althyn/)
-> (Wayland)** is the actively developed, prioritized version, and the upcoming Vamora compositor is
-> Wayland-only — it will not run this X11 build at all.
+> [!NOTE]
+> Wayland is the main target. The X11 window pinning (`x11below.rs`) only runs with `--run-x11`.
 
 It's built with the **AlthynUI** design language.
 
@@ -18,8 +16,7 @@ It's built with the **AlthynUI** design language.
 ## What this is
 
 `althyn-home` is a Qt window rendered via QML, backed by a small Rust core using `cxx-qt`. It
-renders the desktop app grid ("home screen") and pins itself below other windows in the X11 stacking
-order so it stays under the status bar and other panels regardless of launch order.
+renders the desktop app grid ("home screen"). On Wayland it sits on the background layer; on the optional X11 session it pins itself below other windows so it stays under the status bar and panels regardless of launch order.
 
 ---
 
@@ -34,10 +31,10 @@ order so it stays under the status bar and other panels regardless of launch ord
   - **Add Widget** — placeholder, not yet implemented
   - **Add App** — placeholder, not yet implemented
   - **Shut Down** — calls `systemctl poweroff`, falling back to `shutdown -h now`
-- **X11 window pinning**: on startup, a background thread marks the homescreen window
+- **X11 window pinning (optional X11 session)**: on startup, a background thread marks the homescreen window
   `_NET_WM_WINDOW_TYPE_DESKTOP` and sends a `_NET_WM_STATE` `BELOW` request via EWMH, so it stays
   under the statusbar/other panels even if it maps before the window manager is ready. This is
-  X11-only and does nothing on Wayland.
+  only used with `--run-x11`.
 
 ---
 
@@ -50,10 +47,10 @@ home/
 ├── build.rs                 cxx-qt-build wiring
 └── src/
     ├── main.rs               Entry point: creates QGuiApplication + QQmlApplicationEngine,
-    │                         loads window.qml, spawns the X11 "keep below" thread
+    │                         loads window.qml, spawns the X11 "keep below" thread only with --run-x11
     ├── applist.rs            AppList QObject: scans ~/Desktop/*.desktop, launches apps,
     │                         removes apps, shuts the system down
-    ├── x11below.rs           EWMH "stay below" pinning (X11-only, background thread)
+    ├── x11below.rs           EWMH "stay below" pinning (optional X11 session, background thread)
     └── qml/
         ├── qml.qrc            Registers all .qml files as Qt resources
         ├── assets.qrc         Registers all icons/images as Qt resources

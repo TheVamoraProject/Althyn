@@ -44,13 +44,7 @@ pub fn read() -> Battery {
 /// Which numbers are real styles is the status bar's call, so future-proofing
 /// lives in `effective_type`.
 pub fn battery_type() -> i32 {
-    std::process::Command::new("vamorasys")
-        .args(["settings", "get", "statusbar.battery_type"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
-        .unwrap_or(1)
+    althyn_common::sys::get("statusbar.battery_type").and_then(|v| v.trim().parse().ok()).unwrap_or(1)
 }
 
 /// Styles this status bar can draw: 1 = % beside, 2 = % inside, 3 = no %.

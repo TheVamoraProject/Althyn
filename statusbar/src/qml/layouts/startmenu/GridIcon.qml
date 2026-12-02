@@ -41,13 +41,13 @@ Button {
 
     Column {
         anchors.centerIn: parent
-        width: parent.width - 8
-        spacing: 5
+        width: parent.width
+        spacing: 6
 
         Item {
             id: iconSlot
-            width: 44
-            height: 44
+            width: 52
+            height: 52
             anchors.horizontalCenter: parent.horizontalCenter
 
             function radiusFor(size) {
@@ -107,7 +107,8 @@ Button {
         Text {
             text: appName
             color: textColor
-            font.pixelSize: 11
+            font.family: "Inter"
+            font.pixelSize: 12
             font.weight: Font.Medium
             horizontalAlignment: Text.AlignHCenter
             width: parent.width

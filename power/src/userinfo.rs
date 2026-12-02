@@ -84,8 +84,24 @@ fn find_full_name() -> String {
 }
 
 fn current_login_name() -> String {
+    // $USER / $LOGNAME, then the passwd entry of the current uid (compositor-launched
+    // sessions often have neither variable set).
     let raw_user = env::var("USER")
         .or_else(|_| env::var("LOGNAME"))
+        .ok()
+        .filter(|v| !v.is_empty())
+        .or_else(|| {
+            let uid = std::fs::read_to_string("/proc/self/status").ok().and_then(|st| {
+                st.lines()
+                    .find(|l| l.starts_with("Uid:"))
+                    .and_then(|l| l.split_whitespace().nth(1).map(String::from))
+            })?;
+            let passwd = std::fs::read_to_string("/etc/passwd").ok()?;
+            passwd.lines().find_map(|line| {
+                let f: Vec<&str> = line.split(':').collect();
+                (f.get(2).copied() == Some(uid.as_str())).then(|| f[0].to_string())
+            })
+        })
         .unwrap_or_default();
     raw_user
         .split_once('@')

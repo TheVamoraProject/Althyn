@@ -74,3 +74,4 @@ fn active_window_is_maximized_and_not_excluded() -> Result<bool, Box<dyn std::er
     let name = text(atom(b"_NET_WM_NAME")?, atom(b"UTF8_STRING")?)?;
     Ok(!class.contains(EXCLUDED_WINDOW) && !name.contains(EXCLUDED_WINDOW))
 }
+

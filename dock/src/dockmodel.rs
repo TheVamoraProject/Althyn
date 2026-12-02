@@ -180,13 +180,8 @@ impl qobject::DockModel {
     }
 
     pub fn get_icon_corner_radius(&self) -> QString {
-        let radius = Command::new("vamorasys")
-            .args(["settings", "get", "icons.corner_radius"])
-            .output()
-            .ok()
-            .and_then(|o| String::from_utf8(o.stdout).ok())
-            .map(|v| v.trim().to_string())
-            .and_then(|v| v.parse::<f64>().ok())
+        let radius = althyn_common::sys::get("icons.corner_radius")
+            .and_then(|v| v.trim().parse::<f64>().ok())
             .filter(|v| v.is_finite() && *v >= 0.0)
             .unwrap_or(8.0);
         QString::from(radius.to_string().as_str())
@@ -350,9 +345,7 @@ fn resolve_icon(icon: &str) -> String {
 /// Icon pack chosen in settings (`icons.theme`); falls back to hicolor when unset
 /// or unknown to VamoraSys.
 fn icon_theme() -> String {
-    std::process::Command::new("vamorasys").args(["settings", "get", "icons.theme"]).output().ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| String::from_utf8(o.stdout).ok())
+    althyn_common::sys::get("icons.theme")
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty() && !s.contains('/') && !s.contains(".."))
         .unwrap_or_else(|| "hicolor".to_string())

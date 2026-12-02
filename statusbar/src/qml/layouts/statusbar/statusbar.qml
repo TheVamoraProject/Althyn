@@ -89,7 +89,8 @@ Window {
             var bar = String(menuApi.takeBar())
             if (bar !== "") {
                 var bp = bar.split(" ")
-                window.overrideColor = bp[0] === "color" ? bp[1] : ""
+                if (bp[0] === "panel") { window.externalPanel = bp[1] === "1"; panelExpiry.restart() }
+                else window.overrideColor = bp[0] === "color" ? bp[1] : ""
             }
             var request = String(menuApi.take())
             if (request === "")
@@ -178,7 +179,10 @@ Window {
         && quickSettingsLoader.item.visible && quickSettingsLoader.item.fullscreen
     readonly property bool menuMax: startMenu.item !== null && startMenu.item.isMaximized
     // A full-screen panel is open under the bar: the bar shows the same backdrop.
-    readonly property bool panelOpen: ccOpen || menuMax
+    property bool externalPanel: false
+    // The owner re-sends SetPanel(true) every second; if it dies the bar lets go.
+    Timer { id: panelExpiry; interval: 3500; onTriggered: window.externalPanel = false }
+    readonly property bool panelOpen: ccOpen || menuMax || externalPanel
     readonly property bool effDark: window.hasOverride ? window.overrideDark : ((window.panelOpen || window.appMaximized) ? isDark : window.underDark)
     Timer {
         interval: 500
@@ -305,7 +309,7 @@ Window {
             opacity: window.menuMax ? startMenu.item.openProgress : 1
             color: window.phoneOrTablet
                 ? (panelStyle !== "normal" ? "transparent" : (isDark ? "#18181b" : "#fafafa"))
-                : (panelStyle !== "normal" ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5"))
+                : (panelStyle !== "normal" ? "transparent" : (isDark ? "#18181b" : "#fafafa"))
         }
 
         // Touch-first devices: swipe down from the top edge — left half opens

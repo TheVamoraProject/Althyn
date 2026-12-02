@@ -29,6 +29,7 @@ version = "0.1.0"
 dependencies = [
  "wayland-client",
  "wayland-protocols-wlr",
+ "zbus",
 ]
 
 [[package]]
@@ -60,6 +61,7 @@ dependencies = [
 name = "althyn-launcher"
 version = "0.1.0"
 dependencies = [
+ "althyn-common",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
@@ -70,6 +72,7 @@ dependencies = [
 name = "althyn-power"
 version = "0.1.0"
 dependencies = [
+ "althyn-common",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",

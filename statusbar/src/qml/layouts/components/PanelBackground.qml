@@ -41,7 +41,9 @@ Item {
     Item {
         anchors.fill: parent
         visible: root.glass
-        layer.enabled: root.glass
+        // Same as the control center: only mask when the corners are actually rounded.
+        // An extra effect layer around square glass can render black on some GPUs.
+        layer.enabled: root.glass && root.radius > 0.5
         layer.effect: OpacityMask {
             maskSource: Rectangle { width: root.width; height: root.height; radius: root.radius }
         }

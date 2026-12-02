@@ -93,6 +93,15 @@ impl BarService {
         }
     }
 
+    /// Full-screen panels from other programs (the power menu) can't draw under
+    /// the bar, so they tell it to show the panel glass behind itself.
+    fn set_panel(&self, open: bool) {
+        let mut q = BAR_QUEUE.lock().unwrap();
+        if q.len() < 16 {
+            q.push_back(if open { "panel 1".into() } else { "panel 0".into() });
+        }
+    }
+
     fn reset(&self) {
         let mut q = BAR_QUEUE.lock().unwrap();
         if q.len() < 16 {

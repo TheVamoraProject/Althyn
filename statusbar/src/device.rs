@@ -53,7 +53,6 @@ pub mod qobject {
 
 use core::pin::Pin;
 use cxx_qt_lib::QString;
-use std::process::Command;
 
 #[derive(Default)]
 pub struct DeviceInfoRust;
@@ -91,21 +90,7 @@ impl qobject::DeviceInfo {
     }
 
     pub fn corner_padding(self: Pin<&mut Self>) -> i32 {
-        let configured = Command::new("sh")
-            .arg("-lc")
-            .arg("vamorasys settings get statusbar.corner_padding")
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .and_then(|o| {
-                String::from_utf8_lossy(&o.stdout)
-                    .lines()
-                    .map(|l| l.trim().to_string())
-                    .filter(|l| !l.is_empty())
-                    .last()
-            })
-            .and_then(|l| l.parse::<i32>().ok())
-            .unwrap_or(0);
+        let configured = althyn_common::sys::get("statusbar.corner_padding").and_then(|l| l.trim().parse::<i32>().ok()).unwrap_or(0);
         if configured > 0 {
             return configured.min(64);
         }

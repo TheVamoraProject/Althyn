@@ -368,7 +368,9 @@ pub fn scene_elements(
     // A maximized or fullscreen app on top hides the dock: its icons are
     // "inside" the app (the open animation grew out of them).
     let hide_dock = space.elements().next_back().is_some_and(|w| {
-        is_expanded(w) && open_progress(window_data(w).borrow().opened_at, now) >= 1.0
+        (is_expanded(w) && open_progress(window_data(w).borrow().opened_at, now) >= 1.0)
+            // Althyn's own full-screen popups (power menu, ...) never sit under the dock.
+            || { let id = app_id(w).to_ascii_lowercase(); id.starts_with("althyn-") || id.starts_with("service.vamora.althyn") }
     });
     // The screen behind an app that is opening or closing reacts: the home
     // screen zooms towards you, fades and dims, like iOS. 1.0 = fully "under"

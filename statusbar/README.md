@@ -1,13 +1,11 @@
-# Vamora StatusBar (X11)
+# Althyn StatusBar
 
-<img src="../docs/screenshots/startmenu-popup.png" alt="Start menu on desktop" height="300"> <img src="../docs/screenshots/phone-startmenu.png" alt="Start menu on phone" height="420"> <img src="../docs/screenshots/phone-control-center.png" alt="Control center on phone" height="420">
+<img src="../docs/screenshots/startmenu-popup.png" alt="Start menu on desktop" height="300"> <img src="../docs/screenshots/phone-startmenu.png" alt="Start menu on phone" height="420"> <img src="../docs/screenshots/phone-control-center.png" alt="Control center on phone" height="420"> <img src="../docs/screenshots/startmenu-maximized.png" alt="Maximized start menu on desktop" height="300">
 
-Part of [**VamoraOS**](https://github.com/TheVamoraProject/VamoraOS/) — a Qt6/QML + Rust ([cxx-qt](https://github.com/KDAB/cxx-qt)) status bar for VamoraOS. This component targets **X11** window managers (developed and tested on Openbox) as a pre-alpha build.
+Part of [**VamoraOS**](https://github.com/TheVamoraProject/VamoraOS/) — a Qt6/QML + Rust ([cxx-qt](https://github.com/KDAB/cxx-qt)) status bar for VamoraOS. On Wayland it runs on the Althyn compositor (layer-shell); X11 is an optional extra, started with `--run-x11` (developed and tested on Openbox).
 
-> [!IMPORTANT]
-> This X11 build is a compatibility track, not the priority. **[Althyn](https://github.com/TheVamoraProject/Althyn/)
-> (Wayland)** is the actively developed, prioritized version, and the upcoming Vamora compositor is
-> Wayland-only — it will not run this X11 build at all.
+> [!NOTE]
+> Wayland is the main target. The X11 parts (`x11*.rs`: struts, global key watch, maximize and luminance probes) only run with `--run-x11` and are skipped on Wayland.
 
 It's built with the **AlthynUI** design language
 
@@ -33,7 +31,7 @@ It's built with the **AlthynUI** design language
 - A top status bar (clock, tray icons, wifi/battery/volume indicators, notification bell)
 - A start menu (app grid, search, favorites, right-click context actions)
 - A calendar popup
-- X11 screen-reservation (EWMH struts) so maximized windows don't sit underneath the bar
+- Screen reservation so maximized windows don't sit underneath the bar (layer-shell exclusive zone on Wayland; EWMH struts on the optional X11 session)
 
 
 ---
@@ -72,10 +70,11 @@ It's built with the **AlthynUI** design language
 - Popup window anchored below the status bar clock button, same open/close exclusivity as the start menu
 
 ### System integration
-- **X11 EWMH strut reservation**: on startup, a background thread locates the status bar's own window via `_NET_CLIENT_LIST` + `_NET_WM_PID`, then sets `_NET_WM_STRUT` / `_NET_WM_STRUT_PARTIAL` so X11 window managers reserve the top strip of the screen and don't let maximized windows overlap the bar. Retries for a few seconds in case the window manager hasn't registered the window yet. Wayland compositors ignore this entirely and it would stay in the middle instead of the top(X11-only, by design, for now).
+- **Screen reservation**: on Wayland the compositor reserves the bar's strip. Optional X11 session (`--run-x11`): a background thread locates the bar's window via `_NET_CLIENT_LIST` + `_NET_WM_PID`, then sets `_NET_WM_STRUT` / `_NET_WM_STRUT_PARTIAL`; it retries for a few seconds until the window manager has registered the window.
 - **Profile picture resolution**, checked in priority order:
-  1. `/var/lib/AccountsService/icons/<user>` 
-  2. `~/.face`
+  1. `~/.face`
+  2. `~/.face.icon`
+  3. `/var/lib/AccountsService/icons/<user>`
   3. `~/.face.icon`
   4. Falls back to the bundled `account.svg` icon if none exist
 - **Wifi strength polling**, refreshed every 5 seconds alongside username/profile picture
@@ -93,11 +92,11 @@ statusbar/
 ├── .qmlls.ini               QML language server config (editor tooling)
 └── src/
     ├── main.rs              Entry point: creates QGuiApplication + QQmlApplicationEngine,
-    │                        loads statusbar.qml, spawns the X11 strut reservation
+    │                        loads statusbar.qml, spawns the X11 strut reservation only with --run-x11
     ├── cxxqt_object.rs       cxx-qt template demo QObject (MyObject)
     ├── userinfo.rs           UserInfo QObject: username / pfp / wifi strength
     ├── applist.rs            AppList QObject: desktop file scanning, launch, favorites
-    ├── x11strut.rs           EWMH strut reservation (X11-only, background thread)
+    ├── x11strut.rs           EWMH strut reservation (optional X11 session, background thread)
     └── qml/
         ├── qml.qrc           Registers all .qml files as Qt resources
         ├── assets.qrc        Registers all icons/images as Qt resources
@@ -135,7 +134,7 @@ From `Cargo.toml`:
 | `cxx` | 1.0.197 | Underlying C++ interop used by cxx-qt |
 | `cxx-qt` | 0.9.1 | Rust ↔ Qt/QML bridge macros (`#[cxx_qt::bridge]`, `#[qml_element]`, etc.) |
 | `cxx-qt-lib` | 0.9.1 (`qt_gui`, `qt_qml` features) | Qt type bindings (`QString`, `QGuiApplication`, `QQmlApplicationEngine`, …) |
-| `x11rb` | 0.13 | Raw X11 protocol access, used only by `x11strut.rs` for EWMH struts |
+| `x11rb` | 0.13 | Raw X11 protocol access for the optional X11 session (`x11*.rs`) |
 | `cxx-qt-build` | 0.9.1 (build-dependency) | Generates the Qt/QML build glue from `build.rs` |
 
 You'll also need, at the system level:

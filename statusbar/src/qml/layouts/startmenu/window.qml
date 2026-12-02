@@ -204,9 +204,10 @@ Window {
             radius: startmenu.radius
             solid: cBg
             border: cBorder
-            showBorder: !window.mobileMax
+            showBorder: !(window.mobileMax || isMaximized)
             offsetX: Math.max(0, posX)
-            offsetY: Math.max(0, posY)
+            // keep the wallpaper aligned to the screen while the panel slides
+            offsetY: Math.max(0, posY) + startmenu.y
         }
         MouseArea {
             anchors.fill: parent
@@ -228,7 +229,7 @@ Window {
             clip: true
 
             Rectangle {
-                color: window.mobileMax ? "transparent" : cTopBar
+                color: (window.mobileMax || isMaximized) ? "transparent" : cTopBar
                 width: parent.width
                 height: parent.height + radius
                 radius: isMaximized ? 0 : 24
@@ -236,7 +237,7 @@ Window {
 
             Rectangle {
                 // topbar outline fyi
-                visible: !window.mobileMax
+                visible: !isMaximized
                 color: cBorder
                 width: parent.width
                 height: 1
@@ -471,7 +472,7 @@ Window {
                 maximumFlickVelocity: 2500
 
                 ScrollBar.vertical: ScrollBar {
-                    policy: ScrollBar.AsNeeded
+                    policy: window.mobile ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
                     width: 6
 
                     background: Rectangle { color: "transparent" }
@@ -506,7 +507,6 @@ Window {
                     GridIcon {
                         id: gridIcon
                         anchors.fill: parent
-                        anchors.margins: 4
                         appName: modelData.appName
                         iconPath: modelData.iconPath
                         execStr: modelData.execStr

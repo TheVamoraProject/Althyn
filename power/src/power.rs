@@ -15,6 +15,15 @@ pub mod qobject {
         #[cxx_name = "captureScreen"]
         fn capture_screen(&self) -> QString;
 
+        #[qinvokable]
+        #[cxx_name = "wallpaperPath"]
+        fn wallpaper_path(&self) -> QString;
+
+        /// Asks the status bar to show the panel glass behind itself (D-Bus SetPanel).
+        #[qinvokable]
+        #[cxx_name = "barPanel"]
+        fn bar_panel(&self, open: bool);
+
         /// Runs one of the six allow-listed desktop power actions.
         #[qinvokable]
         #[cxx_name = "executeAction"]
@@ -38,16 +47,37 @@ impl qobject::PowerActions {
         ));
         let path_string = path.to_string_lossy().to_string();
 
-        let captured = capture_with("import", &["-window", "root", path_string.as_str()], &path)
-            || capture_with("scrot", &[path_string.as_str()], &path)
-            || capture_with("gnome-screenshot", &["--file", path_string.as_str()], &path)
-            || capture_with("maim", &[path_string.as_str()], &path);
+        // Wayland first. Never use the X11 tools under Wayland: on XWayland they
+        // capture a black root window. If no Wayland capture works the QML falls
+        // back to the blurred wallpaper (same look as the panels).
+        let captured = if env::var("WAYLAND_DISPLAY").map(|v| !v.is_empty()).unwrap_or(false) {
+            capture_with("grim", &[path_string.as_str()], &path)
+        } else {
+            capture_with("import", &["-window", "root", path_string.as_str()], &path)
+                || capture_with("scrot", &[path_string.as_str()], &path)
+                || capture_with("gnome-screenshot", &["--file", path_string.as_str()], &path)
+                || capture_with("maim", &[path_string.as_str()], &path)
+        };
 
         if captured {
             QString::from(format!("file://{}", path_string).as_str())
         } else {
             QString::from("")
         }
+    }
+
+    pub fn wallpaper_path(&self) -> QString {
+        let p = env::var("VAMORA_WALLPAPER")
+            .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into());
+        QString::from(format!("file://{}", p).as_str())
+    }
+
+    pub fn bar_panel(&self, open: bool) {
+        let _ = std::process::Command::new("busctl")
+            .args(["--user", "call", "service.vamora.althyn.statusbar", "/service/vamora/althyn/statusbar",
+                   "service.vamora.althyn.statusbar", "SetPanel", "b", if open { "true" } else { "false" }])
+            .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn();
     }
 
     pub fn execute_action(&self, action: &QString) {

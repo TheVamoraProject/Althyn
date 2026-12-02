@@ -4,10 +4,7 @@ use std::process::{Command, Stdio};
 
 /// `vamorasys settings get <key>` (trimmed), or "" when unset or unavailable.
 pub fn setting(key: &str) -> String {
-    Command::new("vamorasys").args(["settings", "get", key]).output().ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default()
+    crate::sys::get(key).unwrap_or_default()
 }
 
 /// A whole-number setting, or `default` when unset or not a number.
@@ -17,12 +14,7 @@ pub fn setting_int(key: &str, default: i32) -> i32 {
 
 /// Asks VamoraSys (never reads /etc/VamoraSys/device.vmf directly). Never run via sudo.
 pub fn form_factor() -> String {
-    Command::new("sh").arg("-lc").arg("vamorasys device get form_factor").output().ok()
-        .filter(|o| o.status.success())
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout).lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).last()
-        })
-        .unwrap_or_else(|| "desktop".into())
+    crate::sys::get("device.form_factor").map(|f| f.to_lowercase()).filter(|f| !f.is_empty()).unwrap_or_else(|| "desktop".into())
 }
 
 pub fn is_touch_form() -> bool {
@@ -31,7 +23,9 @@ pub fn is_touch_form() -> bool {
 
 /// `statusbar.size` in px (VamoraSys enforces the 29 px minimum, there is no maximum).
 pub fn statusbar_size() -> i32 {
-    setting_int("statusbar.size", 30).max(29)
+    // Phones get a slightly taller default for the notch / camera cut-out.
+    let default = if matches!(form_factor().as_str(), "phone" | "flip-phone" | "foldable-phone") { 40 } else { 30 };
+    setting_int("statusbar.size", default).max(29)
 }
 
 /// Opens the start menu through the bar's D-Bus API (`runner/althyn-startmenu`).

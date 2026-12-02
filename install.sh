@@ -21,6 +21,13 @@
 #   ./install.sh --with-layer-shell-qt
 #                                 also build + install LayerShellQt from
 #                                 source (see scripts/) if it is missing
+#   ./install.sh -y, --yes       no menu: VamoraSys + Althyn + the compositor (if its
+#                                 libraries are there); LayerShellQt only with its flag
+#   ./install.sh --no-vamorasys  skip the VamoraSys step (you manage it yourself)
+#   ./install.sh --vamorasys-dir DIR
+#                                 where the VamoraSys source is (default: a
+#                                 VamoraSys folder next to this repo)
+#   ./install.sh --dry-run       show what would happen, change nothing
 #
 # Binaries -> /usr/local/bin/ (althyn-dock, althyn-home, althyn-launcher,
 #             althyn-power, vamora-settings, althyn-bar, althyn-setup,
@@ -32,9 +39,14 @@
 # Wallpapers -> /etc/VamoraSys/wallpapers/
 # Control center tiles -> /etc/VamoraSys/althyn/statusbar/controlcenter/tiles/
 #
-# `vamorasys` itself is a separate component and is expected to already
-# be on PATH — this script only checks for it and warns, it doesn't try
-# to install it.
+# In a terminal the script opens a small menu (same look and keys as
+# `vamorasys` and Vaminfo) where you choose what to install:
+#   Althyn desktop environment   required
+#   VamoraSys (install or update) required; an existing install is only
+#                                 updated (update.sh keeps your settings)
+#   Wayland compositor           optional
+#   LayerShellQt                 optional, only offered when it is missing
+#   AlthynDM                     coming soon
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
@@ -51,119 +63,93 @@ CHROOT_DIR=""
 SKIP_BUILD=0
 WITH_COMPOSITOR=1
 WITH_LAYER_SHELL_QT=0
+ASSUME_YES=0
+WITH_VAMORASYS=1
+VAMORASYS_DIR="${VAMORASYS_SRC:-}"
+DRY_RUN=0
+# Set when a flag decided the matching menu entry, so the menu doesn't override it.
+COMPOSITOR_FORCED=0
+LSQT_FORCED=0
+
+# ───────────────────────────── look (same as VamoraSys) ─────────────────────────────
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
+  if [ "${COLORTERM:-}" = "truecolor" ] || [ "${COLORTERM:-}" = "24bit" ]; then
+    ACCENT=$'\e[38;2;14;165;233m'; GREEN=$'\e[38;2;22;163;74m'; RED=$'\e[38;2;220;38;38m'
+    YELLOW=$'\e[38;2;245;158;11m'; DIM=$'\e[38;2;100;116;139m'
+  else
+    ACCENT=$'\e[38;5;39m'; GREEN=$'\e[38;5;34m'; RED=$'\e[38;5;160m'
+    YELLOW=$'\e[38;5;214m'; DIM=$'\e[38;5;245m'
+  fi
+  BOLD=$'\e[1m'; RESET=$'\e[0m'
+else
+  ACCENT=""; GREEN=""; RED=""; YELLOW=""; DIM=""; BOLD=""; RESET=""
+fi
+
+info() { printf '  %s▶%s %s\n' "$ACCENT" "$RESET" "$*"; }
+ok()   { printf '  %s✔%s %s\n' "$GREEN" "$RESET" "$*"; }
+warn() { printf '  %s!%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
+note() { printf '    %s%s%s\n' "$DIM" "$*" "$RESET"; }
+die()  { printf '  %s✘%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
+
+banner() { # banner TITLE  — the ╔═╗ box VamoraSys draws
+  local title="$1" bar
+  bar="$(printf '═%.0s' $(seq 1 $((${#title} + 4))))"
+  printf '\n%s%s  ╔%s╗\n  ║  %s  ║\n  ╚%s╝%s\n\n' "$BOLD" "$ACCENT" "$bar" "$title" "$bar" "$RESET"
+}
 
 usage() {
-  sed -n '2,36p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  awk 'NR>1 && /^#/ {sub(/^# ?/, ""); print; next} NR>1 {exit}' "${BASH_SOURCE[0]}"
 }
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --chroot)
-      [ $# -ge 2 ] || { echo "install.sh: --chroot needs a path" >&2; exit 1; }
-      CHROOT_DIR="$2"
-      shift 2
-      ;;
-    --chroot=*)
-      CHROOT_DIR="${1#--chroot=}"
-      shift
-      ;;
-    --skip-build)
-      SKIP_BUILD=1
-      shift
-      ;;
-    --no-compositor)
-      WITH_COMPOSITOR=0
-      shift
-      ;;
-    --with-layer-shell-qt)
-      WITH_LAYER_SHELL_QT=1
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "install.sh: unknown argument '$1'" >&2
-      usage
-      exit 1
-      ;;
+      [ $# -ge 2 ] || die "--chroot needs a path"
+      CHROOT_DIR="$2"; shift 2 ;;
+    --chroot=*) CHROOT_DIR="${1#--chroot=}"; shift ;;
+    --skip-build) SKIP_BUILD=1; shift ;;
+    --no-compositor) WITH_COMPOSITOR=0; COMPOSITOR_FORCED=1; shift ;;
+    --with-layer-shell-qt) WITH_LAYER_SHELL_QT=1; LSQT_FORCED=1; shift ;;
+    -y|--yes) ASSUME_YES=1; shift ;;
+    --no-vamorasys) WITH_VAMORASYS=0; shift ;;
+    --vamorasys-dir)
+      [ $# -ge 2 ] || die "--vamorasys-dir needs a path"
+      VAMORASYS_DIR="$2"; shift 2 ;;
+    --vamorasys-dir=*) VAMORASYS_DIR="${1#--vamorasys-dir=}"; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) printf 'install.sh: unknown argument %q\n\n' "$1" >&2; usage; exit 1 ;;
   esac
 done
 
 if [ ! -f "$REPO_ROOT/Cargo.toml" ] || [ ! -d "$REPO_ROOT/runner" ]; then
-  echo "install.sh: expected to sit at the repo root (next to Cargo.toml and runner/) — run it from there." >&2
-  exit 1
+  die "expected to sit at the repo root (next to Cargo.toml and runner/) — run it from there."
 fi
 
-# ---- destination root ----
-# Real system: DESTROOT is "" (paths below are absolute, e.g. /usr/local/bin).
-# --chroot DIR: DESTROOT is DIR/config/includes.chroot — live-build copies
-# that tree verbatim into the ISO's chroot filesystem at the same relative
-# paths, so staging into it is identical to a real install, just without
-# ever touching the host machine or needing root.
-if [ -n "$CHROOT_DIR" ]; then
-  DESTROOT="$CHROOT_DIR/config/includes.chroot"
-  if [ ! -d "$CHROOT_DIR/config" ]; then
-    echo "install.sh: '$CHROOT_DIR/config' doesn't exist — is this a live-build project (has 'lb config' been run there)?" >&2
-    exit 1
-  fi
-  mkdir -p "$DESTROOT"
-  SUDO=""
-  echo "install.sh: staging into $DESTROOT"
-else
-  DESTROOT=""
-  if [ "$(id -u)" -eq 0 ]; then
-    SUDO=""
+# Everything that changes the system goes through run(), so --dry-run can show it instead.
+run() {
+  if [ "$DRY_RUN" -eq 1 ]; then
+    printf '    %swould run:%s %s\n' "$DIM" "$RESET" "$*"
   else
-    SUDO="sudo"
-    echo "install.sh: installing onto the running system, using sudo for system paths"
+    "$@"
   fi
-fi
+}
 
-# ---- build ----
-if [ "$SKIP_BUILD" -eq 0 ]; then
-  command -v cargo >/dev/null 2>&1 || { echo "install.sh: cargo not found on PATH — can't build. Use --skip-build if target/release is already built." >&2; exit 1; }
-  echo "install.sh: building (cargo build --release --workspace)..."
-  cargo build --release --workspace
-fi
+# ───────────────────────────── what is installed / available ─────────────────────────────
 
-# ---- compositor ----
-# Althyn's Wayland compositor (Rust + Smithay) is its own cargo project in
-# compositor/ (it is not part of the workspace). It is built with the `udev`
-# feature, i.e. the real DRM/KMS + libinput + libseat backend, which needs a
-# few system development libraries; check for them first so a missing one
-# produces a clear message instead of a linker error.
-if [ "$WITH_COMPOSITOR" -eq 1 ]; then
-  if [ ! -f "$COMPOSITOR_DIR/Cargo.toml" ]; then
-    echo "install.sh: compositor/ is missing — use --no-compositor to skip it." >&2
-    exit 1
+compositor_missing_libs() {
+  local missing="" pc
+  if command -v pkg-config >/dev/null 2>&1; then
+    for pc in wayland-server xkbcommon libinput libudev libseat gbm libdrm egl; do
+      pkg-config --exists "$pc" 2>/dev/null || missing="$missing $pc"
+    done
+  else
+    missing=" pkg-config"
   fi
-  if [ "$SKIP_BUILD" -eq 0 ]; then
-    missing=""
-    if command -v pkg-config >/dev/null 2>&1; then
-      for pc in wayland-server xkbcommon libinput libudev libseat gbm libdrm egl; do
-        pkg-config --exists "$pc" 2>/dev/null || missing="$missing $pc"
-      done
-    else
-      missing=" pkg-config"
-    fi
-    if [ -n "$missing" ]; then
-      echo "install.sh: the compositor needs these development libraries, not found:$missing" >&2
-      echo "  Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libgbm-dev libdrm-dev libegl-dev libgles-dev" >&2
-      echo "  (or run with --no-compositor to skip it; only the X11 session will work then)" >&2
-      exit 1
-    fi
-    echo "install.sh: building the compositor (cargo build --release --features udev)..."
-    ( cd "$COMPOSITOR_DIR" && cargo build --release --features udev )
-  fi
-  if [ ! -x "$COMPOSITOR_DIR/target/release/$COMPOSITOR_BIN" ]; then
-    echo "install.sh: compositor/target/release/$COMPOSITOR_BIN is missing — build it first (drop --skip-build)." >&2
-    exit 1
-  fi
-fi
+  printf '%s' "${missing# }"
+}
 
-# ---- LayerShellQt ----
 # StatusBar, Dock and HomeScreen import `org.kde.layershell` (KDE's
 # LayerShellQt) in QML to become Wayland layer-shell surfaces, in both the
 # Wayland and X11 sessions, so the QML module must be installed. It must be
@@ -176,41 +162,265 @@ layer_shell_qt_present() {
   done
   return 1
 }
-if ! layer_shell_qt_present; then
-  if [ "$WITH_LAYER_SHELL_QT" -eq 1 ] && [ -z "$CHROOT_DIR" ]; then
-    echo "install.sh: building LayerShellQt (scripts/build-layer-shell-qt.sh)..."
-    ( cd "$(mktemp -d)" && $SUDO env PREFIX=/usr/local "$REPO_ROOT/scripts/build-layer-shell-qt.sh" )
+
+vamorasys_version() { vamorasys --version 2>/dev/null | head -n1 || true; }
+
+# Where the VamoraSys source lives: --vamorasys-dir / $VAMORASYS_SRC, then a
+# VamoraSys folder next to this repo, then one inside it.
+find_vamorasys_src() {
+  local d
+  for d in "$VAMORASYS_DIR" "$REPO_ROOT/../VamoraSys" "$REPO_ROOT/VamoraSys"; do
+    [ -n "$d" ] && [ -f "$d/Cargo.toml" ] && [ -f "$d/install.sh" ] && { (cd "$d" && pwd); return 0; }
+  done
+  return 1
+}
+
+# ───────────────────────────── the menu ─────────────────────────────
+
+IS_CHROOT=0; [ -n "$CHROOT_DIR" ] && IS_CHROOT=1
+INTERACTIVE=0
+if [ "$ASSUME_YES" -eq 0 ] && [ "$IS_CHROOT" -eq 0 ] && [ -t 0 ] && [ -t 1 ]; then
+  INTERACTIVE=1
+fi
+
+# Entries: id|label|detail|state   state: on, off, locked (on, can't change), soon (can't select)
+MENU_IDS=(); MENU_LABELS=(); MENU_DETAILS=(); MENU_STATES=()
+menu_add() { MENU_IDS+=("$1"); MENU_LABELS+=("$2"); MENU_DETAILS+=("$3"); MENU_STATES+=("$4"); }
+
+build_menu() {
+  menu_add althyn "Althyn desktop environment" "build and install the shell, sessions and wallpapers" locked
+
+  local vs_detail vs_src=""
+  if command -v vamorasys >/dev/null 2>&1; then
+    local ver; ver="$(vamorasys_version)"
+    vs_detail="REQUIRED · installed${ver:+ ($ver)} → will update, your settings are kept"
   else
-    echo "install.sh: warning — LayerShellQt (QML module org.kde.layershell) was not found." >&2
-    echo "  The status bar, dock and home screen will not start without it." >&2
-    echo "  Install your distro's Qt6 package of it, or re-run with --with-layer-shell-qt" >&2
-    echo "  (or run scripts/build-layer-shell-qt.sh)." >&2
+    vs_detail="REQUIRED · not installed → will install"
+  fi
+  menu_add vamorasys "Install or update VamoraSys" "$vs_detail" locked
+
+  local missing; missing="$(compositor_missing_libs)"
+  if [ "$COMPOSITOR_FORCED" -eq 1 ]; then
+    [ "$WITH_COMPOSITOR" -eq 1 ] && menu_add compositor "Wayland compositor (althyn-core)" "needed for the Wayland session" on \
+                                 || menu_add compositor "Wayland compositor (althyn-core)" "skipped by --no-compositor, X11 session only" off
+  elif [ -n "$missing" ] && [ "$SKIP_BUILD" -eq 0 ]; then
+    menu_add compositor "Wayland compositor (althyn-core)" "missing libraries: $missing" off
+  else
+    menu_add compositor "Wayland compositor (althyn-core)" "needed for the Wayland session; X11 works without it" on
+  fi
+
+  if ! layer_shell_qt_present; then
+    menu_add layershell "LayerShellQt" "missing — the bar, dock and home screen need it" on
+  fi
+
+  menu_add althyndm "Install AlthynDM" "login screen · soon" soon
+}
+
+state_on() { [ "${MENU_STATES[$1]}" = on ] || [ "${MENU_STATES[$1]}" = locked ]; }
+
+read_key() { # sets KEY to: up down space enter quit all other
+  local k rest
+  IFS= read -rsn1 k || { KEY=quit; return; }
+  case "$k" in
+    $'\e')
+      rest=""; IFS= read -rsn2 -t 0.05 rest || true
+      case "$rest" in '[A') KEY=up ;; '[B') KEY=down ;; *) KEY=quit ;; esac ;;
+    k) KEY=up ;; j) KEY=down ;; ' ') KEY=space ;; '') KEY=enter ;; q|Q) KEY=quit ;; a|A) KEY=all ;; *) KEY=other ;;
+  esac
+}
+
+menu_cleanup() { printf '\e[?25h\e[?1049l'; }
+
+run_menu() {
+  local n=${#MENU_IDS[@]} sel=0 i label_w=0 msg="" line mark
+  for ((i = 0; i < n; i++)); do [ ${#MENU_LABELS[i]} -gt $label_w ] && label_w=${#MENU_LABELS[i]}; done
+  trap menu_cleanup EXIT
+  printf '\e[?1049h\e[?25l'
+  while true; do
+    printf '\e[H\e[2J'
+    banner "Althyn Setup"
+    printf '  %s↑/↓ or j/k move · Space toggles · a all optional · Enter installs · q cancels%s\n\n' "$DIM" "$RESET"
+    for ((i = 0; i < n; i++)); do
+      case "${MENU_STATES[i]}" in
+        on) mark="[x]" ;; locked) mark="[x]" ;; *) mark="[ ]" ;;
+      esac
+      printf -v line '%-*s' "$label_w" "${MENU_LABELS[i]}"
+      if [ "${MENU_STATES[i]}" = soon ]; then
+        if [ "$i" -eq "$sel" ]; then
+          printf '  %s▶  %s%s  %s%s%s\n' "$ACCENT$BOLD" "$mark $line" "$RESET" "$DIM" "${MENU_DETAILS[i]}" "$RESET"
+        else
+          printf '     %s%s %s  %s%s\n' "$DIM" "$mark" "$line" "${MENU_DETAILS[i]}" "$RESET"
+        fi
+      elif [ "$i" -eq "$sel" ]; then
+        printf '  %s▶  %s%s  %s%s%s\n' "$ACCENT$BOLD" "$mark $line" "$RESET" "$DIM" "${MENU_DETAILS[i]}" "$RESET"
+      else
+        printf '     %s  %s%s%s\n' "$mark $line" "$DIM" "${MENU_DETAILS[i]}" "$RESET"
+      fi
+    done
+    printf '\n'
+    [ -n "$msg" ] && printf '  %s%s%s\n' "$YELLOW" "$msg" "$RESET"
+    msg=""
+    read_key
+    case "$KEY" in
+      up)   sel=$(((sel + n - 1) % n)) ;;
+      down) sel=$(((sel + 1) % n)) ;;
+      space)
+        case "${MENU_STATES[sel]}" in
+          on) MENU_STATES[sel]=off ;;
+          off) MENU_STATES[sel]=on ;;
+          locked) msg="${MENU_LABELS[sel]} is required." ;;
+          soon) msg="${MENU_LABELS[sel]#Install } is not available yet." ;;
+        esac ;;
+      all) for ((i = 0; i < n; i++)); do [ "${MENU_STATES[i]}" = off ] && MENU_STATES[i]=on; done ;;
+      enter) break ;;
+      quit) menu_cleanup; trap - EXIT; printf '\n  Cancelled — nothing was changed.\n\n'; exit 130 ;;
+    esac
+  done
+  menu_cleanup; trap - EXIT
+  for ((i = 0; i < n; i++)); do
+    case "${MENU_IDS[i]}" in
+      compositor) state_on "$i" && WITH_COMPOSITOR=1 || WITH_COMPOSITOR=0 ;;
+      layershell) state_on "$i" && WITH_LAYER_SHELL_QT=1 || WITH_LAYER_SHELL_QT=0 ;;
+    esac
+  done
+}
+
+if [ "$INTERACTIVE" -eq 1 ]; then
+  build_menu
+  run_menu
+fi
+
+banner "Althyn Setup"
+
+# ───────────────────────────── destination root ─────────────────────────────
+# Real system: DESTROOT is "" (paths below are absolute, e.g. /usr/local/bin).
+# --chroot DIR: DESTROOT is DIR/config/includes.chroot — live-build copies
+# that tree verbatim into the ISO's chroot filesystem at the same relative
+# paths, so staging into it is identical to a real install, just without
+# ever touching the host machine or needing root.
+if [ -n "$CHROOT_DIR" ]; then
+  DESTROOT="$CHROOT_DIR/config/includes.chroot"
+  [ -d "$CHROOT_DIR/config" ] || die "'$CHROOT_DIR/config' doesn't exist — is this a live-build project (has 'lb config' been run there)?"
+  run mkdir -p "$DESTROOT"
+  SUDO=""
+  info "staging into $DESTROOT"
+else
+  DESTROOT=""
+  if [ "$(id -u)" -eq 0 ]; then
+    SUDO=""
+  else
+    SUDO="sudo"
+    info "installing onto the running system, using sudo for system paths"
   fi
 fi
 
-for bin in "${BINARIES[@]}"; do
-  if [ ! -x "target/release/$bin" ]; then
-    echo "install.sh: target/release/$bin is missing — build it first (drop --skip-build, or build just this crate)." >&2
-    exit 1
+# ───────────────────────────── VamoraSys (required) ─────────────────────────────
+# An existing install is only updated (update.sh replaces the binaries and keeps
+# every database); a missing one gets install.sh. Both run as the normal user and
+# use sudo themselves for system paths.
+install_vamorasys() {
+  local src action script
+  if [ "$IS_CHROOT" -eq 1 ]; then
+    warn "VamoraSys is not installed by --chroot; add it to the image separately."
+    return 0
   fi
-done
+  if ! src="$(find_vamorasys_src)"; then
+    if [ "$INTERACTIVE" -eq 1 ]; then
+      printf '  %sVamoraSys source folder not found next to this repo.%s\n' "$YELLOW" "$RESET"
+      read -r -e -p "  Path to the VamoraSys folder (empty to skip): " VAMORASYS_DIR
+      [ -n "$VAMORASYS_DIR" ] && src="$(find_vamorasys_src)" || src=""
+    fi
+    if [ -z "${src:-}" ]; then
+      if command -v vamorasys >/dev/null 2>&1; then
+        warn "VamoraSys source not found — keeping the installed $(vamorasys_version) as it is."
+        return 0
+      fi
+      die "VamoraSys is required but its source was not found. Put it next to this repo, or pass --vamorasys-dir DIR (or --no-vamorasys if you install it yourself)."
+    fi
+  fi
+  if command -v vamorasys >/dev/null 2>&1; then
+    action=update; script=update.sh
+    info "updating VamoraSys from $src (settings are kept)"
+  else
+    action=install; script=install.sh
+    info "installing VamoraSys from $src"
+  fi
+  [ -f "$src/$script" ] || die "$src/$script is missing."
+  if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
+    die "run install.sh as your normal user (it uses sudo only for system paths); VamoraSys refuses to build as root."
+  fi
+  ( cd "$src" && run bash "./$script" )
+  [ "$action" = update ] && ok "VamoraSys updated" || ok "VamoraSys installed"
+}
 
-command -v vamorasys >/dev/null 2>&1 || echo "install.sh: warning — 'vamorasys' isn't on PATH. Althyn needs it at runtime; this script doesn't install it." >&2
+if [ "$WITH_VAMORASYS" -eq 1 ]; then
+  install_vamorasys
+else
+  command -v vamorasys >/dev/null 2>&1 || warn "'vamorasys' isn't on PATH and --no-vamorasys was given; Althyn needs it at runtime."
+fi
 
-# ---- install ----
+# ───────────────────────────── build ─────────────────────────────
+if [ "$SKIP_BUILD" -eq 0 ]; then
+  command -v cargo >/dev/null 2>&1 || die "cargo not found on PATH — can't build. Use --skip-build if target/release is already built."
+  info "building Althyn (cargo build --release --workspace)"
+  run cargo build --release --workspace
+fi
+
+# ---- compositor ----
+# Althyn's Wayland compositor (Rust + Smithay) is its own cargo project in
+# compositor/ (it is not part of the workspace). It is built with the `udev`
+# feature, i.e. the real DRM/KMS + libinput + libseat backend, which needs a
+# few system development libraries; check for them first so a missing one
+# produces a clear message instead of a linker error.
+if [ "$WITH_COMPOSITOR" -eq 1 ]; then
+  [ -f "$COMPOSITOR_DIR/Cargo.toml" ] || die "compositor/ is missing — use --no-compositor to skip it."
+  if [ "$SKIP_BUILD" -eq 0 ]; then
+    missing="$(compositor_missing_libs)"
+    if [ -n "$missing" ]; then
+      warn "the compositor needs these development libraries, not found: $missing"
+      note "Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libgbm-dev libdrm-dev libegl-dev libgles-dev"
+      die "install them, or run with --no-compositor (only the X11 session will work then)."
+    fi
+    info "building the compositor (cargo build --release --features udev)"
+    ( cd "$COMPOSITOR_DIR" && run cargo build --release --features udev )
+  fi
+  if [ "$DRY_RUN" -eq 0 ] && [ ! -x "$COMPOSITOR_DIR/target/release/$COMPOSITOR_BIN" ]; then
+    die "compositor/target/release/$COMPOSITOR_BIN is missing — build it first (drop --skip-build)."
+  fi
+fi
+
+# ---- LayerShellQt ----
+if ! layer_shell_qt_present; then
+  if [ "$WITH_LAYER_SHELL_QT" -eq 1 ] && [ -z "$CHROOT_DIR" ]; then
+    info "building LayerShellQt (scripts/build-layer-shell-qt.sh)"
+    ( cd "$(mktemp -d)" && run $SUDO env PREFIX=/usr/local "$REPO_ROOT/scripts/build-layer-shell-qt.sh" )
+  else
+    warn "LayerShellQt (QML module org.kde.layershell) was not found."
+    note "The status bar, dock and home screen will not start without it."
+    note "Install your distro's Qt6 package of it, or re-run and tick LayerShellQt (or --with-layer-shell-qt)."
+  fi
+fi
+
+if [ "$DRY_RUN" -eq 0 ]; then
+  for bin in "${BINARIES[@]}"; do
+    [ -x "target/release/$bin" ] || die "target/release/$bin is missing — build it first (drop --skip-build, or build just this crate)."
+  done
+fi
+
+# ───────────────────────────── install ─────────────────────────────
 put() { # put SRC DEST-RELATIVE-TO-DESTROOT MODE
   local src="$1" rel="$2" mode="$3"
-  $SUDO install -Dm"$mode" "$src" "$DESTROOT$rel"
+  run $SUDO install -Dm"$mode" "$src" "$DESTROOT$rel"
 }
 
 for old in "${LEGACY_BINARIES[@]}"; do
   if [ -e "$DESTROOT/usr/local/bin/$old" ] || [ -L "$DESTROOT/usr/local/bin/$old" ]; then
-    echo "install.sh: removing old binary name $DESTROOT/usr/local/bin/$old"
-    $SUDO rm -f "$DESTROOT/usr/local/bin/$old"
+    info "removing old binary name $DESTROOT/usr/local/bin/$old"
+    run $SUDO rm -f "$DESTROOT/usr/local/bin/$old"
   fi
 done
 
-echo "install.sh: installing binaries -> ${DESTROOT}/usr/local/bin/"
+info "installing binaries → ${DESTROOT}/usr/local/bin/"
 for bin in "${BINARIES[@]}"; do
   put "target/release/$bin" "/usr/local/bin/$bin" 755
 done
@@ -220,16 +430,16 @@ fi
 put "runner/althyn" "/usr/local/bin/althyn" 755
 put "runner/althyn-startmenu" "/usr/local/bin/althyn-startmenu" 755
 
-echo "install.sh: installing session files"
+info "installing session files"
 put "runner/x11/vamora.desktop" "/usr/share/xsessions/vamora.desktop" 644
 put "runner/wayland/session.vamora.althyn.desktop" "/usr/share/wayland-sessions/session.vamora.althyn.desktop" 644
 
-echo "install.sh: installing wallpapers"
+info "installing wallpapers"
 for f in branding/wallpapers/*; do
   put "$f" "/etc/VamoraSys/wallpapers/$(basename "$f")" 644
 done
 
-echo "install.sh: installing control center tile providers"
+info "installing control center tile providers"
 for f in statusbar/tiles/*.json; do
   put "$f" "/etc/VamoraSys/althyn/statusbar/controlcenter/tiles/$(basename "$f")" 644
 done
@@ -238,14 +448,19 @@ done
 # run Althyn, just handy when something's not matching what you expect.
 VERSION_FILE="/usr/local/share/althyn/installed"
 GIT_REF="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
-$SUDO mkdir -p "$DESTROOT/usr/local/share/althyn"
-printf 'commit: %s\ninstalled: %s\n' "$GIT_REF" "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" | $SUDO tee "$DESTROOT$VERSION_FILE" >/dev/null
+run $SUDO mkdir -p "$DESTROOT/usr/local/share/althyn"
+if [ "$DRY_RUN" -eq 0 ]; then
+  printf 'commit: %s\ninstalled: %s\n' "$GIT_REF" "$(date -u '+%Y-%m-%d %H:%M:%S UTC')" | $SUDO tee "$DESTROOT$VERSION_FILE" >/dev/null
+fi
 
+printf '\n'
 if [ -n "$CHROOT_DIR" ]; then
-  echo "install.sh: done — staged into $DESTROOT (build the ISO with lb build as usual)."
+  ok "done — staged into $DESTROOT (build the ISO with lb build as usual)."
+elif [ "$DRY_RUN" -eq 1 ]; then
+  ok "dry run finished — nothing was changed."
 else
-  echo "install.sh: done — log out and pick 'Vamora Althyn' from the session menu."
+  ok "done — log out and pick 'Vamora Althyn' from the session menu."
   if [ "$WITH_COMPOSITOR" -eq 1 ]; then
-    echo "install.sh: the Wayland session uses althyn-core (it needs seat access: systemd-logind or seatd)."
+    note "The Wayland session uses althyn-core (it needs seat access: systemd-logind or seatd)."
   fi
 fi

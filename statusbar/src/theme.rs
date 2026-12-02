@@ -37,7 +37,6 @@ pub mod qobject {
 }
 
 use core::pin::Pin;
-use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Default)]
@@ -46,10 +45,7 @@ pub struct ThemeManagerRust;
 static PANEL_STYLE: std::sync::Mutex<Option<(std::time::Instant, String, String)>> = std::sync::Mutex::new(None);
 
 fn setting(key: &str) -> String {
-    Command::new("sh").arg("-lc").arg(format!("vamorasys settings get {key}")).output().ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_lowercase())
-        .unwrap_or_default()
+    althyn_common::shell::setting(key).to_lowercase()
 }
 
 /// (style, accent) from VamoraSys, re-read at most every 4 seconds.
@@ -121,32 +117,10 @@ impl qobject::ThemeManager {
 /// Any other failure (bad config, transient error, etc.) falls back to the
 /// last known value instead of giving up permanently.
 fn read_theme() -> Option<bool> {
-    let result = Command::new("sh")
-        .arg("-lc")
-        .arg("vamorasys settings get appearance.theme")
-        .output();
-
-    match result {
-        Ok(output) if output.status.success() => {
-            let theme = String::from_utf8_lossy(&output.stdout)
-                .trim()
-                .to_lowercase();
-            Some(theme == "dark")
-        }
-        Ok(output) => {
-            let stderr = String::from_utf8_lossy(&output.stderr).to_lowercase();
-            // Exit code 127 from `sh -c` means "command not found"; some
-            // shells also just say so in stderr.
-            if output.status.code() == Some(127)
-                || stderr.contains("not found")
-                || stderr.contains("no such file or directory")
-            {
-                None
-            } else {
-                Some(LAST_DARK.load(Ordering::Relaxed))
-            }
-        }
-        // Couldn't even launch a shell — treat the same as "not installed".
-        Err(_) => None,
-    }
+    // Served by the VamoraSys daemon (falls back to the CLI); an unreadable value
+    // keeps the last known theme rather than giving up.
+    Some(match althyn_common::sys::get("appearance.theme") {
+        Some(theme) => theme.trim().eq_ignore_ascii_case("dark"),
+        None => LAST_DARK.load(Ordering::Relaxed),
+    })
 }

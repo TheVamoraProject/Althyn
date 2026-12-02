@@ -5,6 +5,9 @@
 //! that feed it input and consume its frames, and a calloop event loop.
 
 mod backend;
+// Shared VamoraSys daemon client (same file the other Althyn programs use).
+#[path = "../../common/src/sys.rs"]
+mod sys;
 mod config;
 mod foreign_toplevel;
 mod grabs;
