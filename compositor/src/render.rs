@@ -303,7 +303,8 @@ pub fn spring(u: f32) -> f32 {
     if u >= 1.0 {
         return 1.0;
     }
-    let (zeta, omega) = (0.72f32, 17.0f32);
+    // Fitted to a reference launcher's card growth (docs/ANIMATIONS.md): 3.7 px rmse of 380 px.
+    let (zeta, omega) = (0.80f32, 14.0f32);
     let t = u.max(0.0) * LAUNCH_ANIMATION.as_secs_f32();
     let wd = omega * (1.0 - zeta * zeta).sqrt();
     1.0 - (-zeta * omega * t).exp() * ((wd * t).cos() + zeta * omega / wd * (wd * t).sin())

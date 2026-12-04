@@ -34,12 +34,24 @@ pub struct WindowData {
     pub open_from: Option<crate::launch::Hint>,
     /// Last drawn rectangle (titlebar included), kept for the close animation.
     pub last_rect: Option<Rectangle<i32, Logical>>,
+    /// Minimized: parked far off-screen (still in the space, so every lookup
+    /// keeps working) and not drawn, hit-tested or focused.
+    pub minimized: bool,
+    /// Where the window was before it was minimized.
+    pub unminimized_loc: Option<Point<i32, Logical>>,
     /// Geometry to return to when leaving maximized / fullscreen.
     pub restore: Option<Rectangle<i32, Logical>>,
     /// Handle announced through ext-foreign-toplevel-list.
     pub foreign: Option<ForeignToplevelHandle>,
     /// Cached titlebar raster (compositor-drawn decorations).
     pub title: Option<(crate::titlebar::Key, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>,
+}
+
+/// Where minimized windows wait: far outside every output.
+const PARKED: (i32, i32) = (-30000, -30000);
+
+pub fn is_minimized(window: &Window) -> bool {
+    window_data(window).borrow().minimized
 }
 
 pub fn window_data(window: &Window) -> &RefCell<WindowData> {
@@ -137,10 +149,44 @@ impl State {
         }
     }
 
-    /// Focus the top-most window, used after a window or layer goes away.
+    /// Focus the top-most window that is not minimized, used after a window or
+    /// layer goes away.
     pub fn focus_top_window(&mut self) {
-        let top = self.space.elements().last().cloned();
+        let top = self.space.elements().rev().find(|w| !is_minimized(w)).cloned();
         self.focus_window(top.as_ref());
+    }
+
+    /// Hides a window like a normal desktop does: it leaves the screen and the
+    /// focus, and stays alive until the dock (or anything else) brings it back.
+    pub fn minimize_window(&mut self, window: &Window) {
+        if is_minimized(window) {
+            return;
+        }
+        let loc = self.space.element_location(window).unwrap_or_default();
+        {
+            let mut d = window_data(window).borrow_mut();
+            d.minimized = true;
+            d.unminimized_loc = Some(loc);
+        }
+        self.space.map_element(window.clone(), PARKED, false);
+        window.set_activated(false);
+        if let Some(t) = window.toplevel() {
+            t.send_pending_configure();
+        }
+        self.focus_top_window();
+    }
+
+    /// Brings a minimized window back where it was (no-op for other windows).
+    pub fn unminimize_window(&mut self, window: &Window) {
+        let loc = {
+            let mut d = window_data(window).borrow_mut();
+            if !d.minimized {
+                return;
+            }
+            d.minimized = false;
+            d.unminimized_loc.take()
+        };
+        self.space.map_element(window.clone(), loc.unwrap_or((60, 60).into()), true);
     }
 
     /// A Top/Overlay layer surface asking for exclusive keyboard focus (for

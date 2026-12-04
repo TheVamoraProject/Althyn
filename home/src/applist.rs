@@ -29,6 +29,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "unlockAnimation"]
         fn unlock_animation(self: &AppList) -> i32;
+        /// Motion of that animation as JSON (see althyn_common::shell::unlock).
+        #[qinvokable]
+        #[cxx_name = "unlockSpec"]
+        fn unlock_spec(self: &AppList) -> QString;
+        /// ALTHYN_ANIM_SLOW (1 = normal speed): animation time stretch for testing.
+        #[qinvokable]
+        #[cxx_name = "animSlow"]
+        fn anim_slow(self: &AppList) -> f64;
         #[qinvokable]
         #[cxx_name = "loadLayout"]
         fn load_layout(self: &AppList) -> QString;
@@ -99,6 +107,8 @@ impl qobject::AppList {
     pub fn is_touch_device(&self) -> bool { althyn_common::shell::is_touch_form() }
     pub fn open_start_menu(&self, mode: &QString) { althyn_common::shell::open_start_menu(&mode.to_string()) }
     pub fn unlock_animation(&self) -> i32 { althyn_common::shell::setting_int("homescreen.unlock_animation", 1).max(1) }
+    pub fn unlock_spec(&self) -> QString { QString::from(althyn_common::shell::unlock_setting_json().as_str()) }
+    pub fn anim_slow(&self) -> f64 { althyn_common::shell::anim_slow() }
     pub fn get_grid(&self) -> QString {
         let raw = althyn_common::shell::setting("homescreen.grid");
         let grid = if parse_grid(&raw).is_some() { raw } else { "4x6".to_string() };
@@ -112,7 +122,7 @@ impl qobject::AppList {
 
     pub fn launch_app(&self, exec: &QString) {
         let cleaned = clean_exec(&format!("{}", exec)); let mut parts = cleaned.split_whitespace();
-        if let Some(bin) = parts.next() { let _ = Command::new(bin).args(parts).spawn(); }
+        if let Some(bin) = parts.next() { let _ = Command::new(bin).args(parts).env_remove("QT_WAYLAND_SHELL_INTEGRATION").spawn(); }
     }
     pub fn remove_app(&self, desktop_path: &QString) { let path = format!("{}", desktop_path); if !path.is_empty() { let _ = std::fs::remove_file(path); } }
     pub fn shutdown(&self) { if Command::new("systemctl").arg("poweroff").spawn().is_err() { let _ = Command::new("shutdown").args(["-h", "now"]).spawn(); } }

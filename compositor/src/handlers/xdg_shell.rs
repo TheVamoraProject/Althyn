@@ -24,7 +24,6 @@ use smithay::{
         },
     },
 };
-use tracing::debug;
 
 use crate::{
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
@@ -233,16 +232,9 @@ impl XdgShellHandler for State {
     }
 
     fn minimize_request(&mut self, surface: ToplevelSurface) {
-        // There is nothing that could bring a minimized window back yet (that
-        // needs the dock to speak a window management protocol), so the window
-        // is deliberately left visible instead of being lost.
-        debug!(
-            app_id = ?with_states(surface.wl_surface(), |s| s
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .and_then(|d| d.lock().ok().and_then(|d| d.app_id.clone()))),
-            "minimize requested; ignored until a dock protocol exists"
-        );
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.minimize_window(&window);
+        }
     }
 }
 

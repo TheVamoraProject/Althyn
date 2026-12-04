@@ -45,6 +45,7 @@ struct Snapshot {
     maximized: bool,
     activated: bool,
     fullscreen: bool,
+    minimized: bool,
 }
 
 struct Tracked {
@@ -59,6 +60,8 @@ pub struct ForeignToplevelState {
     managers: Vec<ZwlrForeignToplevelManagerV1>,
     toplevels: HashMap<u64, Tracked>,
     next_id: u64,
+    /// Last window rectangles written for the dock.
+    published: Option<String>,
 }
 
 impl ForeignToplevelState {
@@ -87,6 +90,7 @@ fn snapshot(window: &Window) -> Option<Snapshot> {
         maximized: states.contains(xdg_toplevel::State::Maximized),
         activated: states.contains(xdg_toplevel::State::Activated),
         fullscreen: states.contains(xdg_toplevel::State::Fullscreen),
+        minimized: crate::shell::is_minimized(window),
     })
 }
 
@@ -97,6 +101,7 @@ fn state_array(s: &Snapshot) -> Vec<u8> {
         (s.maximized, S::Maximized),
         (s.activated, S::Activated),
         (s.fullscreen, S::Fullscreen),
+        (s.minimized, S::Minimized),
     ] {
         if on {
             out.extend_from_slice(&(value as u32).to_ne_bytes());
@@ -125,6 +130,7 @@ fn send_changes(
         || old.maximized != new.maximized
         || old.activated != new.activated
         || old.fullscreen != new.fullscreen
+        || old.minimized != new.minimized
     {
         handle.state(state_array(new));
         changed = true;
@@ -209,6 +215,32 @@ impl State {
                 }
             }
         }
+        self.publish_window_rects();
+    }
+
+    /// Writes the rectangle of every visible window to
+    /// `$XDG_RUNTIME_DIR/vamora-windows` ("x y w h" per line, logical px) so the
+    /// dock can hide whenever a window is under it. Only touches the file when
+    /// something changed.
+    fn publish_window_rects(&mut self) {
+        let mut out = String::new();
+        for w in self.space.elements() {
+            if crate::shell::is_minimized(w) {
+                continue;
+            }
+            if let Some(r) = self.space.element_geometry(w) {
+                out.push_str(&format!("{} {} {} {}\n", r.loc.x, r.loc.y, r.size.w, r.size.h));
+            }
+        }
+        if self.foreign_toplevel.published.as_deref() != Some(out.as_str()) {
+            let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+            let path = std::path::Path::new(&dir).join("vamora-windows");
+            let tmp = path.with_extension("tmp");
+            if std::fs::write(&tmp, &out).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
+            self.foreign_toplevel.published = Some(out);
+        }
     }
 }
 
@@ -282,12 +314,14 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, u64, State> for State {
             }
             R::UnsetFullscreen => state.restore_window(&toplevel, xdg_toplevel::State::Fullscreen),
             R::Activate { .. } => {
+                state.unminimize_window(&window);
                 state.focus_window(Some(&window));
             }
+            R::SetMinimized => state.minimize_window(&window),
+            R::UnsetMinimized => state.unminimize_window(&window),
             R::Close => toplevel.send_close(),
-            // There is no minimized state yet (see `minimize_request`), and
-            // the rectangle is only a hint for minimize animations.
-            R::SetMinimized | R::UnsetMinimized | R::SetRectangle { .. } | R::Destroy => {}
+            // The rectangle is only a hint for minimize animations.
+            R::SetRectangle { .. } | R::Destroy => {}
             _ => {}
         }
     }

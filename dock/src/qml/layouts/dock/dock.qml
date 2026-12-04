@@ -15,7 +15,9 @@ Window {
     // reserves space, so maximized windows use the whole screen. Ignored on X11.
     LayerShell.Window.scope: "althyn-dock"
     LayerShell.Window.layer: LayerShell.Window.LayerTop
-    LayerShell.Window.anchors: LayerShell.Window.AnchorBottom | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
+    // Bottom only (no left/right): the surface keeps the width we ask for and
+    // is centred, so the transparent sides stay clickable for what is beneath.
+    LayerShell.Window.anchors: LayerShell.Window.AnchorBottom
     LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityNone
     LayerShell.Window.exclusionZone: -1
     title: "Vamora Dock"
@@ -45,9 +47,14 @@ Window {
     readonly property int visibleWindowHeight: iconSize + dockPadding * 2 + dockMarginBottom + tooltipHeadroom
 
     property var apps: []
+    // Apps with an open window that are not pinned: they join the dock while
+    // they run and leave when their last window closes.
+    property var runningApps: []
+    property string runningJson: "[]"
+    readonly property var allApps: apps.concat(runningApps)
     property var windowStates: ({})
-    readonly property int dockBarWidth: apps.length > 0
-        ? apps.length * iconSize + (apps.length - 1) * iconSpacing + dockPadding * 2
+    readonly property int dockBarWidth: allApps.length > 0
+        ? allApps.length * iconSize + (allApps.length - 1) * iconSpacing + dockPadding * 2
         : iconSize + dockPadding * 2
     // icons.corner_radius from VamoraSys (0-32, 32 = full circle), same
     // convention as the launcher, homescreen and start menu.
@@ -57,12 +64,15 @@ Window {
     // same "32 at any size" convention as the icons).
     readonly property real dockBarRadius: Math.min(iconCornerRadiusRaw, 32) / 32 * ((iconSize + dockPadding * 2) / 2)
 
-    width: screen.width
+    // Only as wide as the dock plus a little hover margin, centred. Everything
+    // to the left/right of it (even the 3px edge strip) belongs to the windows
+    // and desktop underneath; the window grows with the dock as apps are added.
+    width: dockBarWidth + 120
     // No Behavior here on purpose — resizing the actual OS window every
     // animation frame is what caused the lag. The window snaps instantly;
     // only the bar inside it animates. See windowExpanded below.
     height: windowExpanded ? visibleWindowHeight : hiddenWindowHeight
-    x: 0
+    x: (screen.width - width) / 2
     y: screen.height - height
 
     DockModel {
@@ -100,6 +110,13 @@ Window {
             next[parsed[i].execStr] = parsed[i]
         }
         windowStates = next
+        // Only replace the list when it really changed, so the icons (and their
+        // hover animation) are not rebuilt every poll.
+        var run = String(dockModel.getRunningAppsJson())
+        if (run !== runningJson) {
+            runningJson = run
+            runningApps = JSON.parse(run)
+        }
     }
 
     function windowStateFor(execStr) {
@@ -137,7 +154,7 @@ Window {
 
     property bool systemWantsHide: false
     property bool dragOver: false
-    readonly property bool hoverRaw: revealArea.containsMouse || dockMouseTracker.containsMouse || dragOver
+    readonly property bool hoverRaw: revealArea.containsMouse || dockMouseTracker.containsMouse || barHover.hovered || zoneHover.hovered || dragOver
     // Debounced: hoverRaw can flicker for a moment when the window itself
     // resizes (WMs sometimes emit a spurious enter/leave around a native
     // resize or restack), which without this caused the dock to bounce up
@@ -193,7 +210,13 @@ Window {
         interval: 80
         running: true
         repeat: true
-        onTriggered: window.systemWantsHide = autoHide.shouldHide()
+        // Hide whenever any window is under the dock; it comes back when the
+        // pointer touches the bottom edge. Nothing is reserved on screen.
+        onTriggered: window.systemWantsHide = autoHide.shouldHideFor(
+            (screen.width - window.dockBarWidth) / 2 - 4,
+            screen.height - window.dockMarginBottom - (window.iconSize + window.dockPadding * 2) - 4,
+            window.dockBarWidth + 8,
+            window.dockMarginBottom + window.iconSize + window.dockPadding * 2 + 8)
     }
 
     // Keep the reveal target fixed to the bottom edge instead of covering the
@@ -208,6 +231,21 @@ Window {
         anchors.bottom: parent.bottom
         height: window.hiddenWindowHeight
         hoverEnabled: true
+    }
+
+    // Where the dock WILL be once shown, plus some margin. The bar itself slides
+    // in, so for a moment the pointer climbing from the bottom edge is over
+    // neither the 3px strip nor the bar; without this the dock counted that as
+    // "left" and dropped back down while you were reaching for it (the up/down
+    // bounce when summoning a hidden dock). Uses the final position, not the
+    // animated one, so it is there from the first frame.
+    Item {
+        id: hoverZone
+        x: (parent.width - window.dockBarWidth) / 2 - 40
+        width: window.dockBarWidth + 80
+        y: window.visibleWindowHeight - (window.iconSize + window.dockPadding * 2) - window.dockMarginBottom - 30
+        height: Math.max(0, parent.height - y)
+        HoverHandler { id: zoneHover }
     }
 
     // Accepts .desktop files dragged from the homescreen or a file manager.
@@ -265,6 +303,40 @@ Window {
             NumberAnimation { duration: window.slideDuration; easing.type: Easing.OutCubic }
         }
 
+        // Unlock animation (homescreen.unlock_animation, same table as the
+        // homescreen's icons: althyn_common::shell::unlock): the bar fades in and
+        // settles about the screen centre when the dock starts.
+        readonly property var unlock: JSON.parse(String(dockModel.unlockSpec()))
+        readonly property real slow: dockModel.animSlow()
+        property real prog: 0
+        property real fade: 0
+        property real qx: 0
+        property real qy: 0
+        readonly property real ox: qx - x
+        readonly property real oy: qy - y
+        readonly property real k: unlock.dockScale + (1 - unlock.dockScale) * prog
+        opacity: fade
+        transform: [
+            Scale { origin.x: dockBar.ox; origin.y: dockBar.oy; xScale: dockBar.k; yScale: dockBar.k },
+            Translate { y: dockBar.unlock.dockRise * screen.height * (1 - dockBar.prog) }
+        ]
+        Component.onCompleted: unlockAnim.start()
+        SequentialAnimation {
+            id: unlockAnim
+            ScriptAction { script: { var p = dockBar.parent.mapFromItem(null, screen.width / 2, screen.height / 2 - window.y); dockBar.qx = p.x; dockBar.qy = p.y } }
+            PauseAnimation { duration: dockBar.slow * dockBar.unlock.dockDelayMs }
+            ParallelAnimation {
+                NumberAnimation { target: dockBar; property: "fade"; to: 1; duration: dockBar.slow * Math.min(dockBar.unlock.fadeMs, 130); easing.type: Easing.OutQuad }
+                NumberAnimation { target: dockBar; property: "prog"; to: 1; duration: dockBar.slow * dockBar.unlock.ms
+                    easing.type: dockBar.unlock.back ? Easing.OutBack : Easing.OutCubic; easing.overshoot: dockBar.unlock.overshoot }
+            }
+        }
+
+        // A hover MouseArea loses hover to the icons' own MouseAreas, so the dock
+        // thought the pointer had left while it pointed at an icon (and hid under
+        // a window, taking the click with it). HoverHandler does not compete.
+        HoverHandler { id: barHover }
+
         MouseArea {
             id: dockMouseTracker
             anchors.fill: parent
@@ -277,7 +349,7 @@ Window {
             spacing: window.iconSpacing
 
             Repeater {
-                model: window.apps
+                model: window.allApps
 
                 delegate: DockIcon {
                     id: dockIconItem
@@ -287,9 +359,15 @@ Window {
                     directRound: !!modelData.directRound || modelData.iconPath === ""
                     bgColor: modelData.bgColor || ""
                     iconCornerRadiusRaw: window.iconCornerRadiusRaw
-                    openWindowCount: window.windowStateFor(modelData.execStr).windowCount
-                    focusedWindowIndex: window.windowStateFor(modelData.execStr).focusedIndex
+                    openWindowCount: modelData.running ? modelData.windowCount : window.windowStateFor(modelData.execStr).windowCount
+                    focusedWindowIndex: modelData.running ? modelData.focusedIndex : window.windowStateFor(modelData.execStr).focusedIndex
                     onClicked: {
+                        // Running, unpinned: bring the window back (or minimize it
+                        // when it is the focused one); never starts a second copy.
+                        if (modelData.running) {
+                            dockModel.activateRunning(modelData.runId)
+                            return
+                        }
                         var lr = dockIconItem.launchRect()
                         var ex = modelData.execStr
                         var bg = dockIconItem.effectiveBgColor

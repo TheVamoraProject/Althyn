@@ -103,7 +103,7 @@ impl qobject::AppList {
         let mut parts = cleaned.split_whitespace();
         if let Some(bin) = parts.next() {
             let args: Vec<&str> = parts.collect();
-            let _ = std::process::Command::new(bin).args(&args).spawn();
+            let _ = std::process::Command::new(bin).args(&args).env_remove("QT_WAYLAND_SHELL_INTEGRATION").spawn();
         }
     }
 

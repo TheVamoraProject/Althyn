@@ -21,6 +21,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "shouldHide"]
         fn should_hide(self: &DockAutoHide) -> bool;
+
+        /// True when any visible window overlaps this rectangle (screen px).
+        #[qinvokable]
+        #[cxx_name = "shouldHideFor"]
+        fn should_hide_for(self: &DockAutoHide, x: f64, y: f64, w: f64, h: f64) -> bool;
     }
 }
 
@@ -34,7 +39,7 @@ use x11rb::protocol::xproto::{
 /// Window title/class substring that exempts a maximized window from
 /// triggering auto-hide.
 const EXCLUDED_WINDOW: &str = "althyn-home";
-const NET_ACTIVE_WINDOW_SOURCE: u32 = 1;
+const NET_ACTIVE_WINDOW_SOURCE: u32 = 2; // 2 = pager / user action (1 = app, which window managers may ignore)
 
 #[derive(Default)]
 pub struct DockAutoHideRust;
@@ -56,6 +61,10 @@ pub struct WindowState {
 }
 
 impl qobject::DockAutoHide {
+    pub fn should_hide_for(&self, x: f64, y: f64, w: f64, h: f64) -> bool {
+        hidden_by_overlap((x as i32, y as i32, w as i32, h as i32))
+    }
+
     pub fn should_hide(&self) -> bool {
         active_window_is_maximized_and_not_excluded().unwrap_or(false)
     }
@@ -75,85 +84,161 @@ pub fn window_states_for_apps(apps: &[WindowMatch]) -> Vec<WindowState> {
             focused_index: -1,
         })
         .collect::<Vec<_>>();
-
-    if !althyn_common::session::use_x11() {
-        // Wayland: same matching, fed by wlr-foreign-toplevel-management.
-        for info in crate::wltoplevel::toplevels().iter() {
-            let window = wayland_window_info(info);
-            let Some((app_index, _score)) = apps
-                .iter()
-                .enumerate()
-                .filter_map(|(i, app)| {
-                    let score = match_score(&window, app);
-                    (score > 0).then_some((i, score))
-                })
-                .max_by_key(|(_, score)| *score)
-            else {
-                continue;
-            };
-            let state = &mut states[app_index];
-            if info.activated {
-                state.focused_index = state.window_count as isize;
-            }
-            state.window_count += 1;
-        }
-        return states;
-    }
-
-    let Ok((conn, screen_num)) = x11rb::connect(None) else {
-        return states;
-    };
-    let root = conn.setup().roots[screen_num].root;
-
-    let Ok(atoms) = Atoms::intern(&conn) else {
-        return states;
-    };
-    let Ok(windows) = client_windows(&conn, root, atoms.net_client_list_stacking, atoms.net_client_list)
-    else {
-        return states;
-    };
-    let active = read_window_property(&conn, root, atoms.net_active_window)
-        .ok()
-        .flatten()
-        .unwrap_or(0);
-
-    for window in windows {
-        let Ok(Some(info)) = inspect_window(&conn, window, &atoms) else {
-            continue;
-        };
-        let Some((app_index, _score)) = apps
-            .iter()
-            .enumerate()
-            .filter_map(|(index, app)| {
-                let score = match_score(&info, app);
-                (score > 0).then_some((index, score))
-            })
-            .max_by_key(|(_, score)| *score)
-        else {
-            continue;
-        };
-
+    for c in collect() {
+        let Some(app_index) = best_match(&c.info, apps) else { continue };
         let state = &mut states[app_index];
-        if info.window == active {
+        if c.focused {
             state.focused_index = state.window_count as isize;
         }
         state.window_count += 1;
     }
-
     states
+}
+
+/// Windows that belong to no pinned app, grouped by app (class / app id).
+pub struct RunningGroup {
+    pub id: String,
+    pub title: String,
+    pub window_count: usize,
+    pub focused_index: isize,
+}
+
+pub fn unpinned_windows(apps: &[WindowMatch]) -> Vec<RunningGroup> {
+    let mut groups: Vec<RunningGroup> = Vec::new();
+    for c in collect() {
+        if best_match(&c.info, apps).is_some() {
+            continue;
+        }
+        let id = group_id(&c.info);
+        if id.is_empty() {
+            continue;
+        }
+        let pos = match groups.iter().position(|g| g.id == id) {
+            Some(p) => p,
+            None => {
+                groups.push(RunningGroup { id, title: c.info.title.clone(), window_count: 0, focused_index: -1 });
+                groups.len() - 1
+            }
+        };
+        let g = &mut groups[pos];
+        if c.focused {
+            g.focused_index = g.window_count as isize;
+        }
+        g.window_count += 1;
+    }
+    groups
+}
+
+/// Click on a running app: bring its window back (also from minimized), or
+/// minimize it when it is already the focused one.
+pub fn activate_group(id: &str) -> bool {
+    activate_window(WindowMatch {
+        key: id.to_string(),
+        app_name: String::new(),
+        startup_wm_class: id.to_string(),
+        exec_binary: id.to_string(),
+    })
+}
+
+fn group_id(info: &WindowInfo) -> String {
+    info.class_values
+        .last()
+        .cloned()
+        .filter(|c| !c.is_empty())
+        .unwrap_or_else(|| info.process_name.clone())
+}
+
+fn best_match(info: &WindowInfo, apps: &[WindowMatch]) -> Option<usize> {
+    apps.iter()
+        .enumerate()
+        .filter_map(|(i, app)| {
+            let score = match_score(info, app);
+            (score > 0).then_some((i, score))
+        })
+        .max_by_key(|(_, score)| *score)
+        .map(|(i, _)| i)
+}
+
+struct Collected {
+    info: WindowInfo,
+    focused: bool,
+    minimized: bool,
+    /// Screen rectangle (x, y, w, h) of the window, when the session can tell.
+    rect: Option<(i32, i32, i32, i32)>,
+}
+
+/// Every normal application window of the session (X11 EWMH or Wayland
+/// foreign-toplevel), without the shell's own windows.
+fn collect() -> Vec<Collected> {
+    if !althyn_common::session::use_x11() {
+        let needle = EXCLUDED_WINDOW.to_lowercase();
+        return crate::wltoplevel::toplevels()
+            .iter()
+            .filter(|i| !i.app_id.to_lowercase().contains(&needle) && !i.title.to_lowercase().contains(&needle))
+            .map(|i| Collected { info: wayland_window_info(i), focused: i.activated, minimized: i.minimized, rect: None })
+            .collect();
+    }
+    let Ok((conn, screen_num)) = x11rb::connect(None) else { return vec![] };
+    let root = conn.setup().roots[screen_num].root;
+    let Ok(atoms) = Atoms::intern(&conn) else { return vec![] };
+    let Ok(windows) = client_windows(&conn, root, atoms.net_client_list_stacking, atoms.net_client_list) else {
+        return vec![];
+    };
+    let active = read_window_property(&conn, root, atoms.net_active_window).ok().flatten().unwrap_or(0);
+    let mut out = Vec::new();
+    for window in windows {
+        let Ok(Some(info)) = inspect_window(&conn, window, &atoms) else { continue };
+        if window_matches_excluded(&conn, window, &atoms, EXCLUDED_WINDOW).unwrap_or(false) {
+            continue;
+        }
+        let rect = conn
+            .get_geometry(window)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|g| {
+                let t = conn.translate_coordinates(window, root, 0, 0).ok()?.reply().ok()?;
+                Some((t.dst_x as i32, t.dst_y as i32, g.width as i32, g.height as i32))
+            });
+        out.push(Collected { focused: window == active, minimized: info.minimized, rect, info });
+    }
+    out
+}
+
+fn intersects(a: (i32, i32, i32, i32), b: (i32, i32, i32, i32)) -> bool {
+    a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+}
+
+/// The dock hides while any visible window is under it. Our compositor
+/// publishes window rectangles (the wlr protocol has none); other Wayland
+/// compositors fall back to "the active window is maximized".
+fn hidden_by_overlap(dock: (i32, i32, i32, i32)) -> bool {
+    if !althyn_common::session::use_x11() {
+        let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+        return match std::fs::read_to_string(Path::new(&dir).join("vamora-windows")) {
+            Ok(text) => text.lines().any(|line| {
+                let v: Vec<i32> = line.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                v.len() == 4 && intersects((v[0], v[1], v[2], v[3]), dock)
+            }),
+            Err(_) => active_window_is_maximized_and_not_excluded().unwrap_or(false),
+        };
+    }
+    collect().iter().any(|c| !c.minimized && c.rect.is_some_and(|r| intersects(r, dock)))
 }
 
 /// Activates the topmost matching window for a pinned app. Returns false when
 /// no matching X11 window exists, allowing the caller to launch a new process.
 pub fn activate_window_for_exec(exec: &str) -> bool {
+    activate_window(WindowMatch {
+        key: exec.to_string(),
+        app_name: String::new(),
+        startup_wm_class: String::new(),
+        exec_binary: command_binary(exec),
+    })
+}
+
+fn activate_window(app: WindowMatch) -> bool {
     if !althyn_common::session::use_x11() {
         // Wayland: topmost matching window, toggling minimize on the active one.
-        let app = WindowMatch {
-            key: exec.to_string(),
-            app_name: String::new(),
-            startup_wm_class: String::new(),
-            exec_binary: command_binary(exec),
-        };
         let windows = crate::wltoplevel::toplevels();
         let Some((index, info)) = windows
             .iter()
@@ -187,12 +272,15 @@ pub fn activate_window_for_exec(exec: &str) -> bool {
         .flatten()
         .unwrap_or(0);
 
-    let app = WindowMatch {
-        key: exec.to_string(),
-        app_name: String::new(),
-        startup_wm_class: String::new(),
-        exec_binary: command_binary(exec),
-    };
+    // Topmost window that is on screen; while the pointer is over the dock the
+    // window manager focuses the dock, so "focused" means "frontmost" then.
+    let top_visible = windows
+        .iter()
+        .rev()
+        .find(|w| inspect_window(&conn, **w, &atoms).ok().flatten().is_some_and(|i| !i.minimized))
+        .copied();
+    let shell_has_focus = inspect_window(&conn, active, &atoms).ok().flatten().is_none();
+
     let Some(window) = windows.into_iter().rev().find(|window| {
         inspect_window(&conn, *window, &atoms)
             .ok()
@@ -204,7 +292,7 @@ pub fn activate_window_for_exec(exec: &str) -> bool {
 
     // Clicking the icon of the already-focused app toggles that app
     // minimized instead of pointlessly activating the same window again.
-    if window == active {
+    if window == active || (shell_has_focus && Some(window) == top_visible) {
         let event = ClientMessageEvent::new(
             32,
             window,
@@ -212,7 +300,12 @@ pub fn activate_window_for_exec(exec: &str) -> bool {
             [3, 0, 0, 0, 0], // IconicState
         );
         if conn
-            .send_event(false, root, EventMask::SUBSTRUCTURE_NOTIFY, event)
+            .send_event(
+                false,
+                root,
+                EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT,
+                event,
+            )
             .is_err()
         {
             return false;
@@ -289,6 +382,7 @@ struct Atoms {
     net_wm_state_maximized_horz: u32,
     net_wm_state_fullscreen: u32,
     net_wm_state_skip_taskbar: u32,
+    net_wm_state_hidden: u32,
     net_wm_window_type: u32,
     net_wm_window_type_dock: u32,
     net_wm_window_type_desktop: u32,
@@ -318,6 +412,7 @@ impl Atoms {
             net_wm_state_maximized_horz: intern(conn, b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
             net_wm_state_fullscreen: intern(conn, b"_NET_WM_STATE_FULLSCREEN")?,
             net_wm_state_skip_taskbar: intern(conn, b"_NET_WM_STATE_SKIP_TASKBAR")?,
+            net_wm_state_hidden: intern(conn, b"_NET_WM_STATE_HIDDEN")?,
             net_wm_window_type: intern(conn, b"_NET_WM_WINDOW_TYPE")?,
             net_wm_window_type_dock: intern(conn, b"_NET_WM_WINDOW_TYPE_DOCK")?,
             net_wm_window_type_desktop: intern(conn, b"_NET_WM_WINDOW_TYPE_DESKTOP")?,
@@ -346,6 +441,7 @@ fn wayland_window_info(info: &crate::wltoplevel::Info) -> WindowInfo {
         class_values: vec![app_id.clone()],
         title: info.title.to_lowercase(),
         process_name: app_id,
+        minimized: info.minimized,
     }
 }
 
@@ -354,6 +450,7 @@ struct WindowInfo {
     class_values: Vec<String>,
     title: String,
     process_name: String,
+    minimized: bool,
 }
 
 fn client_windows(
@@ -419,6 +516,7 @@ fn inspect_window(
         class_values,
         title,
         process_name,
+        minimized: states.contains(&atoms.net_wm_state_hidden),
     }))
 }
 

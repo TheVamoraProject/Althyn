@@ -37,6 +37,14 @@ Item {
     // (HyperOS-style cascade) instead of appearing instantly. Set by the
     // window for the initial homescreen load only.
     property bool animateEntrance: false
+    // The unlock animation to play (motion table as an object, null = none),
+    // where the screen centre and the screen height are in window coordinates,
+    // and the time stretch (ALTHYN_ANIM_SLOW, 1 = normal).
+    property var unlock: null
+    property real unlockCx: 0
+    property real unlockCy: 0
+    property real unlockH: 0
+    property real animSlow: 1
     // icons.corner_radius passed down from window.qml (0-32, 32 = circle).
     property real iconCornerRadiusRaw: 8
     // Widgets discovered from ~/Desktop/*.widget manifests (see
@@ -186,23 +194,36 @@ Item {
                 })
             }
 
-            // iOS/HyperOS-style entrance: only on the initial homescreen load
-            // (page.animateEntrance), icons "bloom" in from small+transparent
-            // to full size, with a ripple delay based on distance from the
-            // center of the grid — center icons pop first, the ripple spreads
-            // outward to the edges, like a respring/unlock animation.
-            property bool playEntrance: page.animateEntrance
-            property real distFromCenter: Math.sqrt(Math.pow(itemData.x - (page.cols - 1) / 2, 2) + Math.pow(itemData.y - (page.rows - 1) / 2, 2))
-            opacity: playEntrance ? 0 : 1
-            scale: playEntrance ? 0.4 : 1
-            transformOrigin: Item.Center
+            // Unlock animation (VamoraSys homescreen.unlock_animation, motion table in
+            // althyn_common::shell::unlock, measured in docs/ANIMATIONS.md): only on
+            // the initial homescreen load (page.animateEntrance). Every icon scales
+            // about the screen centre from spec.scale to 1 (and rises spec.rise x
+            // screen height), fading in; icons nearer the centre start first.
+            readonly property var spec: page.unlock
+            property bool playEntrance: page.animateEntrance && !!page.unlock
+            property real distFromCenter: spec && spec.wave ? itemData.x + itemData.y * 0.5   // wave: sweeps from the top-left
+                : Math.sqrt(Math.pow(itemData.x - (page.cols - 1) / 2, 2) + Math.pow(itemData.y - (page.rows - 1) / 2, 2))
+            property real prog: playEntrance ? 0 : 1    // 0 = start pose, 1 = in place (OutBack goes past 1)
+            property real fade: playEntrance ? 0 : 1
+            property real qx: 0                          // screen centre in the parent's coordinates
+            property real qy: 0
+            readonly property real ox: qx - x            // ... and in this cell's (follows the cell if it moves)
+            readonly property real oy: qy - y
+            readonly property real k: spec ? spec.scale + (1 - spec.scale) * prog : 1
+            opacity: fade
+            transform: [
+                Scale { origin.x: cell.ox; origin.y: cell.oy; xScale: cell.k; yScale: cell.k },
+                Translate { y: cell.spec ? cell.spec.rise * page.unlockH * (1 - cell.prog) : 0 }
+            ]
             Component.onCompleted: if (playEntrance) entranceAnim.start()
             SequentialAnimation {
                 id: entranceAnim
-                PauseAnimation { duration: cell.distFromCenter * 55 }
+                ScriptAction { script: { var p = cell.parent.mapFromItem(null, page.unlockCx, page.unlockCy); cell.qx = p.x; cell.qy = p.y } }
+                PauseAnimation { duration: page.animSlow * (cell.spec.delayMs + cell.spec.staggerMs * cell.distFromCenter) }
                 ParallelAnimation {
-                    NumberAnimation { target: cell; property: "opacity"; to: 1; duration: 200; easing.type: Easing.OutQuad }
-                    NumberAnimation { target: cell; property: "scale"; to: 1; duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.9 }
+                    NumberAnimation { target: cell; property: "fade"; to: 1; duration: page.animSlow * cell.spec.fadeMs; easing.type: Easing.OutQuad }
+                    NumberAnimation { target: cell; property: "prog"; to: 1; duration: page.animSlow * cell.spec.ms
+                        easing.type: cell.spec.back ? Easing.OutBack : Easing.OutCubic; easing.overshoot: cell.spec.overshoot }
                 }
             }
 

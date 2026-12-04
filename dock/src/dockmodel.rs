@@ -31,6 +31,18 @@ pub mod qobject {
         #[cxx_name = "getWindowStatesJson"]
         fn get_window_states_json(self: &DockModel) -> QString;
 
+        /// Apps that have a window open but are not pinned: JSON array with the
+        /// same fields as getAppsJson plus runId, windowCount, focusedIndex.
+        #[qinvokable]
+        #[cxx_name = "getRunningAppsJson"]
+        fn get_running_apps_json(self: &DockModel) -> QString;
+
+        /// Click on a running app: restore / focus its window, or minimize it
+        /// when it is already focused.
+        #[qinvokable]
+        #[cxx_name = "activateRunning"]
+        fn activate_running(self: &DockModel, run_id: &QString) -> bool;
+
         /// Phone or tablet: swiping up on the dock opens the start menu.
         #[qinvokable]
         #[cxx_name = "isTouchDevice"]
@@ -39,6 +51,15 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openStartMenu"]
         fn open_start_menu(self: &DockModel, mode: &QString);
+
+        /// Motion of `homescreen.unlock_animation` as JSON (the dock plays it at start).
+        #[qinvokable]
+        #[cxx_name = "unlockSpec"]
+        fn unlock_spec(self: &DockModel) -> QString;
+        /// ALTHYN_ANIM_SLOW (1 = normal speed): animation time stretch for testing.
+        #[qinvokable]
+        #[cxx_name = "animSlow"]
+        fn anim_slow(self: &DockModel) -> f64;
 
         /// Launches a dock entry's Exec string.
         #[qinvokable]
@@ -107,21 +128,31 @@ impl qobject::DockModel {
         QString::from(apps_to_json(&apps).as_str())
     }
 
-    pub fn get_window_states_json(&self) -> QString {
-        let mut apps = scan_dock_contents();
-        if apps.is_empty() {
-            apps.push(fallback_settings_app());
+    pub fn get_running_apps_json(&self) -> QString {
+        let mut o = String::from("[");
+        for (i, g) in x11maximize::unpinned_windows(&pinned_matches()).iter().enumerate() {
+            if i > 0 { o.push(',') }
+            let found = desktop_entry_for_class(&g.id);
+            let (name, icon, exec, round, bg) = match &found {
+                Some(a) => (a.name.clone(), a.icon_path.clone(), a.exec.clone(), a.direct_round, a.bg_color.clone()),
+                None => (display_name(&g.id, &g.title), String::new(), g.id.clone(), true, String::new()),
+            };
+            o.push_str(&format!(
+                r#"{{"appName":"{}","iconPath":"{}","execStr":"{}","directRound":{},"bgColor":"{}","runId":"{}","running":true,"windowCount":{},"focusedIndex":{}}}"#,
+                json_escape(&name), json_escape(&icon), json_escape(&exec), round, json_escape(&bg),
+                json_escape(&g.id), g.window_count, g.focused_index
+            ));
         }
+        o.push(']');
+        QString::from(o.as_str())
+    }
 
-        let matches = apps
-            .iter()
-            .map(|app| x11maximize::WindowMatch {
-                key: app.exec.clone(),
-                app_name: app.name.clone(),
-                startup_wm_class: app.startup_wm_class.clone(),
-                exec_binary: command_binary(&app.exec),
-            })
-            .collect::<Vec<_>>();
+    pub fn activate_running(&self, run_id: &QString) -> bool {
+        x11maximize::activate_group(&run_id.to_string())
+    }
+
+    pub fn get_window_states_json(&self) -> QString {
+        let matches = pinned_matches();
         let states = x11maximize::window_states_for_apps(&matches);
 
         let mut json = String::from("[");
@@ -142,6 +173,8 @@ impl qobject::DockModel {
 
     pub fn note_launch_origin(&self, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString) { write_launch_origin(x, y, w, h, radius, has_icon, &bg.to_string()); }
     pub fn launch_icon_file(&self) -> QString { QString::from(launch_dir().join("vamora-launch.png").to_string_lossy().as_ref()) }
+    pub fn unlock_spec(&self) -> QString { QString::from(althyn_common::shell::unlock_setting_json().as_str()) }
+    pub fn anim_slow(&self) -> f64 { althyn_common::shell::anim_slow() }
 
     pub fn launch_app(&self, exec: &QString) {
         let cleaned = clean_exec(&format!("{}", exec));
@@ -150,7 +183,7 @@ impl qobject::DockModel {
         }
         let mut parts = cleaned.split_whitespace();
         if let Some(bin) = parts.next() {
-            let _ = Command::new(bin).args(parts).spawn();
+            let _ = Command::new(bin).args(parts).env_remove("QT_WAYLAND_SHELL_INTEGRATION").spawn();
         }
     }
 
@@ -248,6 +281,85 @@ fn dock_contents_dir() -> Option<PathBuf> {
     std::env::var("HOME")
         .ok()
         .map(|h| PathBuf::from(h).join(".VamoraSys/althyn/dock/contents"))
+}
+
+/// Matching info for every pinned dock entry (or the Settings fallback).
+fn pinned_matches() -> Vec<x11maximize::WindowMatch> {
+    let mut apps = scan_dock_contents();
+    if apps.is_empty() {
+        apps.push(fallback_settings_app());
+    }
+    apps.iter()
+        .map(|app| x11maximize::WindowMatch {
+            key: app.exec.clone(),
+            app_name: app.name.clone(),
+            startup_wm_class: app.startup_wm_class.clone(),
+            exec_binary: command_binary(&app.exec),
+        })
+        .collect()
+}
+
+/// "org.kde.kcalc" -> "Kcalc" when no .desktop file is found.
+fn display_name(class: &str, title: &str) -> String {
+    let last = class.rsplit('.').next().unwrap_or(class);
+    let mut c = last.chars();
+    match c.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
+        None => title.to_string(),
+    }
+}
+
+/// Installed apps, rescanned at most every 15 s.
+fn installed_apps() -> std::sync::MutexGuard<'static, (Option<std::time::Instant>, Vec<App>)> {
+    static CACHE: std::sync::Mutex<(Option<std::time::Instant>, Vec<App>)> = std::sync::Mutex::new((None, Vec::new()));
+    let mut g = CACHE.lock().unwrap();
+    if g.0.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(15)) {
+        let mut dirs: Vec<PathBuf> = vec![];
+        if let Some(h) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(&h).join(".local/share/applications"));
+            dirs.push(PathBuf::from(&h).join("Desktop"));
+        }
+        for d in std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into()).split(':') {
+            dirs.push(Path::new(d).join("applications"));
+        }
+        let mut apps = vec![];
+        for d in dirs {
+            let Ok(rd) = std::fs::read_dir(&d) else { continue };
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|x| x.to_str()) == Some("desktop") {
+                    if let Some(mut a) = parse_desktop_file(&p) {
+                        // remember the file stem: many apps use it as their app id
+                        if a.startup_wm_class.is_empty() {
+                            a.startup_wm_class = p.file_stem().and_then(|x| x.to_str()).unwrap_or("").to_string();
+                        }
+                        apps.push((p.file_stem().and_then(|x| x.to_str()).unwrap_or("").to_lowercase(), a));
+                    }
+                }
+            }
+        }
+        g.1 = apps.into_iter().map(|(_, a)| a).collect();
+        g.0 = Some(std::time::Instant::now());
+    }
+    g
+}
+
+/// The installed app a window class / app id belongs to, if any.
+fn desktop_entry_for_class(class: &str) -> Option<App> {
+    let class = class.to_lowercase();
+    let g = installed_apps();
+    let find = |f: &dyn Fn(&App) -> bool| g.1.iter().find(|a| f(a)).map(clone_app);
+    find(&|a| a.startup_wm_class.to_lowercase() == class)
+        .or_else(|| find(&|a| command_binary(&a.exec) == class))
+        .or_else(|| find(&|a| class.ends_with(&format!(".{}", command_binary(&a.exec)))))
+        .or_else(|| find(&|a| a.name.to_lowercase() == class))
+}
+
+fn clone_app(a: &App) -> App {
+    App {
+        name: a.name.clone(), icon_path: a.icon_path.clone(), exec: a.exec.clone(),
+        direct_round: a.direct_round, bg_color: a.bg_color.clone(), startup_wm_class: a.startup_wm_class.clone(),
+    }
 }
 
 fn scan_dock_contents() -> Vec<App> {

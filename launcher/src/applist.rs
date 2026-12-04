@@ -119,7 +119,7 @@ impl qobject::AppList {
             // launch below rather than silently doing nothing.
         }
 
-        let _ = Command::new(program).args(args.iter().skip(1)).spawn();
+        let _ = Command::new(program).args(args.iter().skip(1)).env_remove("QT_WAYLAND_SHELL_INTEGRATION").spawn();
     }
 
     pub fn command_exists(&self, command: &QString) -> bool {
