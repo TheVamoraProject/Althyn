@@ -437,7 +437,6 @@ impl Atoms {
 fn wayland_window_info(info: &crate::wltoplevel::Info) -> WindowInfo {
     let app_id = info.app_id.to_lowercase();
     WindowInfo {
-        window: 0,
         class_values: vec![app_id.clone()],
         title: info.title.to_lowercase(),
         process_name: app_id,
@@ -446,7 +445,6 @@ fn wayland_window_info(info: &crate::wltoplevel::Info) -> WindowInfo {
 }
 
 struct WindowInfo {
-    window: u32,
     class_values: Vec<String>,
     title: String,
     process_name: String,
@@ -512,7 +510,6 @@ fn inspect_window(
         .unwrap_or_default();
 
     Ok(Some(WindowInfo {
-        window,
         class_values,
         title,
         process_name,

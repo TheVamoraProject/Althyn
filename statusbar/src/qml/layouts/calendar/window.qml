@@ -29,16 +29,27 @@ Window {
 
     // ---- Vamora/AlthynUI palette (zinc, follows appearance.theme) ----
     readonly property bool glass: panelBg.glass
-    readonly property color cBg: isDark ? "#18181b" : "#fafafa"        // zinc-900/50, solid
-    readonly property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")    // zinc-800/100, solid
-    readonly property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")    // zinc-700/300
-    readonly property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")   // zinc-800/100
-    readonly property color cSurfaceHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7") // zinc-700/200
-    readonly property color cText: isDark ? "#f4f4f5" : "#18181b"      // zinc-100/900
-    readonly property color cTextMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b") // zinc-400/600
-    readonly property color cTextFaint: glass ? (isDark ? "#a8a8b2" : "#52525b") : ("#71717a") // zinc-500, subtle in both themes
-    readonly property color cAccent: isDark ? "#ffffff" : "#18181b"    // sole accent: white on dark, near-black on light (today marker)
-    readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"  // text on the accent
+    property color cBg: isDark ? "#18181b" : "#fafafa"        // zinc-900/50, solid
+    property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")    // zinc-800/100, solid
+    property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")    // zinc-700/300
+    property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")   // zinc-800/100
+    property color cSurfaceHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7") // zinc-700/200
+    property color cText: isDark ? "#f4f4f5" : "#18181b"      // zinc-100/900
+    property color cTextMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b") // zinc-400/600
+    property color cTextFaint: glass ? (isDark ? "#a8a8b2" : "#52525b") : ("#71717a") // zinc-500, subtle in both themes
+    property color cAccent: isDark ? "#ffffff" : "#18181b"    // sole accent: white on dark, near-black on light (today marker)
+    property color cOnAccent: isDark ? "#09090b" : "#fafafa"  // text on the accent
+    // Theme colors fade instead of jumping when the theme or panel style changes.
+    Behavior on cBg { ColorAnimation { duration: 220 } }
+    Behavior on cTopBar { ColorAnimation { duration: 220 } }
+    Behavior on cBorder { ColorAnimation { duration: 220 } }
+    Behavior on cSurface { ColorAnimation { duration: 220 } }
+    Behavior on cSurfaceHover { ColorAnimation { duration: 220 } }
+    Behavior on cText { ColorAnimation { duration: 220 } }
+    Behavior on cTextMuted { ColorAnimation { duration: 220 } }
+    Behavior on cTextFaint { ColorAnimation { duration: 220 } }
+    Behavior on cAccent { ColorAnimation { duration: 220 } }
+    Behavior on cOnAccent { ColorAnimation { duration: 220 } }
 
     ThemeManager {
         id: themeManager
@@ -48,12 +59,9 @@ Window {
     // for why we don't bind directly to themeManager.darkMode.
     property bool isDark: true
 
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
+    // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
+    ThemeWatcher {
+        onChanged: {
             isDark = themeManager.refresh()
         }
     }

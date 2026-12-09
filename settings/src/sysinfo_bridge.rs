@@ -49,7 +49,14 @@ pub mod qobject {
         #[qinvokable]
         fn get_hardware_usage(self: &SysInfo) -> QString;
 
-        /// Runs: vamorasys settings get appearance.theme
+        /// Goes up whenever the VamoraSys daemon reports a change (free to call).
+        /// main.qml polls it a few times a second and reloads theme/accent/radius
+        /// the moment it moves, so changes made anywhere show up live.
+        #[cxx_name = "settingsVersion"]
+        #[qinvokable]
+        fn settings_version(self: &SysInfo) -> i32;
+
+        /// Effective appearance.theme (from the VamoraSys daemon, CLI fallback).
         #[cxx_name = "getAppearanceTheme"]
         #[qinvokable]
         fn get_appearance_theme(self: &SysInfo) -> QString;
@@ -182,7 +189,17 @@ impl Default for SysInfoRust {
 }
 
 impl qobject::SysInfo {
+    pub fn settings_version(&self) -> i32 {
+        (althyn_common::sys::version() & 0x7fff_ffff) as i32
+    }
+
     pub fn get_appearance_theme(&self) -> QString {
+        if let Some(value) = althyn_common::sys::get("appearance.theme") {
+            let value = value.trim().to_lowercase();
+            if value == "dark" || value == "light" {
+                return qs(&value);
+            }
+        }
         let output = std::process::Command::new("vamorasys")
             .args(["settings", "get", "appearance.theme"])
             .output();
@@ -210,6 +227,12 @@ impl qobject::SysInfo {
     }
 
     pub fn get_accent_color(&self) -> QString {
+        if let Some(value) = althyn_common::sys::get("appearance.accent_color") {
+            let value = value.trim().to_string();
+            if is_hex_color(&value) {
+                return qs(&value);
+            }
+        }
         let output = std::process::Command::new("vamorasys")
             .args(["settings", "get", "appearance.accent_color"])
             .output();
@@ -404,6 +427,10 @@ impl qobject::SysInfo {
         let key = key.to_string();
         if key.trim().is_empty() {
             return qs("error: setting key cannot be empty");
+        }
+        // Daemon copy first (no process spawn); an unset key falls through to the CLI.
+        if let Some(value) = althyn_common::sys::get(key.trim()).filter(|v| !v.trim().is_empty()) {
+            return qs(value.trim());
         }
 
         match std::process::Command::new("vamorasys")

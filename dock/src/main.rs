@@ -1,5 +1,7 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 mod dockmodel;
+mod theme;
+mod device;
 use althyn_common::wltoplevel;
 mod x11docktype;
 mod x11maximize;

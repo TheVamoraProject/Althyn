@@ -69,7 +69,7 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "shutdown"]
         fn shutdown(self: &AppList);
-        /// Reads `icons.corner_radius` (0-32, 32 = full circle) from
+        /// Reads `icons.corner_radius` (1-100 %, 100 = full circle) from
         /// VamoraSys once at startup, same as the launcher and start menu.
         #[qinvokable]
         #[cxx_name = "getIconCornerRadius"]
@@ -129,8 +129,9 @@ impl qobject::AppList {
     pub fn get_icon_corner_radius(&self) -> QString {
         let radius = althyn_common::sys::get("icons.corner_radius")
             .and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .unwrap_or(8.0);
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(1.0, 100.0))
+            .unwrap_or(25.0);
         QString::from(radius.to_string().as_str())
     }
     pub fn get_widgets_json(&self) -> QString { QString::from(widgets_to_json(&scan_widget_files()).as_str()) }

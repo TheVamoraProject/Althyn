@@ -122,7 +122,7 @@ Item {
                                 anchors { fill: parent; leftMargin: 16; rightMargin: 16 }; spacing: 12
 
                                 Rectangle {
-                                    width: 40; height: 40; radius: 14
+                                    width: 40; height: 40; radius: settingsWindow ? settingsWindow.iconRadius(width) : 14
                                     color: appSettingsPage.dark ? "#27272a" : "#f4f4f5"
                                     Image {
                                         anchors.centerIn: parent

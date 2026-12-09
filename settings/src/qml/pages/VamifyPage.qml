@@ -123,12 +123,12 @@ Item {
 
     // icons.*
     property string iconsBgColor: "#2563eb"
-    property real iconsCornerRadius: 8
+    property real iconsCornerRadius: 25
     // VamoraSys caps this at 32px - going higher fails and the setting
     // silently reverts to default, so this is the single source of
     // truth for both the slider's max and the preview's "full circle"
     // point below.
-    readonly property real iconsCornerRadiusMax: 32
+    readonly property real iconsCornerRadiusMax: 100
     property bool iconsStroke: false
     property string iconsStrokeColor: "#0f172a"
     property string iconsStyle: "normal"
@@ -1890,7 +1890,7 @@ Item {
                                                     // renders as a full circle, however big or small the
                                                     // preview icon is - matching how it looks at the
                                                     // real, fixed size on the actual homescreen.
-                                                    radius: (vamifyPage.iconsCornerRadius / vamifyPage.iconsCornerRadiusMax) * (width / 2)
+                                                    radius: (Math.max(1, vamifyPage.iconsCornerRadius) / vamifyPage.iconsCornerRadiusMax) * (width / 2)
                                                     visible: false
                                                 }
                                                 OpacityMask {
@@ -1975,9 +1975,9 @@ Item {
                     // Corner radius
                     LabeledSlider {
                         label: "Corner radius"
-                        valueText: Math.round(vamifyPage.iconsCornerRadius) + "px"
+                        valueText: Math.round(vamifyPage.iconsCornerRadius) + "%"
                         value: vamifyPage.iconsCornerRadius
-                        fromVal: 0
+                        fromVal: 1
                         toVal: vamifyPage.iconsCornerRadiusMax
                         stepVal: 1
                         // Live while dragging: just updates the local value,

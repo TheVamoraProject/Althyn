@@ -9,7 +9,7 @@ members = [
     "power",
     "settings",
     "statusbar",
-    "setup/live",
+    "setup/oem",
 ]
 # Built separately (its own lockfile, optional `udev` feature), see
 # compositor/README.md and install.sh.

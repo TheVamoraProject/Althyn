@@ -8,8 +8,18 @@ import lib.vamora.althyn
 
 Window {
     id: window
-    width: 550
-    height: 570
+    // The layer-shell window is bigger than the panel: a transparent margin
+    // (animPad) around it gives the animations room to move and scale, so the
+    // rounded panel is never clipped square by the window bounds.
+    readonly property int animPad: 56
+    property int panelW: 550
+    property int panelH: 570
+    readonly property int padL: isMaximized ? 0 : Math.min(animPad, Math.max(0, posX))
+    readonly property int padT: isMaximized ? 0 : Math.min(animPad, Math.max(0, posY))
+    readonly property int padR: isMaximized ? 0 : animPad
+    readonly property int padB: isMaximized ? 0 : animPad
+    width: panelW + padL + padR
+    height: panelH + padT + padB
     visible: true
     color: "transparent"
     title: "StartMenu"
@@ -25,20 +35,43 @@ Window {
     LayerShell.Window.exclusionZone: -1
     property int posX: 0
     property int posY: 0
-    LayerShell.Window.margins.left: Math.max(0, posX)
-    LayerShell.Window.margins.top: Math.max(0, posY)
+    LayerShell.Window.margins.left: Math.max(0, posX) - padL
+    LayerShell.Window.margins.top: Math.max(0, posY) - padT
+    // X11: x/y are assigned by the bar (placePopup); shift by the padding so the panel lands where asked.
+    function syncX11() { x = posX - padL; y = posY - padT }
+    onPosXChanged: syncX11()
+    onPosYChanged: syncX11()
+    onPadLChanged: syncX11()
+    onPadTChanged: syncX11()
+
+    // Clicks in the transparent padding count as "outside" and close the menu.
+    MouseArea {
+        anchors.fill: parent
+        z: -10
+        onPressed: window.closeAnimated()
+    }
 
     // ---- VamoraUI palette (zinc, follows appearance.theme) ----
     readonly property bool glass: panelBg.glass
-    readonly property color cBg: isDark ? "#18181b" : "#fafafa"        // zinc-900/50, solid
-    readonly property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")    // zinc-800/100, solid
-    readonly property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")    // zinc-700/300
-    readonly property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")   // zinc-800/100 (pills / inputs)
-    readonly property color cSurfaceHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7") // zinc-700/200
-    readonly property color cText: isDark ? "#f4f4f5" : "#18181b"      // zinc-100/900
-    readonly property color cTextMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b") // zinc-400/600
-    readonly property color cAccent: isDark ? "#ffffff" : "#18181b"    // sole accent: white on dark, near-black on light
-    readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"  // text/icons on the accent
+    property color cBg: isDark ? "#18181b" : "#fafafa"        // zinc-900/50, solid
+    property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")    // zinc-800/100, solid
+    property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")    // zinc-700/300
+    property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")   // zinc-800/100 (pills / inputs)
+    property color cSurfaceHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7") // zinc-700/200
+    property color cText: isDark ? "#f4f4f5" : "#18181b"      // zinc-100/900
+    property color cTextMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b") // zinc-400/600
+    property color cAccent: isDark ? "#ffffff" : "#18181b"    // sole accent: white on dark, near-black on light
+    property color cOnAccent: isDark ? "#09090b" : "#fafafa"  // text/icons on the accent
+    // Theme colors fade instead of jumping when the theme or panel style changes.
+    Behavior on cBg { ColorAnimation { duration: 220 } }
+    Behavior on cTopBar { ColorAnimation { duration: 220 } }
+    Behavior on cBorder { ColorAnimation { duration: 220 } }
+    Behavior on cSurface { ColorAnimation { duration: 220 } }
+    Behavior on cSurfaceHover { ColorAnimation { duration: 220 } }
+    Behavior on cText { ColorAnimation { duration: 220 } }
+    Behavior on cTextMuted { ColorAnimation { duration: 220 } }
+    Behavior on cAccent { ColorAnimation { duration: 220 } }
+    Behavior on cOnAccent { ColorAnimation { duration: 220 } }
 
     ThemeManager {
         id: themeManager
@@ -54,12 +87,16 @@ Window {
         repeat: true
         triggeredOnStart: true
         onTriggered: {
-            isDark = themeManager.refresh()
             var freshRadius = parseFloat(appList.getIconCornerRadius())
             if (!isNaN(freshRadius) && freshRadius !== window.iconCornerRadiusRaw) {
                 window.iconCornerRadiusRaw = freshRadius
             }
         }
+    }
+
+    // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
+    ThemeWatcher {
+        onChanged: isDark = themeManager.refresh()
     }
 
     property bool isMaximized: false
@@ -73,14 +110,22 @@ Window {
     readonly property int btnIcon: mobile ? 18 : 13
     readonly property int btnPad: mobile ? 22 : 16
 
-    // Open/close animation (startmenu.animation: 0 = none, 1 = slide up from the bottom + fade).
+    // Open/close animation, chosen with startmenu.animation:
+    //   1 slide up (default) · 2 fade · 3 zoom up · 4 drop down · 5 bloom (rim glow)
+    //   6 slide from the left · 7 spring pop from the start button.
+    // Any other number falls back to 1; a maximized phone panel always rises from the bottom.
+    // Every look is derived from openProgress (0 = closed, 1 = open), so closing plays it backwards.
     // The bar reads openProgress so its backdrop fades in with the panel.
+    readonly property int anim: mobileMax ? 1 : ((animationId >= 1 && animationId <= 7) ? animationId : 1)
+    readonly property real p: openProgress
     property real openProgress: animationId > 0 ? 0 : 1
     property bool closing: false
     NumberAnimation {
         id: enterAnim
         target: window; property: "openProgress"
-        to: 1; duration: 340; easing.type: Easing.OutCubic
+        to: 1; duration: window.anim === 7 ? 420 : 340
+        easing.type: window.anim === 7 ? Easing.OutBack : Easing.OutCubic
+        easing.overshoot: 1.5
     }
     NumberAnimation {
         id: exitAnim
@@ -97,8 +142,8 @@ Window {
     property bool dragging: false
     property real normalX: 0
     property real normalY: 0
-    property real normalWidth: width
-    property real normalHeight: height
+    property real normalWidth: 550
+    property real normalHeight: 570
     property int statusBarHeight: 30 // set by the status bar to its real height
 
     // Context menu state
@@ -128,23 +173,23 @@ Window {
             // posX/posY mirror x/y and are what layer-shell uses on Wayland
             normalX = window.posX
             normalY = window.posY
-            normalWidth = window.width
-            normalHeight = window.height
+            normalWidth = window.panelW
+            normalHeight = window.panelH
 
             window.x = 0
             window.y = statusBarHeight
             window.posX = 0
             window.posY = statusBarHeight
-            window.width = Screen.width
-            window.height = Screen.height - statusBarHeight
+            window.panelW = Screen.width
+            window.panelH = Screen.height - statusBarHeight
             isMaximized = true
         } else {
             window.x = normalX
             window.y = normalY
             window.posX = normalX
             window.posY = normalY
-            window.width = normalWidth
-            window.height = normalHeight
+            window.panelW = normalWidth
+            window.panelH = normalHeight
             isMaximized = false
         }
     }
@@ -161,13 +206,13 @@ Window {
     property var allApps: []
     property var filteredApps: []
     property int homeCols: 4
-    // startmenu.animation: 1 is the built-in one; other numbers are reserved for more.
+    // startmenu.animation: 1-7 (see `anim` above).
     readonly property int animationId: appList.getStartMenuAnimation()
     property int cols: isMaximized ? homeCols : 5
     property real cellSize: (startmenu.width - 24) / cols
-    // icons.corner_radius from VamoraSys (0-32, 32 = full circle), read
+    // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle), read
     // once at startup — same convention as the launcher and homescreen.
-    property real iconCornerRadiusRaw: 8
+    property real iconCornerRadiusRaw: 25
 
     function applyFilter(text) {
         var q = text.toLowerCase().trim()
@@ -189,12 +234,21 @@ Window {
     Rectangle {
         id: startmenu
         color: "transparent"
-        width: parent.width
-        height: parent.height
+        width: window.panelW
+        height: window.panelH
         // phone: top corners round while rising and flatten to 0 as the panel reaches the bar
         radius: window.mobileMax ? 24 * (1 - window.openProgress) : (isMaximized ? 0 : 24)
-        y: (1 - window.openProgress) * (isMaximized ? window.height : 28)
-        opacity: Math.min(1, window.openProgress * 1.8)
+        y: window.padT + (window.anim === 1 ? (1 - window.p) * (isMaximized ? window.height : 28)
+         : window.anim === 4 ? -(1 - window.p) * (isMaximized ? window.height : 36)
+         : 0)
+        x: window.padL + (window.anim === 6 ? -(1 - window.p) * 70 : 0)
+        scale: (window.anim === 3 || window.anim === 5) ? 0.9 + 0.1 * window.p
+             : window.anim === 7 ? 0.55 + 0.45 * window.p
+             : 1
+        transformOrigin: window.anim === 7 ? Item.TopLeft : (window.anim === 3 ? Item.Bottom : Item.Center)
+        opacity: window.anim === 2 ? window.p
+               : window.anim === 7 ? Math.min(1, window.p * 3)
+               : Math.min(1, window.p * 1.8)
 
         PanelBackground {
             id: panelBg
@@ -205,9 +259,34 @@ Window {
             solid: cBg
             border: cBorder
             showBorder: !(window.mobileMax || isMaximized)
-            offsetX: Math.max(0, posX)
+            // wallpaper blur while the panel moves, the compositor's real blur once it rests
+            blurActive: window.p >= 0.999
+            offsetX: Math.max(0, posX) - window.padL + startmenu.x
             // keep the wallpaper aligned to the screen while the panel slides
-            offsetY: Math.max(0, posY) + startmenu.y
+            offsetY: Math.max(0, posY) - window.padT + startmenu.y
+        }
+        // bloom (animation 5): a light rim that swells and fades while the panel opens
+        Rectangle {
+            anchors.fill: parent
+            z: 50
+            enabled: false
+            radius: startmenu.radius
+            color: "transparent"
+            border.width: 8
+            border.color: window.isDark ? "#ffffff" : "#18181b"
+            opacity: window.anim === 5 ? Math.sin(Math.PI * Math.min(1, window.p)) * 0.18 : 0
+            visible: opacity > 0.005
+        }
+        Rectangle {
+            anchors.fill: parent
+            z: 50
+            enabled: false
+            radius: startmenu.radius
+            color: "transparent"
+            border.width: 2
+            border.color: window.isDark ? "#ffffff" : "#18181b"
+            opacity: window.anim === 5 ? Math.sin(Math.PI * Math.min(1, window.p)) * 0.75 : 0
+            visible: opacity > 0.005
         }
         MouseArea {
             anchors.fill: parent

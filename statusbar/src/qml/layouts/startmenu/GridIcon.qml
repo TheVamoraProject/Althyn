@@ -23,8 +23,8 @@ Button {
     // white, same as the homescreen.
     property string bgColor: ""
     readonly property string effectiveBgColor: bgColor !== "" ? bgColor : "#ffffff"
-    // icons.corner_radius from VamoraSys (0-32, 32 = full circle).
-    property real iconCornerRadiusRaw: 8
+    // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle).
+    property real iconCornerRadiusRaw: 25
 
     background: Rectangle {
         color: "#00272a2e"
@@ -51,7 +51,7 @@ Button {
             anchors.horizontalCenter: parent.horizontalCenter
 
             function radiusFor(size) {
-                return Math.min(iconCornerRadiusRaw, 32) / 32 * (size / 2)
+                return Math.max(1, Math.min(iconCornerRadiusRaw, 100)) / 100 * (size / 2)
             }
 
             Rectangle {

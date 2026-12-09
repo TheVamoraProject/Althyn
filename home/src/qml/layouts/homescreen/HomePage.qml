@@ -45,8 +45,8 @@ Item {
     property real unlockCy: 0
     property real unlockH: 0
     property real animSlow: 1
-    // icons.corner_radius passed down from window.qml (0-32, 32 = circle).
-    property real iconCornerRadiusRaw: 8
+    // icons.corner_radius passed down from window.qml (1-100 %, 100 = circle).
+    property real iconCornerRadiusRaw: 25
     // Widgets discovered from ~/Desktop/*.widget manifests (see
     // window.qml/applist.rs), each already resolved to its actual QML
     // file. A "widget" item in the layout references one by package.

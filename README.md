@@ -30,7 +30,7 @@ cargo run -p althyn-launcher
 ```
 
 The workspace contains the packages in `dock`, `home`, `launcher`, `power`,
-`settings`, `statusbar`, and `setup/live`. The compositor (`compositor/`) is
+`settings`, `statusbar`, and `setup/oem`. The compositor (`compositor/`) is
 its own Cargo project with a separate lockfile; `install.sh` builds it too.
 
 ## Layout and executables
@@ -45,7 +45,7 @@ its own Cargo project with a separate lockfile; `install.sh` builds it too.
 | `runner/` | `althyn` (session launcher script) |
 | `settings/` | `vamora-settings` |
 | `statusbar/` | `althyn-bar` |
-| `setup/live/` | `althyn-setup` |
+| `setup/oem/` | `althyn-setup` |
 | `branding/` | wallpapers and other branding assets |
 | `scripts/` | helper scripts (`build-layer-shell-qt.sh`) |
 

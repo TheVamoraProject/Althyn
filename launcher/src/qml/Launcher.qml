@@ -27,13 +27,12 @@ Window {
     property bool errorVisible: false
     property string failedCommand: ""
 
-    // icons.corner_radius from VamoraSys: 0-32, where 32 means "make it a
-    // full circle" regardless of the icon's actual pixel size. Divide by
-    // 32 for a 0-1 fraction, then scale that fraction against half of
-    // whatever size is actually being drawn.
-    property real iconCornerRadiusRaw: 8
+    // icons.corner_radius from VamoraSys: 1-100 %, where 100 means "make it
+    // a full circle" regardless of the icon's actual pixel size. The percent
+    // is applied to half of whatever size is actually being drawn.
+    property real iconCornerRadiusRaw: 25
     function iconRadius(size) {
-        return Math.min(iconCornerRadiusRaw, 32) / 32 * (size / 2)
+        return Math.max(1, Math.min(iconCornerRadiusRaw, 100)) / 100 * (size / 2)
     }
 
     // appearance.panel_style: normal (solid), blur, tint or accent, same as the other panels.

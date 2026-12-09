@@ -187,7 +187,7 @@ impl State {
             return;
         };
         let output = data.output.clone();
-        let (corner_radius, animations, dark) = (self.config.corner_radius, self.config.animations, self.config.dark_theme);
+        let look = crate::render::WmLook::new(&self.config, &self.overview, self.layout_mode);
         let size = data.backend.window_size();
         if size.w == 0 || size.h == 0 {
             return;
@@ -215,7 +215,7 @@ impl State {
                 .collect(),
                 None => Vec::new(),
             };
-            elements.extend(scene_elements(renderer, &self.space, &output, corner_radius, animations, dark));
+            elements.extend(scene_elements(renderer, &self.space, &output, &look));
             match data.damage_tracker.render_output(
                 renderer,
                 &mut framebuffer,

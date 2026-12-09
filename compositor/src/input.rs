@@ -64,6 +64,7 @@ impl State {
         // kernel-style VT switches (Ctrl+Alt+F1..F12), meaningless on a nested
         // window but essential on real hardware. Everything else goes to the
         // focused client.
+        let overview_open = self.overview.open;
         let vt = keyboard.input::<u32, _>(
             self,
             event.key_code(),
@@ -72,6 +73,9 @@ impl State {
             time,
             |_, modifiers, handle| {
                 let sym = handle.modified_sym().raw();
+                if sym == keysyms::KEY_Escape && key_state == KeyState::Pressed && overview_open {
+                    return FilterResult::Intercept(u32::MAX);
+                }
                 if crate::shortcut::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt) {
                     return FilterResult::Intercept(0);
                 }
@@ -84,7 +88,9 @@ impl State {
                 }
             },
         );
-        if let Some(vt) = vt.filter(|vt| *vt > 0) {
+        if vt == Some(u32::MAX) {
+            self.close_overview(None);
+        } else if let Some(vt) = vt.filter(|vt| *vt > 0) {
             self.backend.switch_vt(vt as i32);
         }
     }
@@ -216,6 +222,29 @@ impl State {
         };
         let serial = SERIAL_COUNTER.next_serial();
         let button_state = event.state();
+
+        // Master-stack: a click on a preview promotes that window to the main area.
+        if !self.overview.open && button_state == ButtonState::Pressed {
+            let pos = pointer.current_location();
+            if let Some((window, _)) = self.stage_previews().into_iter().find(|(_, v)| v.to_f64().contains(pos)) {
+                self.focus_window(Some(&window));
+                return;
+            }
+        }
+
+        // Overview: a click picks the thumbnail under the pointer (or just leaves the overview).
+        if self.overview.open {
+            if button_state == ButtonState::Pressed {
+                let pos = pointer.current_location();
+                let pick = self
+                    .overview_cells()
+                    .into_iter()
+                    .find(|(_, cell)| cell.to_f64().contains(pos))
+                    .map(|(w, _)| w);
+                self.close_overview(pick);
+            }
+            return;
+        }
 
         // Click on a notification toast dismisses it.
         if button_state == ButtonState::Pressed && !pointer.is_grabbed() && event.button_code() == 0x110 {

@@ -9,6 +9,10 @@ Item {
     property int baseSize: 52
     property int openWindowCount: 0
     property int focusedWindowIndex: -1
+    // Hover label / window dots follow the theme (set by dock.qml).
+    property color tipBg: "#CC09090b"
+    property color tipBorder: "#26ffffff"
+    property color tipText: "#f4f4f5"
     readonly property bool magnified: mouseArea.containsMouse
 
     // True for Vamora's own icons (no iconPath resolved) and for apps
@@ -25,9 +29,9 @@ Item {
     readonly property string effectiveBgColor: bgColor !== "" ? bgColor : "#ffffff"
     // icons.corner_radius from VamoraSys (0-32, 32 = full circle at any
     // pixel size, since the fraction below is always relative to 32).
-    property real iconCornerRadiusRaw: 8
+    property real iconCornerRadiusRaw: 25
     function radiusFor(size) {
-        return Math.min(dockIcon.iconCornerRadiusRaw, 32) / 32 * (size / 2)
+        return Math.max(1, Math.min(dockIcon.iconCornerRadiusRaw, 100)) / 100 * (size / 2)
     }
 
     signal clicked()
@@ -61,16 +65,16 @@ Item {
         Rectangle {
             anchors.fill: parent
             radius: 6
-            color: "#CC09090b"
+            color: dockIcon.tipBg
             border.width: 1
-            border.color: "#26ffffff"
+            border.color: dockIcon.tipBorder
         }
 
         Text {
             id: tooltipText
             anchors.centerIn: parent
             text: dockIcon.appName
-            color: "#f4f4f5"
+            color: dockIcon.tipText
             font.pixelSize: 12
         }
     }
@@ -150,9 +154,9 @@ Item {
                     width: isFocused ? 11 : 5
                     height: 4
                     radius: 2
-                    color: "#f4f4f5"
+                    color: dockIcon.tipText
                     border.width: 1
-                    border.color: "#66000000"
+                    border.color: dockIcon.tipBorder
                 }
             }
         }

@@ -61,10 +61,10 @@ pub mod qobject {
         #[cxx_name = "saveQuickSettingsLayout"]
         fn save_quick_settings_layout(self: &AppList, layout: &QString);
 
-        /// Reads `icons.corner_radius` (0-32, 32 = full circle) from
+        /// Reads `icons.corner_radius` (1-100 %, 100 = full circle) from
         /// VamoraSys once at startup, same as the launcher and
         /// homescreen.
-        /// `startmenu.animation` (1 or higher).
+        /// `startmenu.animation`: 1-7 pick a look (see the start menu's `anim`), others fall back to 1.
         #[qinvokable]
         #[cxx_name = "getStartMenuAnimation"]
         fn get_start_menu_animation(self: &AppList) -> i32;
@@ -207,8 +207,9 @@ impl qobject::AppList {
     pub fn get_icon_corner_radius(&self) -> QString {
         let radius = althyn_common::sys::get("icons.corner_radius")
             .and_then(|v| v.trim().parse::<f64>().ok())
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .unwrap_or(8.0);
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(1.0, 100.0))
+            .unwrap_or(25.0);
         QString::from(radius.to_string().as_str())
     }
 

@@ -67,6 +67,7 @@ impl WlrLayerShellHandler for State {
         }) {
             map.unmap_layer(&layer);
         }
+        self.relayout_if_zone_changed();
 
         // Do not leave the keyboard on a dead surface.
         if had_focus && !self.focus_exclusive_layer() {
@@ -107,6 +108,8 @@ impl State {
                 }
             }
         }
+
+        self.relayout_if_zone_changed();
 
         // A launcher-style surface asking for exclusive keyboard focus gets it.
         if !self.focus_exclusive_layer() {

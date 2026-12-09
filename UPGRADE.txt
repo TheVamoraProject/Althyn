@@ -1,0 +1,1 @@
+Delete the old setup/live folder (it was renamed to setup/oem) and statusbar/src/qml/layouts/calendar/GridIcon.qml (unused, removed). Icon radius is now a percent (1-100): re-set icons.corner_radius if you had an old value.

@@ -18,6 +18,7 @@ type Cache = Arc<Mutex<Option<HashMap<String, String>>>>;
 
 struct Client {
     cache: Cache,
+    #[allow(dead_code)] // the compositor includes this file but never polls it
     version: Arc<AtomicU64>,
 }
 
@@ -119,6 +120,7 @@ pub fn get(key: &str) -> Option<String> {
 
 /// Counter that goes up every time the daemon reports a change. Poll this (it is free)
 /// instead of re-reading settings, and only reload when it moved.
+#[allow(dead_code)] // used by the shell apps, not by the compositor that includes this file
 pub fn version() -> u64 {
     client().version.load(Ordering::Relaxed)
 }

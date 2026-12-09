@@ -6,6 +6,12 @@
 //!
 //! * one GPU (the primary one, or `VAMORA_DRM_DEVICE=/dev/dri/cardN`) with a
 //!   single `GlesRenderer`; no multi-GPU copies, no DRM leasing, no syncobj
+//! * hardware rendering first: a real GPU is always preferred. When no GPU
+//!   offers hardware EGL (virtual machines, boards without a 3D driver) the
+//!   compositor falls back to the software rasteriser (Mesa llvmpipe) instead
+//!   of refusing to start; `VAMORA_FORCE_SOFTWARE=1` forces that path
+//! * `VAMORA_NO_PLANES=1` renders everything on the primary plane (no direct
+//!   scanout / overlay planes), the escape hatch for a buggy driver
 //! * one `Output` per connected connector, placed left to right
 //! * connector hot-plug (udev `Changed` events) and VT switching / session
 //!   pause + resume
@@ -49,7 +55,6 @@ use smithay::{
     },
     desktop::{
         Window, layer_map_for_output,
-        space::{SpaceRenderElements, space_render_elements},
     },
     input::pointer::{CursorImageAttributes, CursorImageStatus},
     output::{Mode as WlMode, Output, PhysicalProperties},
@@ -126,6 +131,10 @@ pub struct UdevData {
     /// The GPU everything is rendered on (card node, as chosen at startup).
     primary: Option<DrmNode>,
     renderer: Option<GlesRenderer>,
+    /// Accept a software EGL device (second pass, see `run`).
+    allow_software: bool,
+    /// Flags for every `render_frame` (hardware planes unless disabled).
+    frame_flags: FrameFlags,
     devices: HashMap<DrmNode, Device>,
     cursor: Cursor,
 }
@@ -186,6 +195,12 @@ pub fn init(
         session: session.clone(),
         primary: None,
         renderer: None,
+        allow_software: env_flag("VAMORA_FORCE_SOFTWARE"),
+        frame_flags: if env_flag("VAMORA_NO_PLANES") {
+            FrameFlags::empty()
+        } else {
+            FrameFlags::DEFAULT
+        },
         devices: HashMap::new(),
         cursor: Cursor::load(),
     };
@@ -207,19 +222,35 @@ pub fn init(
         .collect();
     candidates.sort_by_key(|(id, _)| *id != wanted_card.dev_id());
     let mut last_error: Option<Box<dyn Error>> = None;
-    for (device_id, path) in &candidates {
-        let Ok(node) = DrmNode::from_dev_id(*device_id) else {
-            continue;
-        };
-        match state.udev_device_added(node, path) {
-            Ok(()) => {
-                last_error = None;
+    // Pass 1 wants real hardware acceleration. Pass 2 (only if pass 1 found
+    // nothing) accepts a software rasteriser so the desktop still starts.
+    for pass in 0..2 {
+        if pass == 1 {
+            if last_error.is_none() {
                 break;
             }
-            Err(err) => {
-                warn!("skipping {}: {err}", path.display());
-                last_error = Some(err);
+            warn!("no GPU with hardware EGL, falling back to software rendering");
+            if let Some(data) = state.udev_data() {
+                data.allow_software = true;
             }
+        }
+        for (device_id, path) in &candidates {
+            let Ok(node) = DrmNode::from_dev_id(*device_id) else {
+                continue;
+            };
+            match state.udev_device_added(node, path) {
+                Ok(()) => {
+                    last_error = None;
+                    break;
+                }
+                Err(err) => {
+                    warn!("skipping {}: {err}", path.display());
+                    last_error = Some(err);
+                }
+            }
+        }
+        if last_error.is_none() {
+            break;
         }
     }
     if let Some(err) = last_error {
@@ -380,12 +411,16 @@ impl State {
         let (drm, notifier) = DrmDevice::new(fd.clone(), true)?;
         let gbm = GbmDevice::new(fd)?;
 
-        // EGL + GLES on this device. Software rasterisers are refused: with
-        // no real GPU we cannot scan out anything useful.
+        // EGL + GLES on this device. A software rasteriser is only accepted
+        // when no hardware GPU was found (allow_software, second pass).
         let display = unsafe { EGLDisplay::new(gbm.clone())? };
         let egl_device = EGLDevice::device_for_display(&display)?;
-        if egl_device.is_software() {
+        let software = egl_device.is_software();
+        if software && !data.allow_software {
             return Err("EGL only offers a software renderer on this device".into());
+        }
+        if data.allow_software && !software && env_flag("VAMORA_FORCE_SOFTWARE") {
+            return Err("software rendering was forced and this is a hardware device".into());
         }
         let render_node = egl_device
             .try_get_render_node()
@@ -403,7 +438,7 @@ impl State {
             })
             .map_err(|err| format!("could not register the DRM device: {err}"))?;
 
-        info!(%node, %render_node, "GPU initialised");
+        info!(%node, %render_node, software, "GPU initialised");
         data.renderer = Some(renderer);
         data.primary = Some(node);
         data.devices.insert(
@@ -727,6 +762,8 @@ impl State {
                 cursor_status,
                 dnd_icon,
                 config,
+                overview,
+                layout_mode,
                 ..
             } = self;
             let Backend::Udev(data) = backend else { return };
@@ -734,8 +771,10 @@ impl State {
                 renderer,
                 devices,
                 cursor,
+                frame_flags,
                 ..
             } = &mut **data;
+            let frame_flags = *frame_flags;
             let (Some(renderer), Some(device)) = (renderer.as_mut(), devices.get_mut(&node)) else {
                 return;
             };
@@ -827,9 +866,7 @@ impl State {
                     renderer,
                     space,
                     &output,
-                    config.corner_radius,
-                    config.animations,
-                    config.dark_theme,
+                    &crate::render::WmLook::new(config, overview, *layout_mode),
                 )
                 .into_iter()
                 .map(OutputElement::Scene),
@@ -839,7 +876,7 @@ impl State {
                 renderer,
                 &elements,
                 CLEAR_COLOR,
-                FrameFlags::DEFAULT,
+                frame_flags,
             ) {
                 Ok(result) => {
                     if result.is_empty {
@@ -979,4 +1016,11 @@ impl Cursor {
             hotspot: (0, 0).into(),
         }
     }
+}
+
+/// `NAME=1` / `true` / `yes` in the environment.
+fn env_flag(name: &str) -> bool {
+    std::env::var(name)
+        .map(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false)
 }

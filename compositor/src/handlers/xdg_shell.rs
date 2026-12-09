@@ -81,6 +81,7 @@ impl XdgShellHandler for State {
             });
         }
         self.space.unmap_elem(&window);
+        self.relayout();
 
         if had_focus && !self.focus_exclusive_layer() {
             self.focus_top_window();
@@ -152,6 +153,9 @@ impl XdgShellHandler for State {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        if !self.layout_floats() {
+            return;
+        }
         let Some(seat) = Seat::<State>::from_resource(&seat) else {
             return;
         };
@@ -181,6 +185,9 @@ impl XdgShellHandler for State {
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge,
     ) {
+        if !self.layout_floats() {
+            return;
+        }
         let Some(seat) = Seat::<State>::from_resource(&seat) else {
             return;
         };
@@ -352,6 +359,7 @@ impl State {
         if surface.is_initial_configure_sent() {
             surface.send_pending_configure();
         }
+        self.relayout();
     }
 
     pub(crate) fn restore_window(&mut self, surface: &ToplevelSurface, mode: xdg_toplevel::State) {
@@ -370,6 +378,7 @@ impl State {
         if surface.is_initial_configure_sent() {
             surface.send_pending_configure();
         }
+        self.relayout();
     }
 
     fn unconstrain_popup(&self, popup: &PopupSurface) {

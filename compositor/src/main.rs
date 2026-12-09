@@ -9,6 +9,7 @@ mod backend;
 #[path = "../../common/src/sys.rs"]
 mod sys;
 mod config;
+mod blur;
 mod foreign_toplevel;
 mod grabs;
 mod handlers;
@@ -16,6 +17,7 @@ mod input;
 mod render;
 mod titlebar;
 mod launch;
+mod layout;
 mod notify;
 mod notify_icons;
 mod shell;

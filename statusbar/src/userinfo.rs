@@ -28,7 +28,6 @@ pub mod qobject {
 use core::pin::Pin;
 use cxx_qt_lib::QString;
 use std::env;
-use std::path::PathBuf;
 
 pub struct UserInfoRust {
     pfp_path: QString,

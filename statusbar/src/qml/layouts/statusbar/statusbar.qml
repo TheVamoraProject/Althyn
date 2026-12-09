@@ -26,12 +26,19 @@ Window {
     y: 0
 
     // ---- Vamora/AlthynUI palette (zinc, follows appearance.theme) ----
-    readonly property color cBarBg: isDark ? "#09090b" : "#fafafa"        // zinc-950/50, solid
-    readonly property color cHover: effDark ? "#40272a2e" : "#40d4d4d8"    // zinc-800/300 hover overlay
-    readonly property color cDivider: effDark ? "#33ffffff" : "#33000000"
-    readonly property color cText: effDark ? "#f4f4f5" : "#18181b"         // zinc-100/900
-    readonly property color cTextMuted: effDark ? "#a1a1aa" : "#52525b"    // zinc-400/600
-    readonly property color cAccent: "#2563eb"           // Vamora blue-600, same in both themes
+    property color cBarBg: isDark ? "#09090b" : "#fafafa"        // zinc-950/50, solid
+    property color cHover: effDark ? "#40272a2e" : "#40d4d4d8"    // zinc-800/300 hover overlay
+    property color cDivider: effDark ? "#33ffffff" : "#33000000"
+    property color cText: effDark ? "#f4f4f5" : "#18181b"         // zinc-100/900
+    property color cTextMuted: effDark ? "#a1a1aa" : "#52525b"    // zinc-400/600
+    property color cAccent: "#2563eb"           // Vamora blue-600, same in both themes
+    // Theme colors fade instead of jumping when the theme or panel style changes.
+    Behavior on cBarBg { ColorAnimation { duration: 220 } }
+    Behavior on cHover { ColorAnimation { duration: 220 } }
+    Behavior on cDivider { ColorAnimation { duration: 220 } }
+    Behavior on cText { ColorAnimation { duration: 220 } }
+    Behavior on cTextMuted { ColorAnimation { duration: 220 } }
+    Behavior on cAccent { ColorAnimation { duration: 220 } }
 
     property date currentTime: new Date()
     property int iconSize: 17
@@ -60,7 +67,7 @@ Window {
         startMenu.active = true
         var m = startMenu.item
         if (mode === "center")
-            placePopup(m, Math.round((Screen.width - m.width) / 2), Math.round((Screen.height - m.height) / 2))
+            placePopup(m, Math.round((Screen.width - m.panelW) / 2), Math.round((Screen.height - m.panelH) / 2))
         else
             placePopup(m, window.x + 8, window.y + window.height + 6)
         if (mode === "maximized") {
@@ -268,12 +275,9 @@ Window {
 
     // Statusbar never closes, so it can't pick up appearance.theme changes
     // on relaunch like other apps do — poll instead.
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
+    // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
+    ThemeWatcher {
+        onChanged: {
             isDark = themeManager.refresh()
             panelStyle = themeManager.panelStyle()
             accentColor = themeManager.accentColor()
@@ -310,6 +314,7 @@ Window {
             color: window.phoneOrTablet
                 ? (panelStyle !== "normal" ? "transparent" : (isDark ? "#18181b" : "#fafafa"))
                 : (panelStyle !== "normal" ? "transparent" : (isDark ? "#18181b" : "#fafafa"))
+            Behavior on color { ColorAnimation { duration: 220 } }
         }
 
         // Touch-first devices: swipe down from the top edge — left half opens

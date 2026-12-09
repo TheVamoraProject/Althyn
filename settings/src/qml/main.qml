@@ -49,14 +49,23 @@ ApplicationWindow {
         return value === "light" || value === "dark" ? value : "dark"
     }
     readonly property bool darkTheme: appearanceTheme !== "light"
-    readonly property color bgPrimary:    darkTheme ? "#000000" : "#fafafa"
-    readonly property color bgSurface:    darkTheme ? "#18181b" : "#ffffff"
-    readonly property color bgCard:       darkTheme ? "#27272a" : "#f4f4f5"
-    readonly property color bgCardHover:  darkTheme ? "#3f3f46" : "#e4e4e7"
-    readonly property color borderColor:  darkTheme ? "#27272a" : "#e4e4e7"
-    readonly property color txtPrimary:   darkTheme ? "#f4f4f5" : "#18181b"
-    readonly property color txtSecondary: darkTheme ? "#a1a1aa" : "#71717a"
-    readonly property color txtMuted:     darkTheme ? "#71717a" : "#a1a1aa"
+    property color bgPrimary:    darkTheme ? "#000000" : "#fafafa"
+    property color bgSurface:    darkTheme ? "#18181b" : "#ffffff"
+    property color bgCard:       darkTheme ? "#27272a" : "#f4f4f5"
+    property color bgCardHover:  darkTheme ? "#3f3f46" : "#e4e4e7"
+    property color borderColor:  darkTheme ? "#27272a" : "#e4e4e7"
+    property color txtPrimary:   darkTheme ? "#f4f4f5" : "#18181b"
+    property color txtSecondary: darkTheme ? "#a1a1aa" : "#71717a"
+    property color txtMuted:     darkTheme ? "#71717a" : "#a1a1aa"
+    // Palette colors fade instead of jumping when the theme changes.
+    Behavior on bgPrimary { ColorAnimation { duration: 220 } }
+    Behavior on bgSurface { ColorAnimation { duration: 220 } }
+    Behavior on bgCard { ColorAnimation { duration: 220 } }
+    Behavior on bgCardHover { ColorAnimation { duration: 220 } }
+    Behavior on borderColor { ColorAnimation { duration: 220 } }
+    Behavior on txtPrimary { ColorAnimation { duration: 220 } }
+    Behavior on txtSecondary { ColorAnimation { duration: 220 } }
+    Behavior on txtMuted { ColorAnimation { duration: 220 } }
     // Loaded once at startup via `vamorasys settings get appearance.accent_color`.
     // VamifyPage pushes new values in here (same pattern as appearanceTheme)
     // after a successful `vamorasys settings set`, so every page that reads
@@ -291,10 +300,24 @@ ApplicationWindow {
            : root.categoryTitleFor(root.selected))
         : "Settings"
 
+    // icons.corner_radius (1-100 %, 100 = full circle); app-icon tiles use it
+    // through iconRadius(size).
+    property real iconCornerPct: 25
+    function iconRadius(size) { return iconCornerPct / 100 * (size / 2) }
+
     function refreshAppearanceTheme() {
         var value = SysInfo.getAppearanceTheme()
         if (value === "dark" || value === "light")
             appearanceTheme = value
+        var accent = SysInfo.getAccentColor()
+        if (accent.indexOf("error") !== 0 && accent !== String(accentColor))
+            accentColor = accent
+        var ir = parseFloat(SysInfo.getSetting("icons.corner_radius"))
+        if (!isNaN(ir))
+            iconCornerPct = Math.max(1, Math.min(100, ir))
+        var radius = parseInt(SysInfo.getSetting("wm.corner_radius"))
+        if (!isNaN(radius))
+            wmCornerRadius = Math.max(0, Math.min(32, radius))
     }
 
     function setAppearanceTheme(value) {
@@ -303,11 +326,22 @@ ApplicationWindow {
             appearanceTheme = result
     }
 
+    // VamoraSys change signal (about 0.1 s). A slow check stays as a safety net
+    // for when the daemon is not running.
+    property int sysVersion: -1
+    property int sysIdle: 0
     Timer {
-        interval: 1500
+        interval: 120
         repeat: true
         running: true
-        onTriggered: root.refreshAppearanceTheme()
+        onTriggered: {
+            var v = SysInfo.settingsVersion()
+            if (v !== root.sysVersion || ++root.sysIdle >= 40) {
+                root.sysVersion = v
+                root.sysIdle = 0
+                root.refreshAppearanceTheme()
+            }
+        }
     }
 
     Component.onCompleted: refreshAppearanceTheme()

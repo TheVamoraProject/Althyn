@@ -37,8 +37,8 @@ Item {
     // backplate). Empty falls back to white.
     property string bgColor: ""
     readonly property string effectiveBgColor: bgColor !== "" ? bgColor : "#ffffff"
-    // icons.corner_radius from VamoraSys (0-32, 32 = full circle).
-    property real iconCornerRadiusRaw: 8
+    // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle).
+    property real iconCornerRadiusRaw: 25
     // Grid cells this tile spans (itemData.width/height). A plain 1x1
     // tile keeps the exact fixed 52px icon as always; anything resized
     // wider/taller grows the backplate to actually match its footprint
@@ -85,7 +85,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
 
             function radiusFor(size) {
-                return Math.min(tile.iconCornerRadiusRaw, 32) / 32 * (size / 2)
+                return Math.max(1, Math.min(tile.iconCornerRadiusRaw, 100)) / 100 * (size / 2)
             }
 
             Rectangle {

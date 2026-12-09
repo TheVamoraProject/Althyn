@@ -7,3 +7,9 @@ edition = "2024"
 wayland-client = "0.31"
 wayland-protocols-wlr = { version = "0.3", default-features = false, features = ["client"] }
 zbus = "5"
+# Background-blur API client (src/blur.rs): the toolkit's own wl_display is reused,
+# so libwayland (system backend) is needed; X11 gets a window property instead.
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "staging"] }
+wayland-protocols-plasma = { version = "0.3", default-features = false, features = ["client"] }
+x11rb = "0.13"

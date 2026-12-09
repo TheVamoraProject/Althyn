@@ -84,6 +84,14 @@ pub struct State {
     pub dnd_icon: Option<DndIcon>,
     /// Counter used to cascade newly placed windows.
     pub cascade: i32,
+    /// Arrangement in force (`wm.mode`; the mode before the overview while that is showing).
+    pub layout_mode: config::WmMode,
+    pub overview: crate::shell::Overview,
+    pub next_seq: u64,
+    /// Counts focus changes; the window with the highest `focus_seq` is the main one.
+    pub focus_counter: u64,
+    /// Usable zone the windows were last arranged for.
+    pub layout_zone: Option<smithay::utils::Rectangle<i32, Logical>>,
     /// Last click on a compositor titlebar (double-click to maximize).
     pub last_title_click: Option<(std::time::Instant, smithay::desktop::Window)>,
 
@@ -105,6 +113,7 @@ pub struct State {
     pub foreign_toplevel_list: ForeignToplevelListState,
     /// wlr-foreign-toplevel-management (Dock / StatusBar window info).
     pub foreign_toplevel: crate::foreign_toplevel::ForeignToplevelState,
+    pub blur: crate::blur::BlurState,
     /// Layer surfaces that were already offered keyboard focus once.
     pub layer_focus_offered: Vec<WlSurface>,
 
@@ -135,6 +144,7 @@ impl State {
         let start_time = Instant::now();
         let dh = display.handle();
         let config = Config::load_initial();
+        let config_mode = config.wm_mode;
 
         // Protocols needed for displaying windows.
         let compositor_state = CompositorState::new::<Self>(&dh);
@@ -149,6 +159,7 @@ impl State {
         let xdg_activation_state = XdgActivationState::new::<Self>(&dh);
         let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(&dh);
         let foreign_toplevel = crate::foreign_toplevel::ForeignToplevelState::new(&dh);
+        let blur = crate::blur::BlurState::new(&dh);
         let popups = PopupManager::default();
 
         // Clipboard + drag and drop, and the middle-click selection.
@@ -227,6 +238,11 @@ impl State {
             cursor_status: CursorImageStatus::default_named(),
             dnd_icon: None,
             cascade: 0,
+            layout_mode: if config_mode == config::WmMode::Overview { config::WmMode::Stacking } else { config_mode },
+            overview: crate::shell::Overview { open: config_mode == config::WmMode::Overview, since: None },
+            next_seq: 0,
+            focus_counter: 0,
+            layout_zone: None,
             last_title_click: None,
             compositor_state,
             xdg_shell_state,
@@ -244,6 +260,7 @@ impl State {
             xdg_activation_state,
             foreign_toplevel_list,
             foreign_toplevel,
+            blur,
             layer_focus_offered: Vec::new(),
             seat,
         }
@@ -264,7 +281,41 @@ impl State {
         if new.focus_mode != self.config.focus_mode {
             info!(mode = ?new.focus_mode, "focus mode updated");
         }
+        let old_mode = self.config.wm_mode;
         self.config = new;
+        if self.config.wm_mode != old_mode {
+            info!(mode = ?self.config.wm_mode, "window mode updated");
+            self.apply_wm_mode();
+        }
+    }
+
+    /// `wm.mode` changed: the overview opens or closes, any other mode re-arranges the windows.
+    fn apply_wm_mode(&mut self) {
+        use config::WmMode;
+        if self.config.wm_mode == WmMode::Overview {
+            self.overview.set(true);
+            return;
+        }
+        self.layout_mode = self.config.wm_mode;
+        self.overview.set(false);
+        self.relayout();
+    }
+
+    /// Leaves the overview (a window was picked, empty space was clicked, Escape).
+    pub fn close_overview(&mut self, pick: Option<Window>) {
+        if !self.overview.open {
+            return;
+        }
+        self.overview.set(false);
+        // leaving the overview restores the mode it was opened from, in the stored setting too
+        let mode = self.layout_mode.as_str();
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new("vamorasys").args(["settings", "set", "wm.mode", mode]).output();
+        });
+        if let Some(window) = pick {
+            self.unminimize_window(&window);
+            self.focus_window(Some(&window));
+        }
     }
 
     fn init_wayland_listener(

@@ -22,9 +22,23 @@ Window {
     LayerShell.Window.exclusionZone: -1
     title: "Vamora Dock"
 
-    // ---- Vamora/AlthynUI palette (dark only, zinc) ----
-    readonly property color cBarBg: "#CC09090b"
-    readonly property color cBorder: "#26ffffff"
+    // ---- Vamora/AlthynUI palette (zinc, follows appearance.theme + panel style) ----
+    // The bar itself is a PanelBackground, the same material as the start menu and
+    // control center; these are the colors of what sits on it (hover label).
+    property bool isDark: true
+    property color cTipBg: isDark ? "#CC09090b" : "#E6fafafa"
+    property color cTipBorder: isDark ? "#26ffffff" : "#26000000"
+    property color cTipText: isDark ? "#f4f4f5" : "#18181b"
+    Behavior on cTipBg { ColorAnimation { duration: 220 } }
+    Behavior on cTipBorder { ColorAnimation { duration: 220 } }
+    Behavior on cTipText { ColorAnimation { duration: 220 } }
+    // Solid-panel colors, same values as the start menu's.
+    readonly property color cSolid: isDark ? "#18181b" : "#fafafa"
+    readonly property color cSolidBorder: isDark ? "#3f3f46" : "#d4d4d8"
+    ThemeManager { id: themeManager }
+    ThemeWatcher {
+        onChanged: window.isDark = themeManager.refresh()
+    }
 
     readonly property int iconSize: 52
     readonly property int iconSpacing: 10
@@ -56,13 +70,13 @@ Window {
     readonly property int dockBarWidth: allApps.length > 0
         ? allApps.length * iconSize + (allApps.length - 1) * iconSpacing + dockPadding * 2
         : iconSize + dockPadding * 2
-    // icons.corner_radius from VamoraSys (0-32, 32 = full circle), same
+    // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle), same
     // convention as the launcher, homescreen and start menu.
-    property real iconCornerRadiusRaw: 8
+    property real iconCornerRadiusRaw: 25
     // Dock bar background follows the same corner-radius setting as the
     // icons inside it, scaled against its own height (32 = full pill,
     // same "32 at any size" convention as the icons).
-    readonly property real dockBarRadius: Math.min(iconCornerRadiusRaw, 32) / 32 * ((iconSize + dockPadding * 2) / 2)
+    readonly property real dockBarRadius: Math.max(1, Math.min(iconCornerRadiusRaw, 100)) / 100 * ((iconSize + dockPadding * 2) / 2)
 
     // Only as wide as the dock plus a little hover margin, centred. Everything
     // to the left/right of it (even the 3px edge strip) belongs to the windows
@@ -285,10 +299,33 @@ Window {
         width: window.dockBarWidth
         height: window.iconSize + window.dockPadding * 2
         radius: window.dockBarRadius
-        color: window.cBarBg
-        border.width: 1
-        border.color: window.dragOver ? "#7dd3fc" : window.cBorder
+        color: "transparent"
         anchors.horizontalCenter: parent.horizontalCenter
+
+        // Same panel material as the start menu / control center (solid, blur or tint,
+        // chosen by appearance.panel_style). offsetX/Y = this bar's screen position,
+        // so the blurred wallpaper lines up with the real one.
+        PanelBackground {
+            anchors.fill: parent
+            z: -1
+            dark: window.isDark
+            radius: window.dockBarRadius
+            solid: window.cSolid
+            border: window.cSolidBorder
+            offsetX: (screen.width - window.width) / 2 + dockBar.x
+            offsetY: screen.height - window.height + dockBar.y
+            // real blur once the unlock animation is done; its region follows the slide
+            blurActive: dockBar.prog >= 1
+            animating: slideAnim.running
+        }
+        // Drop target highlight.
+        Rectangle {
+            anchors.fill: parent
+            radius: window.dockBarRadius
+            color: "transparent"
+            border.width: window.dragOver ? 1 : 0
+            border.color: "#7dd3fc"
+        }
 
         // Slides within the (already full-size, while showing/hiding) window.
         // Visible: hugs the window's bottom edge, dockMarginBottom above it,
@@ -300,7 +337,7 @@ Window {
             : window.visibleWindowHeight + 4
 
         Behavior on y {
-            NumberAnimation { duration: window.slideDuration; easing.type: Easing.OutCubic }
+            NumberAnimation { id: slideAnim; duration: window.slideDuration; easing.type: Easing.OutCubic }
         }
 
         // Unlock animation (homescreen.unlock_animation, same table as the
@@ -359,6 +396,9 @@ Window {
                     directRound: !!modelData.directRound || modelData.iconPath === ""
                     bgColor: modelData.bgColor || ""
                     iconCornerRadiusRaw: window.iconCornerRadiusRaw
+                    tipBg: window.cTipBg
+                    tipBorder: window.cTipBorder
+                    tipText: window.cTipText
                     openWindowCount: modelData.running ? modelData.windowCount : window.windowStateFor(modelData.execStr).windowCount
                     focusedWindowIndex: modelData.running ? modelData.focusedIndex : window.windowStateFor(modelData.execStr).focusedIndex
                     onClicked: {

@@ -51,6 +51,8 @@ dependencies = [
  "smithay-drm-extras",
  "tracing",
  "tracing-subscriber",
+ "wayland-protocols",
+ "wayland-protocols-plasma",
  "wayland-protocols-wlr",
  "xcursor",
  "zbus",
@@ -2313,6 +2315,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "wayland-scanner",
+ "wayland-server",
 ]
 
 [[package]]

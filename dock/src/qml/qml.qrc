@@ -3,5 +3,8 @@
     <qresource prefix="/">
         <file>layouts/components/DockIcon.qml</file>
         <file>layouts/dock/dock.qml</file>
+        <file alias="layouts/components/PanelBackground.qml">../../../statusbar/src/qml/layouts/components/PanelBackground.qml</file>
+        <file alias="layouts/components/GlassBackdrop.qml">../../../statusbar/src/qml/layouts/components/GlassBackdrop.qml</file>
+        <file alias="layouts/components/ThemeWatcher.qml">../../../statusbar/src/qml/layouts/components/ThemeWatcher.qml</file>
     </qresource>
 </RCC>

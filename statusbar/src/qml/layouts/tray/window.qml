@@ -30,23 +30,29 @@ Window {
     LayerShell.Window.margins.top: Math.max(0, posY)
 
     readonly property bool glass: panelBg.glass
-    readonly property color cBg: isDark ? "#18181b" : "#fafafa"
-    readonly property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")
-    readonly property color cHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7")
-    readonly property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")
-    readonly property color cText: isDark ? "#f4f4f5" : "#18181b"
-    readonly property color cMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b")
+    property color cBg: isDark ? "#18181b" : "#fafafa"
+    property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")
+    property color cHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7")
+    property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")
+    property color cText: isDark ? "#f4f4f5" : "#18181b"
+    property color cMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b")
+    // Theme colors fade instead of jumping when the theme or panel style changes.
+    Behavior on cBg { ColorAnimation { duration: 220 } }
+    Behavior on cSurface { ColorAnimation { duration: 220 } }
+    Behavior on cHover { ColorAnimation { duration: 220 } }
+    Behavior on cBorder { ColorAnimation { duration: 220 } }
+    Behavior on cText { ColorAnimation { duration: 220 } }
+    Behavior on cMuted { ColorAnimation { duration: 220 } }
 
     property bool isDark: true
 
     ThemeManager { id: themeManager }
 
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: isDark = themeManager.refresh()
+    // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
+    ThemeWatcher {
+        onChanged: {
+            isDark = themeManager.refresh()
+        }
     }
 
     onActiveChanged: {

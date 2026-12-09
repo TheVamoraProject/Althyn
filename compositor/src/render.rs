@@ -35,7 +35,7 @@ use smithay::{
     },
 };
 
-use crate::shell::window_data;
+use crate::shell::{LAYOUT_ANIMATION, outer_rect, window_data};
 use crate::titlebar;
 
 const SHADER: &str = r#"#version 100
@@ -57,8 +57,9 @@ uniform float alpha;
 uniform vec2 size;   // whole window, px
 uniform vec2 off;    // this surface's top-left inside the window, px
 uniform vec2 esize;  // this surface's size, px
-uniform float radius;      // bottom corners
-uniform float top_radius;  // top corners
+uniform vec4 radii;        // corners: top-left, top-right, bottom-left, bottom-right (px)
+uniform float stroke;      // outline width (px), 0 = none
+uniform vec4 stroke_rgba;
 varying vec2 v_coords;
 
 #if defined(DEBUG_FLAGS)
@@ -73,11 +74,14 @@ void main() {
 
     // Signed distance to a rounded rectangle, in pixels; 1 px anti-aliased edge.
     vec2 p = off + v_coords * esize - size * 0.5;
-    float r = p.y < 0.0 ? top_radius : radius;
+    float r = p.y < 0.0 ? (p.x < 0.0 ? radii.x : radii.y) : (p.x < 0.0 ? radii.z : radii.w);
     vec2 q = abs(p) - (size * 0.5 - vec2(r));
     float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
     float coverage = clamp(0.5 - d, 0.0, 1.0);
 
+    // outline: the band just inside the edge
+    float ring = stroke > 0.0 ? clamp(d + stroke + 0.5, 0.0, 1.0) * stroke_rgba.a : 0.0;
+    color = vec4(mix(color.rgb, stroke_rgba.rgb * color.a, ring), max(color.a, ring * color.a));
     color = color * alpha * coverage;
 
 #if defined(DEBUG_FLAGS)
@@ -93,17 +97,82 @@ const FRAME_SHADER: &str = r#"
 precision mediump float;
 uniform float alpha;
 uniform vec2 size;
-uniform float radius;
+uniform float radius;      // all corners
+uniform vec4 radii;        // plus this much per corner: top-left, top-right, bottom-left, bottom-right
+uniform float stroke;      // outline width (px), 0 = none
+uniform vec4 stroke_rgba;
 uniform vec3 tint_rgb;
+uniform float blur;        // > 0: a soft shadow of the rounded box inset by `blur`, instead of a solid fill
 varying vec2 v_coords;
 void main() {
     vec2 p = (v_coords - vec2(0.5)) * size;
-    vec2 q = abs(p) - (size * 0.5 - vec2(radius));
-    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+    if (blur > 0.0) {
+        vec2 q = abs(p) - (size * 0.5 - vec2(blur + radius));
+        float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        float a = 1.0 - smoothstep(-blur * 0.6, blur, d);
+        gl_FragColor = vec4(tint_rgb, 1.0) * alpha * a * a;
+        return;
+    }
+    float r = radius + (p.y < 0.0 ? (p.x < 0.0 ? radii.x : radii.y) : (p.x < 0.0 ? radii.z : radii.w));
+    vec2 q = abs(p) - (size * 0.5 - vec2(r));
+    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - r;
     float coverage = clamp(0.5 - d, 0.0, 1.0);
-    gl_FragColor = vec4(tint_rgb, 1.0) * alpha * coverage;
+    float ring = stroke > 0.0 ? clamp(d + stroke + 0.5, 0.0, 1.0) * stroke_rgba.a : 0.0;
+    gl_FragColor = vec4(mix(tint_rgb, stroke_rgba.rgb, ring), 1.0) * alpha * coverage;
 }
 "#;
+
+/// Every uniform of the frame shader, always all of them: GL keeps the last value of
+/// a uniform that is not set, so one element's outline must not leak into the next.
+fn frame_uniforms(radius: f32, tint: (f32, f32, f32)) -> Vec<Uniform<'static>> {
+    frame_uniforms_full(radius, tint, [0.0; 4], 0.0, [0.0; 4])
+}
+
+fn frame_uniforms_full(radius: f32, tint: (f32, f32, f32), radii: [f32; 4], stroke: f32, rgba: [f32; 4]) -> Vec<Uniform<'static>> {
+    frame_uniforms_blur(radius, tint, radii, stroke, rgba, 0.0)
+}
+
+fn frame_uniforms_blur(radius: f32, tint: (f32, f32, f32), radii: [f32; 4], stroke: f32, rgba: [f32; 4], blur: f32) -> Vec<Uniform<'static>> {
+    vec![
+        Uniform::new("blur", blur),
+        Uniform::new("radius", radius),
+        Uniform::new("tint_rgb", tint),
+        Uniform::new("radii", (radii[0], radii[1], radii[2], radii[3])),
+        Uniform::new("stroke", stroke),
+        Uniform::new("stroke_rgba", (rgba[0], rgba[1], rgba[2], rgba[3])),
+    ]
+}
+
+/// What the window manager settings ask of the picture (see `config.rs`).
+pub struct WmLook {
+    /// Corner radii, logical px: top-left, top-right, bottom-left, bottom-right.
+    pub radii: [u32; 4],
+    /// Outline: width (logical px) and RGBA.
+    pub stroke: Option<(u32, [u8; 4])>,
+    pub animations: bool,
+    pub dark: bool,
+    /// Monocle: only the top window is drawn.
+    pub only_top: bool,
+    /// Master-stack and overview: windows cast a soft shadow.
+    pub shadows: bool,
+    /// 0 = windows where they are, 1 = overview thumbnails.
+    pub overview_t: f32,
+}
+
+impl WmLook {
+    pub fn new(config: &crate::config::Config, overview: &crate::shell::Overview, layout_mode: crate::config::WmMode) -> Self {
+        let overview_t = overview.progress(crate::launch::clock(), config.animations);
+        Self {
+            only_top: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
+            shadows: layout_mode == crate::config::WmMode::MasterStack || overview_t > 0.0,
+            radii: config.corner_radii,
+            stroke: (config.stroke && config.stroke_size > 0).then_some((config.stroke_size, config.stroke_color)),
+            animations: config.animations,
+            dark: config.dark_theme,
+            overview_t,
+        }
+    }
+}
 
 struct FrameCell(Option<GlesPixelProgram>);
 
@@ -113,7 +182,14 @@ fn frame_program(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
         return cell.0.clone();
     }
     let program = renderer
-        .compile_custom_pixel_shader(FRAME_SHADER, &[UniformName::new("radius", UniformType::_1f), UniformName::new("tint_rgb", UniformType::_3f)])
+        .compile_custom_pixel_shader(FRAME_SHADER, &[
+            UniformName::new("radius", UniformType::_1f),
+            UniformName::new("tint_rgb", UniformType::_3f),
+            UniformName::new("radii", UniformType::_4f),
+            UniformName::new("stroke", UniformType::_1f),
+            UniformName::new("stroke_rgba", UniformType::_4f),
+            UniformName::new("blur", UniformType::_1f),
+        ])
         .map_err(|err| tracing::warn!("frame shader failed to compile: {err}"))
         .ok();
     renderer
@@ -138,10 +214,11 @@ fn rounded_program(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
             SHADER,
             &[
                 UniformName::new("size", UniformType::_2f),
-                UniformName::new("top_radius", UniformType::_1f),
                 UniformName::new("off", UniformType::_2f),
                 UniformName::new("esize", UniformType::_2f),
-                UniformName::new("radius", UniformType::_1f),
+                UniformName::new("radii", UniformType::_4f),
+                UniformName::new("stroke", UniformType::_1f),
+                UniformName::new("stroke_rgba", UniformType::_4f),
             ],
         )
         .map_err(|err| tracing::warn!("rounded-corner shader failed to compile: {err}"))
@@ -157,16 +234,24 @@ fn rounded_program(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
 pub struct RoundedSurfaceElement {
     inner: WaylandSurfaceRenderElement<GlesRenderer>,
     program: Option<GlesTexProgram>,
-    /// Physical pixels.
-    radius: f32,
-    /// Top corners, physical pixels (0 under a compositor-drawn titlebar).
-    top_radius: f32,
+    /// Corner radii in physical pixels: top-left, top-right, bottom-left, bottom-right.
+    radii: [f32; 4],
+    /// Outline width in physical pixels (0 = none) and its RGBA.
+    stroke: f32,
+    stroke_rgba: [f32; 4],
     /// The whole window (its geometry, unscaled), so every surface of it
     /// (CSD titlebar, subsurfaces) is cut by the same rounded outline.
     win: Rectangle<i32, Physical>,
     /// Open-animation scale about `center`; 1.0 when idle.
     anim: f32,
     center: Point<i32, Physical>,
+}
+
+impl RoundedSurfaceElement {
+    /// Rounded corners or an outline: drawn through the shader.
+    fn shaped(&self) -> bool {
+        self.stroke > 0.0 || self.radii.iter().any(|r| *r > 0.0)
+    }
 }
 
 impl Element for RoundedSurfaceElement {
@@ -192,7 +277,7 @@ impl Element for RoundedSurfaceElement {
         self.inner.damage_since(scale, commit)
     }
     fn opaque_regions(&self, scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
-        if self.radius > 0.0 || self.top_radius > 0.0 {
+        if self.shaped() {
             OpaqueRegions::default() // the corners are transparent
         } else {
             self.inner.opaque_regions(scale)
@@ -216,7 +301,7 @@ impl RenderElement<GlesRenderer> for RoundedSurfaceElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&smithay::utils::user_data::UserDataMap>,
     ) -> Result<(), GlesError> {
-        let Some(program) = self.program.clone().filter(|_| self.radius > 0.0 || self.top_radius > 0.0) else {
+        let Some(program) = self.program.clone().filter(|_| self.shaped()) else {
             return RenderElement::<GlesRenderer>::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache);
         };
         let a = self.anim;
@@ -224,16 +309,18 @@ impl RenderElement<GlesRenderer> for RoundedSurfaceElement {
         let wx = cx + (self.win.loc.x as f32 - cx) * a;
         let wy = cy + (self.win.loc.y as f32 - cy) * a;
         let (ww, wh) = (self.win.size.w as f32 * a, self.win.size.h as f32 * a);
-        let radius = (self.radius * a).min(ww.min(wh) / 2.0);
-        let top_radius = (self.top_radius * a).min(ww.min(wh) / 2.0);
+        let cap = ww.min(wh) / 2.0;
+        let radii = self.radii.map(|r| (r * a).min(cap));
+        let c = self.stroke_rgba;
         frame.override_default_tex_program(
             program,
             vec![
                 Uniform::new("size", (ww, wh)),
                 Uniform::new("off", (dst.loc.x as f32 - wx, dst.loc.y as f32 - wy)),
                 Uniform::new("esize", (dst.size.w as f32, dst.size.h as f32)),
-                Uniform::new("radius", radius),
-                Uniform::new("top_radius", top_radius),
+                Uniform::new("radii", (radii[0], radii[1], radii[2], radii[3])),
+                Uniform::new("stroke", self.stroke * a),
+                Uniform::new("stroke_rgba", (c[0], c[1], c[2], c[3])),
             ],
         );
         let result =
@@ -244,7 +331,7 @@ impl RenderElement<GlesRenderer> for RoundedSurfaceElement {
 
     fn underlying_storage(&self, _renderer: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
         // Never scan a rounded window out directly: the corners need the shader.
-        if self.radius > 0.0 || self.top_radius > 0.0 { None } else { self.inner.underlying_storage(_renderer) }
+        if self.shaped() { None } else { self.inner.underlying_storage(_renderer) }
     }
 }
 
@@ -262,6 +349,7 @@ smithay::backend::renderer::element::render_elements! {
     CropWindow=CropRenderElement<RescaleRenderElement<RoundedSurfaceElement>>,
     CropTitle=CropRenderElement<RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>>,
     CropFrame=CropRenderElement<RescaleRenderElement<PixelShaderElement>>,
+    Blur=crate::blur::BlurElement,
 }
 
 /// Apps that draw their own rounded frame (Althyn's own, e.g. Settings): the
@@ -322,6 +410,11 @@ pub fn progress_over(opened_at: Option<Instant>, now: Instant, dur: Duration, po
 const MAX_CLIENT_RADIUS: u32 = 18;
 
 /// Window starts at this fraction of its size and grows to 1.
+/// Corner radius of shrunken window previews, in on-screen logical px.
+const PREVIEW_RADIUS: f32 = 10.0;
+/// Soft shadow under windows in master-stack and overview: spread (on-screen logical px).
+const SHADOW_SPREAD: f32 = 26.0;
+
 const OPEN_FROM_SCALE: f64 = 0.94;
 
 pub(crate) fn app_id(window: &Window) -> String {
@@ -346,15 +439,43 @@ pub fn is_expanded(window: &Window) -> bool {
     })
 }
 
+/// Origin and scale that draw a window whose outer rectangle is `natural` inside `view`
+/// (global logical coordinates): uniformly scaled, centred in `view`. The origin is the
+/// point the scale is taken about (physical, output-relative).
+fn view_transform(
+    natural: Rectangle<i32, Logical>,
+    view: Rectangle<i32, Logical>,
+    output_loc: Point<i32, Logical>,
+    scale: Scale<f64>,
+) -> (Point<i32, Physical>, f64) {
+    let mut s = (view.size.w as f64 / natural.size.w.max(1) as f64)
+        .min(view.size.h as f64 / natural.size.h.max(1) as f64)
+        .clamp(0.02, 4.0);
+    // a scale of exactly 1 has no fixed point; 0.999 keeps a pure move expressible
+    if (s - 1.0).abs() < 1e-3 {
+        s = 0.999;
+    }
+    let (tx, ty) = (
+        view.loc.x as f64 + (view.size.w as f64 - natural.size.w as f64 * s) / 2.0,
+        view.loc.y as f64 + (view.size.h as f64 - natural.size.h as f64 * s) / 2.0,
+    );
+    let t = ((tx - output_loc.x as f64) * scale.x, (ty - output_loc.y as f64) * scale.y);
+    let n = (
+        (natural.loc.x - output_loc.x) as f64 * scale.x,
+        (natural.loc.y - output_loc.y) as f64 * scale.y,
+    );
+    let o = ((t.0 - n.0 * s) / (1.0 - s), (t.1 - n.1 * s) / (1.0 - s));
+    (Point::from((o.0.round() as i32, o.1.round() as i32)), s)
+}
+
 /// Layer surfaces and windows of one output, front to back.
 pub fn scene_elements(
     renderer: &mut GlesRenderer,
     space: &Space<Window>,
     output: &Output,
-    corner_radius: u32,
-    animations: bool,
-    dark: bool,
+    look: &WmLook,
 ) -> Vec<SceneElement> {
+    let (animations, dark) = (look.animations, look.dark);
     let Some(output_geo) = space.output_geometry(output) else {
         return Vec::new();
     };
@@ -416,6 +537,10 @@ pub fn scene_elements(
                 continue;
             }
             let Some(geo) = layer_map.layer_geometry(layer) else { continue };
+            let blur_rects = crate::blur::region_of(layer.wl_surface()).map(|r| match r {
+                crate::blur::Region::Whole => vec![Rectangle::from_size(geo.size)],
+                crate::blur::Region::Rects(v) => v,
+            });
             out.extend(
                 layer
                     .render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
@@ -433,6 +558,19 @@ pub fn scene_elements(
                         }
                     }),
             );
+            // The blurred backdrop goes right behind the layer's own pixels.
+            if zoom == 1.0
+                && let Some(rects) = blur_rects
+            {
+                let phys: Vec<Rectangle<i32, Physical>> = rects
+                    .into_iter()
+                    .filter_map(|r| r.intersection(Rectangle::from_size(geo.size)))
+                    .map(|r| Rectangle::new(r.loc + geo.loc, r.size).to_physical_precise_round(scale))
+                    .collect();
+                if let Some(el) = crate::blur::BlurElement::request(phys, layer_alpha as f32) {
+                    out.push(SceneElement::Blur(el));
+                }
+            }
         }
     };
 
@@ -485,20 +623,39 @@ pub fn scene_elements(
                     rect,
                     None,
                     p,
-                    vec![Uniform::new("radius", 18.0 * scale.x as f32), Uniform::new("tint_rgb", tint)],
+                    frame_uniforms(18.0 * scale.x as f32, tint),
                     Kind::Unspecified,
                 )));
             }
         }
     }
 
+    let overview: Vec<(Window, Rectangle<i32, Logical>)> = if look.overview_t > 0.0 {
+        let wins = crate::shell::layout_windows(space);
+        let zone = layer_map.non_exclusive_zone();
+        let zone = Rectangle::new(output_geo.loc + zone.loc, zone.size);
+        let cells = crate::layout::overview_cells(zone, wins.len());
+        wins.into_iter().zip(cells).collect()
+    } else {
+        Vec::new()
+    };
+
     layers(renderer, Layer::Overlay, &mut out);
     let top_insert = out.len();
     let mut front: Vec<Vec<SceneElement>> = Vec::new();
     layers(renderer, Layer::Top, &mut out);
 
+    // monocle shows one window; the others stay open behind it
+    let top = look
+        .only_top
+        .then(|| crate::shell::layout_windows(space).into_iter().max_by_key(|w| window_data(w).borrow().focus_seq))
+        .flatten();
+
     for window in space.elements().rev() {
         let Some(loc) = space.element_location(window) else { continue };
+        if look.only_top && top.as_ref().is_some_and(|t| t != window && !is_expanded(window)) && window.toplevel().is_some() {
+            continue;
+        }
         let mut bbox = window.bbox();
         bbox.loc += loc - window.geometry().loc;
         if !output_geo.overlaps(bbox) {
@@ -533,20 +690,31 @@ pub fn scene_elements(
                 window_data(window).borrow_mut().last_rect = Some(r);
             }
         }
-        let rounded = corner_radius > 0 && !is_expanded(window) && !is_self_decorated(&app_id(window));
-        let outer_logical = corner_radius.min(MAX_CLIENT_RADIUS) as f32;
         let px = scale.x as f32;
+        let mut capped: [f32; 4] = look.radii.map(|r| r.min(MAX_CLIENT_RADIUS) as f32);
+        let self_decorated = is_self_decorated(&app_id(window));
+        let rounded = capped.iter().any(|r| *r > 0.0) && !is_expanded(window) && !self_decorated;
+        let (mut stroke_px, stroke_rgba) = match look.stroke {
+            Some((size, c)) if !is_expanded(window) && !self_decorated => (
+                size as f32 * px,
+                [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, c[3] as f32 / 255.0],
+            ),
+            _ => (0.0, [0.0; 4]),
+        };
+        let m = FRAME_MARGIN as f32;
         // Under a compositor titlebar the client is flat on top and concentric
         // with the frame at the bottom; otherwise it is rounded all around.
-        let (radius, top_radius) = if ssd && !maximized {
-            (if rounded { (outer_logical - FRAME_MARGIN as f32).max(0.0) * px } else { 0.0 }, 0.0)
-        } else if ssd {
-            (0.0, 0.0)
-        } else if rounded {
-            (outer_logical * px, outer_logical * px)
+        let mut corner_px: [f32; 4] = if ssd && !maximized {
+            if rounded { [0.0, 0.0, (capped[2] - m).max(0.0) * px, (capped[3] - m).max(0.0) * px] } else { [0.0; 4] }
+        } else if ssd || !rounded {
+            [0.0; 4]
         } else {
-            (0.0, 0.0)
+            capped.map(|r| r * px)
         };
+        // the compositor frame carries the outline of a decorated window
+        let mut client_stroke = if ssd { 0.0 } else { stroke_px };
+        let mut frame_corner_px: [f32; 4] = if rounded && !maximized { capped.map(|r| r * px) } else { [0.0; 4] };
+        let mut outer_max = capped.iter().cloned().fold(0.0f32, f32::max);
 
         let elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(
             renderer,
@@ -554,6 +722,33 @@ pub fn scene_elements(
             scale,
             alpha,
         );
+        // Layout glide / overview: the window is drawn scaled and shifted so that it
+        // appears inside `view`; it is already at its final place and size.
+        let natural = outer_rect(window, loc);
+        let mut view: Option<Rectangle<i32, Logical>> = None;
+        if progress >= 1.0 {
+            let mut d = window_data(window).borrow_mut();
+            // master-stack previews rest at their cell, other windows at their own place
+            let settled = if d.preview { d.view.unwrap_or(natural) } else { natural };
+            if settled != natural {
+                view = Some(settled);
+            }
+            if let Some((from, t0)) = d.move_from {
+                let p = progress_over(Some(t0), now, LAYOUT_ANIMATION, 3);
+                if p >= 1.0 || !animations {
+                    d.move_from = None;
+                } else {
+                    view = Some(crate::layout::lerp_rect(from, settled, p));
+                }
+            }
+        }
+        if look.overview_t > 0.0
+            && progress >= 1.0
+            && let Some((_, cell)) = overview.iter().find(|(w, _)| w == window)
+        {
+            let (fitted, _) = crate::layout::fit(natural, *cell);
+            view = Some(crate::layout::lerp_rect(view.unwrap_or(natural), fitted, look.overview_t));
+        }
         let origin: Point<i32, Physical> = (loc - output_geo.loc).to_physical_precise_round(scale);
         let size: smithay::utils::Size<i32, Physical> = window.geometry().size.to_physical_precise_round(scale);
         let center = Point::<i32, Physical>::from((origin.x + size.w / 2, origin.y + size.h / 2));
@@ -561,6 +756,27 @@ pub fn scene_elements(
         // the window's centre. From an icon: scale and centre both travel from
         // the icon to the window, so the anchor is solved from
         // centre' = anchor + (centre - anchor) * s.
+        let transformed = view.map(|v| view_transform(natural, v, output_geo.loc, scale));
+        let animating = progress < 1.0 || transformed.is_some();
+        // Shrunken previews (master-stack, overview) keep a constant on-screen corner
+        // radius whatever their scale, and no outline: the radius is divided by the
+        // scale because the whole window is scaled afterwards.
+        let preview_scale = transformed.map(|(_, ps)| ps).filter(|ps| progress >= 1.0 && *ps < 0.95);
+        if let Some(ps) = preview_scale {
+            let r = PREVIEW_RADIUS / ps as f32;
+            capped = [r; 4];
+            corner_px = if ssd && !maximized {
+                [0.0, 0.0, (r - m).max(0.0) * px, (r - m).max(0.0) * px]
+            } else if ssd {
+                [0.0; 4]
+            } else {
+                [r * px; 4]
+            };
+            frame_corner_px = [r * px; 4];
+            client_stroke = 0.0;
+            stroke_px = 0.0;
+            outer_max = r;
+        }
         let mut icon_radius: Option<f32> = None;
         let mut visual_tl: Option<(f64, f64)> = None;
         let mut launch_s0 = 0.0f64;
@@ -582,12 +798,12 @@ pub fn scene_elements(
                 launch_s0 = s0;
                 (Point::<i32, Physical>::from((o.0.round() as i32, o.1.round() as i32)), s)
             }
-            _ => (center, OPEN_FROM_SCALE + (1.0 - OPEN_FROM_SCALE) * progress as f64),
+            _ => transformed.unwrap_or((center, OPEN_FROM_SCALE + (1.0 - OPEN_FROM_SCALE) * progress as f64)),
         };
         // Corners go from the icon's radius to the window's. The mask radius is
         // scaled by the grow, so it is divided back out here.
         let lerp = |a: f32, b: f32| a + (b - a) * progress;
-        let (radius, top_radius, frame_radius) = match icon_radius {
+        let (radii, frame_radius): ([f32; 4], Option<f32>) = match icon_radius {
             Some(ir) if is_expanded(window) => {
                 // Maximized: the corners keep growing with the window (like the
                 // icon's, scaled up) up to a phone-like cap, then flatten at the end.
@@ -607,10 +823,10 @@ pub fn scene_elements(
                 let vmin = size.w.min(size.h) as f32 * s as f32;
                 let side_c = side0 + (vmin - side0) * q;
                 let v = (ir / (side0 / 2.0) * side_c / 2.0).min(48.0 * px).max(ir) * (1.0 - k);
-                (v / s as f32, v / s as f32, Some(v))
+                ([v / s as f32; 4], Some(v))
             }
-            Some(ir) => (lerp(ir, radius) / s as f32, lerp(ir, top_radius) / s as f32, Some(lerp(ir, outer_logical * px))),
-            None => (radius, top_radius, None),
+            Some(ir) => (corner_px.map(|r| lerp(ir, r) / s as f32), Some(lerp(ir, outer_max * px))),
+            None => (corner_px, None),
         };
         // while the icon's colour covers the window, the titlebar and frame
         // (square corners) stay hidden and fade in with the content
@@ -624,20 +840,42 @@ pub fn scene_elements(
             1.0
         };
         let window_start = out.len();
+        let blur_region = (!animating && window.toplevel().is_some())
+            .then(|| window.toplevel().and_then(|t| crate::blur::region_of(t.wl_surface())))
+            .flatten();
         for inner in elements {
             let element = RoundedSurfaceElement {
                 inner,
                 program: program.clone(),
-                radius,
-                top_radius,
+                radii,
+                stroke: client_stroke,
+                stroke_rgba,
                 win: Rectangle::new(origin, size),
-                anim: if progress < 1.0 { s as f32 } else { 1.0 },
+                anim: if animating { s as f32 } else { 1.0 },
                 center: anim_origin,
             };
-            if progress < 1.0 {
+            if animating {
                 out.push(SceneElement::Animated(RescaleRenderElement::from_element(element, anim_origin, s)));
             } else {
                 out.push(SceneElement::Window(element));
+            }
+        }
+        if let Some(region) = blur_region {
+            // client blur request: surface-local rects, cut to the visible window
+            let geo = window.geometry();
+            let visible = Rectangle::<i32, Logical>::new(render_loc + geo.loc, geo.size);
+            let rects: Vec<Rectangle<i32, Physical>> = match region {
+                crate::blur::Region::Whole => vec![visible],
+                crate::blur::Region::Rects(v) => v
+                    .into_iter()
+                    .filter_map(|r| Rectangle::new(r.loc + render_loc, r.size).intersection(visible))
+                    .collect(),
+            }
+            .into_iter()
+            .map(|r| r.to_physical_precise_round(scale))
+            .collect();
+            if let Some(el) = crate::blur::BlurElement::request(rects, alpha) {
+                out.push(SceneElement::Blur(el));
             }
         }
         if ssd {
@@ -677,7 +915,7 @@ pub fn scene_elements(
                         Kind::Unspecified,
                     )
                 {
-                    if progress < 1.0 {
+                    if animating {
                         // inserted before this window's surfaces: front to back
                         out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, anim_origin, s)));
                     } else {
@@ -688,30 +926,59 @@ pub fn scene_elements(
             // the colour behind it: titlebar, and the margin around the client
             if let Some(fp) = frame_prog.clone() {
                 let gs = window.geometry().size;
-                let (area, r): (Rectangle<i32, Logical>, f32) = if maximized {
-                    (Rectangle::new(rel, (gs.w, titlebar::HEIGHT).into()), 0.0)
+                let area: Rectangle<i32, Logical> = if maximized {
+                    Rectangle::new(rel, (gs.w, titlebar::HEIGHT).into())
                 } else {
-                    (
-                        Rectangle::new(rel, (gs.w + 2 * FRAME_MARGIN, gs.h + titlebar::HEIGHT + FRAME_MARGIN).into()),
-                        if rounded { outer_logical } else { 0.0 },
-                    )
+                    Rectangle::new(rel, (gs.w + 2 * FRAME_MARGIN, gs.h + titlebar::HEIGHT + FRAME_MARGIN).into())
                 };
+                let idle = frame_radius.is_none() && !maximized;
                 let el = PixelShaderElement::new(
                     fp,
                     area,
                     None,
                     alpha * reveal,
-                    vec![
-                        Uniform::new("radius", frame_radius.map_or(r * px, |f| if maximized { 0.0 } else { f })),
-                        Uniform::new("tint_rgb", if dark { (0.12f32, 0.12f32, 0.135f32) } else { (1.0f32, 1.0f32, 1.0f32) }),
-                    ],
+                    frame_uniforms_full(
+                        frame_radius.map_or(0.0, |f| if maximized { 0.0 } else { f }),
+                        if dark { (0.12f32, 0.12f32, 0.135f32) } else { (1.0f32, 1.0f32, 1.0f32) },
+                        if idle { frame_corner_px } else { [0.0; 4] },
+                        if idle { stroke_px } else { 0.0 },
+                        stroke_rgba,
+                    ),
                     Kind::Unspecified,
                 );
-                if progress < 1.0 {
+                if animating {
                     out.push(SceneElement::AnimatedFrame(RescaleRenderElement::from_element(el, anim_origin, s)));
                 } else {
                     out.push(SceneElement::Frame(el));
                 }
+            }
+        }
+        if look.shadows
+            && progress >= 1.0
+            && !is_expanded(window)
+            && let Some(fp) = frame_prog.clone()
+        {
+            // spread is chosen on screen, so it is divided by the preview scale
+            let ps = transformed.map_or(1.0, |(_, ps)| ps).clamp(0.1, 1.5) as f32;
+            let spread = if preview_scale.is_some() { 14.0 / ps } else { SHADOW_SPREAD };
+            let sp = spread.round() as i32;
+            let area = Rectangle::<i32, Logical>::new(
+                (natural.loc.x - output_geo.loc.x - sp, natural.loc.y - output_geo.loc.y - sp + sp / 3).into(),
+                (natural.size.w + 2 * sp, natural.size.h + 2 * sp).into(),
+            );
+            let corner = if preview_scale.is_some() { PREVIEW_RADIUS / ps } else { outer_max.max(12.0) };
+            let el = PixelShaderElement::new(
+                fp,
+                area,
+                None,
+                0.42,
+                frame_uniforms_blur(corner * px, (0.0, 0.0, 0.0), [0.0; 4], 0.0, [0.0; 4], spread * px),
+                Kind::Unspecified,
+            );
+            if animating {
+                out.push(SceneElement::AnimatedFrame(RescaleRenderElement::from_element(el, anim_origin, s)));
+            } else {
+                out.push(SceneElement::Frame(el));
             }
         }
         if progress < 1.0
@@ -756,10 +1023,7 @@ pub fn scene_elements(
                             area,
                             None,
                             fill_alpha,
-                            vec![
-                                Uniform::new("radius", frame_radius.unwrap_or(0.0)),
-                                Uniform::new("tint_rgb", (h.bg[0], h.bg[1], h.bg[2])),
-                            ],
+                            frame_uniforms(frame_radius.unwrap_or(0.0), (h.bg[0], h.bg[1], h.bg[2])),
                             Kind::Unspecified,
                         )),
                     );
@@ -871,7 +1135,7 @@ pub fn scene_elements(
                     rect,
                     None,
                     (1.0 - (e - 0.75) / 0.25).clamp(0.0, 1.0) * hold.clamp(0.0, 1.0),
-                    vec![Uniform::new("radius", radius), Uniform::new("tint_rgb", tint)],
+                    frame_uniforms(radius, tint),
                     Kind::Unspecified,
                 )));
             }
@@ -888,20 +1152,22 @@ pub fn scene_elements(
         insert += n;
     }
 
-    if react > 0.0
+    if (react > 0.0 || look.overview_t > 0.0)
         && let Some(fp) = frame_prog.clone()
     {
         out.push(SceneElement::Frame(PixelShaderElement::new(
             fp,
             Rectangle::new((0, 0).into(), output_geo.size),
             None,
-            0.28 * react,
-            vec![Uniform::new("radius", 0.0f32), Uniform::new("tint_rgb", (0.0f32, 0.0f32, 0.0f32))],
+            (0.28 * react + 0.35 * look.overview_t).min(0.6),
+            frame_uniforms(0.0, (0.0, 0.0, 0.0)),
             Kind::Unspecified,
         )));
     }
     layers(renderer, Layer::Bottom, &mut out);
     layers(renderer, Layer::Background, &mut out);
+    let out_size: smithay::utils::Size<i32, Physical> = output_geo.size.to_physical_precise_round(scale);
+    crate::blur::apply(renderer, &mut out, out_size, scale);
     out
 }
 
@@ -916,6 +1182,23 @@ mod tests {
         assert!(is_self_decorated("app.vamora.music"));
         assert!(!is_self_decorated("org.gnome.Calculator"));
         assert!(!is_self_decorated(""));
+    }
+
+    #[test]
+    fn view_transform_maps_natural_onto_view() {
+        let natural = Rectangle::<i32, Logical>::new((100, 80).into(), (800, 400).into());
+        let view = Rectangle::<i32, Logical>::new((0, 0).into(), (200, 200).into());
+        let (o, s) = view_transform(natural, view, (0, 0).into(), Scale::from(1.0));
+        assert!((s - 0.25).abs() < 1e-9);
+        // top-left of the natural rectangle lands on the centred, scaled one: (0, 50)
+        let x = o.x as f64 + (100.0 - o.x as f64) * s;
+        let y = o.y as f64 + (80.0 - o.y as f64) * s;
+        assert!((x - 0.0).abs() < 1.5 && (y - 50.0).abs() < 1.5, "{x} {y}");
+        // a pure move is still expressible
+        let (o, s) = view_transform(natural, Rectangle::new((300, 80).into(), natural.size), (0, 0).into(), Scale::from(1.0));
+        assert!((s - 0.999).abs() < 1e-9);
+        let x = o.x as f64 + (100.0 - o.x as f64) * s;
+        assert!((x - 300.4).abs() < 1.5, "{x}");
     }
 
     #[test]

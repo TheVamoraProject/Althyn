@@ -30,7 +30,7 @@ QML + CXX-Qt + Rust implementation of the VamoraOS first-boot welcome flow.
 ### Steps
 
 ```bash
-cd live
+cd oem
 cargo build --release
 ```
 

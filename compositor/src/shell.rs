@@ -43,8 +43,74 @@ pub struct WindowData {
     pub restore: Option<Rectangle<i32, Logical>>,
     /// Handle announced through ext-foreign-toplevel-list.
     pub foreign: Option<ForeignToplevelHandle>,
+    /// Order in which windows appeared (tiling order is stable, whatever the focus does).
+    pub seq: u64,
+    /// Last focus change (see `State::focus_counter`).
+    pub focus_seq: u64,
+    /// Master-stack: shown as a small preview at `view` instead of at its own place.
+    pub preview: bool,
+    /// Outer rectangle the window is shown in after the last layout pass.
+    pub view: Option<Rectangle<i32, Logical>>,
+    /// Floating geometry saved while a tiling mode holds the window, restored by `stacking`.
+    pub float_rect: Option<Rectangle<i32, Logical>>,
+    /// Outer rectangle the window is moving away from (layout animation) and when it started.
+    pub move_from: Option<(Rectangle<i32, Logical>, Instant)>,
     /// Cached titlebar raster (compositor-drawn decorations).
     pub title: Option<(crate::titlebar::Key, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>,
+}
+
+/// How long windows take to glide to their new place when the layout changes.
+pub const LAYOUT_ANIMATION: Duration = Duration::from_millis(280);
+/// Overview open / close.
+pub const OVERVIEW_ANIMATION: Duration = Duration::from_millis(320);
+
+/// The overview is a view: it is opened by `wm.mode = overview` and closed by picking a window,
+/// a click on empty space or Escape, without touching the stored setting.
+#[derive(Default)]
+pub struct Overview {
+    pub open: bool,
+    pub since: Option<Instant>,
+}
+
+impl Overview {
+    pub fn set(&mut self, open: bool) {
+        if self.open != open {
+            self.open = open;
+            self.since = Some(crate::launch::clock());
+        }
+    }
+
+    /// 0 = windows where they are, 1 = all thumbnails.
+    pub fn progress(&self, now: Instant, animations: bool) -> f32 {
+        let t = if animations { crate::render::progress_over(self.since, now, OVERVIEW_ANIMATION, 3) } else { 1.0 };
+        if self.open { t } else { 1.0 - t }
+    }
+}
+
+/// A window's outer rectangle: client plus compositor titlebar and frame margin.
+pub fn outer_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<i32, Logical> {
+    if crate::titlebar::is_ssd(window) {
+        let strip = crate::titlebar::strip_rect(window, loc);
+        let m = crate::titlebar::side_margin(window);
+        let bottom = if m > 0 { crate::titlebar::MARGIN } else { 0 };
+        Rectangle::new(strip.loc, (strip.size.w, strip.size.h + window.geometry().size.h + bottom).into())
+    } else {
+        Rectangle::new(loc, window.geometry().size)
+    }
+}
+
+/// Windows a layout mode arranges: mapped, not minimized, not maximized / fullscreen, oldest first.
+pub fn layout_windows(space: &smithay::desktop::Space<Window>) -> Vec<Window> {
+    let mut wins: Vec<Window> = space
+        .elements()
+        .filter(|w| {
+            let d = window_data(w).borrow();
+            d.placed && !d.minimized && w.toplevel().is_some() && !crate::render::is_expanded(w)
+        })
+        .cloned()
+        .collect();
+    wins.sort_by_key(|w| window_data(w).borrow().seq);
+    wins
 }
 
 /// Where minimized windows wait: far outside every output.
@@ -115,9 +181,143 @@ impl State {
         {
             let mut data = window_data(window).borrow_mut();
             data.placed = true;
+            data.seq = self.next_seq;
+            self.next_seq += 1;
             data.opened_at = Some(crate::launch::clock());
             data.open_from = crate::launch::take_hint();
             tracing::info!(hint = data.open_from.is_some(), icon = data.open_from.as_ref().is_some_and(|h| h.icon.is_some()), "window placed");
+        }
+        self.relayout();
+    }
+
+    /// Windows a layout mode arranges: mapped, not minimized, not maximized / fullscreen, oldest first.
+    pub fn layout_windows(&self) -> Vec<Window> {
+        layout_windows(&self.space)
+    }
+
+    /// Master-stack previews on the left: the windows and where they are shown.
+    pub fn stage_previews(&self) -> Vec<(Window, Rectangle<i32, Logical>)> {
+        if self.layout_mode != crate::config::WmMode::MasterStack {
+            return Vec::new();
+        }
+        layout_windows(&self.space)
+            .into_iter()
+            .filter_map(|w| {
+                let d = window_data(&w).borrow();
+                d.preview.then_some(d.view).flatten().map(|v| (w.clone(), v))
+            })
+            .collect()
+    }
+
+    /// Thumbnail cells of the overview, one per layout window.
+    pub fn overview_cells(&self) -> Vec<(Window, Rectangle<i32, Logical>)> {
+        let Some(zone) = self.active_output().and_then(|o| self.usable_zone(&o)) else {
+            return Vec::new();
+        };
+        let wins = self.layout_windows();
+        let cells = crate::layout::overview_cells(zone, wins.len());
+        wins.into_iter().zip(cells).collect()
+    }
+
+    /// Puts every window where the current mode wants it. Stacking gives tiled windows
+    /// their floating geometry back. Windows glide there (`move_from`) unless animations are off.
+    pub fn relayout(&mut self) {
+        let Some(output) = self.active_output() else { return };
+        let Some(zone) = self.usable_zone(&output) else { return };
+        let mode = self.layout_mode;
+        let wins = self.layout_windows();
+        let rects = crate::layout::arrange(mode, zone, wins.len());
+        // master-stack: every window but the most recently focused one is a preview on the left
+        let mut recent: Vec<&Window> = wins.iter().collect();
+        recent.sort_by_key(|w| std::cmp::Reverse(window_data(w).borrow().focus_seq));
+        let cells = if mode == crate::config::WmMode::MasterStack {
+            crate::layout::stage_cells(zone, wins.len().saturating_sub(1))
+        } else {
+            Vec::new()
+        };
+        let cell_of = |w: &Window| recent.iter().skip(1).position(|r| *r == w).and_then(|i| cells.get(i).copied());
+        let now = crate::launch::clock();
+        let animate = self.config.animations;
+
+        for (i, window) in wins.iter().enumerate() {
+            let Some(loc) = self.space.element_location(window) else { continue };
+            let before = outer_rect(window, loc);
+            let ssd = crate::titlebar::is_ssd(window);
+            let cell = cell_of(window);
+            window_data(window).borrow_mut().preview = cell.is_some();
+
+            // target: (client location, client size)
+            let target = if let Some(outer) = rects.get(i) {
+                {
+                    let mut d = window_data(window).borrow_mut();
+                    if d.float_rect.is_none() {
+                        d.float_rect = Some(Rectangle::new(loc, window.geometry().size));
+                    }
+                }
+                if ssd {
+                    let m = crate::titlebar::MARGIN;
+                    let tb = crate::titlebar::HEIGHT;
+                    Some((
+                        Point::from((outer.loc.x + m, outer.loc.y + tb)),
+                        Size::from(((outer.size.w - 2 * m).max(1), (outer.size.h - tb - m).max(1))),
+                    ))
+                } else {
+                    Some((outer.loc, outer.size))
+                }
+            } else {
+                window_data(window).borrow_mut().float_rect.take().map(|r| (r.loc, r.size))
+            };
+            let Some((new_loc, new_size)) = target else { continue };
+
+            if let Some(toplevel) = window.toplevel() {
+                toplevel.with_pending_state(|s| s.size = Some(new_size));
+                if toplevel.is_initial_configure_sent() {
+                    toplevel.send_pending_configure();
+                }
+            }
+            self.space.map_element(window.clone(), new_loc, false);
+
+            let after = Rectangle::new(new_loc, new_size);
+            let after_outer = if ssd {
+                let m = crate::titlebar::MARGIN;
+                Rectangle::new(
+                    (new_loc.x - m, new_loc.y - crate::titlebar::HEIGHT).into(),
+                    (new_size.w + 2 * m, new_size.h + crate::titlebar::HEIGHT + m).into(),
+                )
+            } else {
+                after
+            };
+            let shown = cell.map_or(after_outer, |c| crate::layout::fit(after_outer, c).0);
+            let mut d = window_data(window).borrow_mut();
+            let old = d.view.unwrap_or(before);
+            if animate && old != shown && old.size.w > 40 && old.size.h > 40 {
+                d.move_from = Some((old, now));
+            }
+            d.view = Some(shown);
+        }
+    }
+
+    /// A bar or dock changed the free area: arrange again, once per change.
+    pub fn relayout_if_zone_changed(&mut self) {
+        let zone = self.active_output().and_then(|o| self.usable_zone(&o));
+        if zone != self.layout_zone {
+            self.layout_zone = zone;
+            self.relayout();
+        }
+    }
+
+    /// Free windows: stacking mode, where moving and resizing by hand is allowed.
+    pub fn layout_floats(&self) -> bool {
+        self.layout_mode == crate::config::WmMode::Stacking && !self.overview.open
+    }
+
+    /// Monocle: the newly focused window eases in over the others.
+    fn pulse_if_monocle(&mut self, window: &Window) {
+        if self.layout_mode == crate::config::WmMode::Monocle && self.config.animations {
+            let mut d = window_data(window).borrow_mut();
+            if d.open_from.is_none() && d.placed {
+                d.opened_at = Some(crate::launch::clock());
+            }
         }
     }
 
@@ -131,7 +331,20 @@ impl State {
         match window {
             Some(window) => {
                 // Raising with `activate` also deactivates every other window.
+                let changed = self
+                    .seat
+                    .get_keyboard()
+                    .and_then(|k| k.current_focus())
+                    .is_none_or(|f| window.toplevel().is_none_or(|t| *t.wl_surface() != f));
                 self.space.raise_element(window, true);
+                self.focus_counter += 1;
+                window_data(window).borrow_mut().focus_seq = self.focus_counter;
+                if changed {
+                    self.pulse_if_monocle(window);
+                    if self.layout_mode == crate::config::WmMode::MasterStack {
+                        self.relayout(); // the focused window becomes the main one
+                    }
+                }
                 let surface = window.toplevel().map(|t| t.wl_surface().clone());
                 keyboard.set_focus(self, surface, serial);
             }
@@ -173,6 +386,7 @@ impl State {
         if let Some(t) = window.toplevel() {
             t.send_pending_configure();
         }
+        self.relayout();
         self.focus_top_window();
     }
 
@@ -187,6 +401,7 @@ impl State {
             d.unminimized_loc.take()
         };
         self.space.map_element(window.clone(), loc.unwrap_or((60, 60).into()), true);
+        self.relayout();
     }
 
     /// A Top/Overlay layer surface asking for exclusive keyboard focus (for
@@ -304,7 +519,7 @@ impl State {
                     return;
                 }
                 self.last_title_click = Some((now, window.clone()));
-                if crate::titlebar::is_maximized(&window) {
+                if crate::titlebar::is_maximized(&window) || !self.layout_floats() {
                     return;
                 }
                 let (Some(pointer), Some(initial)) =

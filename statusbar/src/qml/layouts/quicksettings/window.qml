@@ -37,21 +37,37 @@ Window {
     LayerShell.Window.margins.top: Math.max(0, posY)
 
     // Zinc palette; panel and tiles are frosted glass over the blurred wallpaper.
-    readonly property color cBg: isDark ? "#18181b" : "#fafafa"
-    readonly property color cTopBar: isDark ? "#27272a" : "#f4f4f5"
-    readonly property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"
-    readonly property color cSurface: isDark ? "#27272a" : "#f4f4f5"
-    readonly property color cSurfaceHover: isDark ? "#3f3f46" : "#e4e4e7"
-    readonly property color cText: isDark ? "#f4f4f5" : "#18181b"
-    readonly property color cTextMuted: isDark ? "#a1a1aa" : "#52525b"
-    readonly property color cTextFaint: "#71717a"
-    readonly property color cAccent: isDark ? "#ffffff" : "#18181b"
-    readonly property color cOnAccent: isDark ? "#09090b" : "#fafafa"
-    readonly property color cTile: isDark ? "#26ffffff" : "#73ffffff"
-    readonly property color cTileTop: isDark ? "#3dffffff" : "#99ffffff"
-    readonly property color cTileHover: isDark ? "#52ffffff" : "#a6ffffff"
-    readonly property color cTileBorder: isDark ? "#14ffffff" : "#40ffffff"
-    readonly property color cTileInner: isDark ? "#47000000" : "#14000000"
+    property color cBg: isDark ? "#18181b" : "#fafafa"
+    property color cTopBar: isDark ? "#27272a" : "#f4f4f5"
+    property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"
+    property color cSurface: isDark ? "#27272a" : "#f4f4f5"
+    property color cSurfaceHover: isDark ? "#3f3f46" : "#e4e4e7"
+    property color cText: isDark ? "#f4f4f5" : "#18181b"
+    property color cTextMuted: isDark ? "#a1a1aa" : "#52525b"
+    property color cTextFaint: "#71717a"
+    property color cAccent: isDark ? "#ffffff" : "#18181b"
+    property color cOnAccent: isDark ? "#09090b" : "#fafafa"
+    property color cTile: isDark ? "#26ffffff" : "#73ffffff"
+    property color cTileTop: isDark ? "#3dffffff" : "#99ffffff"
+    property color cTileHover: isDark ? "#52ffffff" : "#a6ffffff"
+    property color cTileBorder: isDark ? "#14ffffff" : "#40ffffff"
+    property color cTileInner: isDark ? "#47000000" : "#14000000"
+    // Theme colors fade instead of jumping when the theme or panel style changes.
+    Behavior on cBg { ColorAnimation { duration: 220 } }
+    Behavior on cTopBar { ColorAnimation { duration: 220 } }
+    Behavior on cBorder { ColorAnimation { duration: 220 } }
+    Behavior on cSurface { ColorAnimation { duration: 220 } }
+    Behavior on cSurfaceHover { ColorAnimation { duration: 220 } }
+    Behavior on cText { ColorAnimation { duration: 220 } }
+    Behavior on cTextMuted { ColorAnimation { duration: 220 } }
+    Behavior on cTextFaint { ColorAnimation { duration: 220 } }
+    Behavior on cAccent { ColorAnimation { duration: 220 } }
+    Behavior on cOnAccent { ColorAnimation { duration: 220 } }
+    Behavior on cTile { ColorAnimation { duration: 220 } }
+    Behavior on cTileTop { ColorAnimation { duration: 220 } }
+    Behavior on cTileHover { ColorAnimation { duration: 220 } }
+    Behavior on cTileBorder { ColorAnimation { duration: 220 } }
+    Behavior on cTileInner { ColorAnimation { duration: 220 } }
 
     readonly property int gridColumns: 4
     readonly property int gridGap: fullscreen ? 12 : 8
@@ -83,12 +99,9 @@ Window {
         id: themeManager
     }
 
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
+    // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
+    ThemeWatcher {
+        onChanged: {
             isDark = themeManager.refresh()
             panelStyle = themeManager.panelStyle()
             accentColor = themeManager.accentColor()
@@ -918,6 +931,8 @@ Window {
                 source: "file://" + deviceInfo.wallpaperPath()
                 offsetX: window.fullscreen ? 0 : window.posX
                 offsetY: window.posY
+                blurApi: themeManager
+                cornerRadius: panel.radius
             }
         }
 

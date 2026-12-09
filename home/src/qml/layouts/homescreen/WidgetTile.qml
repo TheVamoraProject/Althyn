@@ -32,8 +32,8 @@ Item {
     // rounds the widget's rendered content to match the rest of VamoraOS,
     // or leaves it exactly as the widget draws itself.
     property bool vamifyEnabled: true
-    // icons.corner_radius from VamoraSys (0-32, 32 = full circle).
-    property real iconCornerRadiusRaw: 8
+    // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle).
+    property real iconCornerRadiusRaw: 25
     // Grid cells this tile spans (itemData.width/height) — same
     // convention as AppTile.tileSpanW/H: a plain 1x1 widget keeps the
     // exact fixed "icon" size, anything resized bigger grows to match.
@@ -57,7 +57,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
 
             function radiusFor(size) {
-                var r = Math.min(tile.iconCornerRadiusRaw, 32) / 32 * (size / 2)
+                var r = Math.max(1, Math.min(tile.iconCornerRadiusRaw, 100)) / 100 * (size / 2)
                 // A full circle suits an icon but not a big card: cap large widgets.
                 return size > 64 ? Math.min(r, 28) : r
             }

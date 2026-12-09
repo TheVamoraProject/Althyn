@@ -11,7 +11,11 @@
 //! | `wm.animations`      | `true` / `false`  | true    |
 //! | `wm.transparency`    | `true` / `false`  | false   |
 //! | `wm.window_effects`  | `true` / `false`  | true    |
-//! | `wm.corner_radius`   | 0-32 (px)         | 12      |
+//! | `wm.mode`            | `monocle` / `master-stack` / `stacking` / `tiling` / `overview` | stacking |
+//! | `wm.corner_radius_top_left` / `_top_right` / `_bottom_left` / `_bottom_right` | px, >= 0 | 12 |
+//! | `wm.stroke`          | `0` / `1`         | 0       |
+//! | `wm.stroke_color`    | `#RRGGBB[AA]` (also `#RGB[A]`) | #7dd3fc |
+//! | `wm.stroke_size`     | px, >= 0          | 1       |
 //! | `appearance.theme`   | `dark` = dark window frame | light |
 //! | `keyboard.layout`    | xkb layout        | us      |
 //! | `keyboard.layouts`   | comma separated   | us      |
@@ -49,6 +53,61 @@ pub enum FocusMode {
     Hover,
 }
 
+/// How windows are arranged (`wm.mode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WmMode {
+    /// Every window fills the usable area; the focused one is on top.
+    Monocle,
+    /// One master window on the left, the rest stacked on the right.
+    MasterStack,
+    /// Free floating windows (the classic desktop).
+    Stacking,
+    /// Windows split the area between them (dwindle).
+    Tiling,
+    /// All windows shown as thumbnails; picking one returns to the previous mode.
+    Overview,
+}
+
+impl WmMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Monocle => "monocle",
+            Self::MasterStack => "master-stack",
+            Self::Stacking => "stacking",
+            Self::Tiling => "tiling",
+            Self::Overview => "overview",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "monocle" => Self::Monocle,
+            "master-stack" => Self::MasterStack,
+            "stacking" => Self::Stacking,
+            "tiling" => Self::Tiling,
+            "overview" => Self::Overview,
+            _ => return None,
+        })
+    }
+}
+
+/// `#RGB`, `#RGBA`, `#RRGGBB` or `#RRGGBBAA` to RGBA bytes.
+pub fn parse_hex_color(value: &str) -> Option<[u8; 4]> {
+    let hex = value.strip_prefix('#')?;
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    let nib = |i: usize| u8::from_str_radix(&hex[i..i + 1], 16).ok().map(|n| n * 17);
+    match hex.len() {
+        3 => Some([nib(0)?, nib(1)?, nib(2)?, 255]),
+        4 => Some([nib(0)?, nib(1)?, nib(2)?, nib(3)?]),
+        6 => Some([byte(0)?, byte(2)?, byte(4)?, 255]),
+        8 => Some([byte(0)?, byte(2)?, byte(4)?, byte(6)?]),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyboardConfig {
     /// Comma separated xkb layout list. The primary layout (`keyboard.layout`)
@@ -68,8 +127,14 @@ pub struct Config {
     pub transparency: bool,
     /// Stored for the render path; no window effects in the base yet.
     pub window_effects: bool,
-    /// `wm.corner_radius` (0-32): rounding for windows that do not draw their own frame.
-    pub corner_radius: u32,
+    /// `wm.mode`.
+    pub wm_mode: WmMode,
+    /// Corner radii in logical px: top-left, top-right, bottom-left, bottom-right.
+    pub corner_radii: [u32; 4],
+    /// `wm.stroke` / `wm.stroke_color` / `wm.stroke_size`: window outline.
+    pub stroke: bool,
+    pub stroke_color: [u8; 4],
+    pub stroke_size: u32,
     /// `appearance.theme == "dark"`: the window frame turns dark.
     pub dark_theme: bool,
     pub keyboard: KeyboardConfig,
@@ -82,7 +147,11 @@ impl Default for Config {
             animations: true,
             transparency: false,
             window_effects: true,
-            corner_radius: 12,
+            wm_mode: WmMode::Stacking,
+            corner_radii: [12; 4],
+            stroke: false,
+            stroke_color: [0x7d, 0xd3, 0xfc, 0xff],
+            stroke_size: 1,
             dark_theme: false,
             keyboard: KeyboardConfig {
                 layouts: "us".into(),
@@ -155,9 +224,31 @@ impl Config {
             animations: parse_bool(get_setting("wm.animations"), d.animations),
             transparency: parse_bool(get_setting("wm.transparency"), d.transparency),
             window_effects: parse_bool(get_setting("wm.window_effects"), d.window_effects),
-            corner_radius: get_setting("wm.corner_radius")
+            wm_mode: match get_setting("wm.mode") {
+                Some(v) => WmMode::parse(&v).unwrap_or_else(|| {
+                    warn!("ignoring unknown wm.mode {v:?}");
+                    d.wm_mode
+                }),
+                None => d.wm_mode,
+            },
+            corner_radii: {
+                let radius = |key: &str, fallback: u32| {
+                    get_setting(key).and_then(|v| v.parse::<u32>().ok()).unwrap_or(fallback)
+                };
+                [
+                    radius("wm.corner_radius_top_left", d.corner_radii[0]),
+                    radius("wm.corner_radius_top_right", d.corner_radii[1]),
+                    radius("wm.corner_radius_bottom_left", d.corner_radii[2]),
+                    radius("wm.corner_radius_bottom_right", d.corner_radii[3]),
+                ]
+            },
+            stroke: get_setting("wm.stroke").as_deref() == Some("1"),
+            stroke_color: get_setting("wm.stroke_color")
+                .and_then(|v| parse_hex_color(&v))
+                .unwrap_or(d.stroke_color),
+            stroke_size: get_setting("wm.stroke_size")
                 .and_then(|v| v.parse::<u32>().ok())
-                .map_or(d.corner_radius, |v| v.min(32)),
+                .unwrap_or(d.stroke_size),
             dark_theme: get_setting("appearance.theme").is_some_and(|t| t.eq_ignore_ascii_case("dark")),
             keyboard: KeyboardConfig {
                 layouts,
@@ -209,5 +300,36 @@ pub fn spawn_watcher(initial: Config, sender: Sender<Config>) {
         });
     if let Err(err) = spawned {
         warn!("could not start settings watcher: {err}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modes_parse_lowercase_only() {
+        for (v, m) in [
+            ("monocle", WmMode::Monocle),
+            ("master-stack", WmMode::MasterStack),
+            ("stacking", WmMode::Stacking),
+            ("tiling", WmMode::Tiling),
+            ("overview", WmMode::Overview),
+        ] {
+            assert_eq!(WmMode::parse(v), Some(m));
+        }
+        assert_eq!(WmMode::parse("Tiling"), None);
+        assert_eq!(WmMode::parse("floating"), None);
+    }
+
+    #[test]
+    fn hex_colors() {
+        assert_eq!(parse_hex_color("#7dd3fc"), Some([0x7d, 0xd3, 0xfc, 255]));
+        assert_eq!(parse_hex_color("#7dd3fc80"), Some([0x7d, 0xd3, 0xfc, 0x80]));
+        assert_eq!(parse_hex_color("#fff"), Some([255, 255, 255, 255]));
+        assert_eq!(parse_hex_color("#f008"), Some([255, 0, 0, 0x88]));
+        assert_eq!(parse_hex_color("7dd3fc"), None);
+        assert_eq!(parse_hex_color("#12345"), None);
+        assert_eq!(parse_hex_color("#gggggg"), None);
     }
 }

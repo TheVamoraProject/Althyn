@@ -13,6 +13,10 @@ Item {
     property bool showBorder: true
     property real offsetX: 0
     property real offsetY: 0
+    // false while the panel is still sliding in: it then shows the wallpaper blur, and
+    // switches to the compositor's real blur once settled (see GlassBackdrop)
+    property bool blurActive: true
+    property bool animating: false
     property string style: "tint"
     property color accentColor: "#2563eb"
     readonly property bool glass: style !== "normal"
@@ -20,27 +24,29 @@ Item {
     ThemeManager { id: theme }
     DeviceInfo { id: device }
 
-    Timer {
-        interval: 5000
-        running: true
-        repeat: true
-        triggeredOnStart: true
-        onTriggered: {
+    ThemeWatcher {
+        onChanged: {
             root.style = String(theme.panelStyle())
             root.accentColor = String(theme.accentColor())
         }
     }
 
+    // Solid <-> glass cross-fades instead of popping.
+    property real glassAmount: glass ? 1 : 0
+    Behavior on glassAmount { NumberAnimation { duration: 220 } }
+
     Rectangle {
         anchors.fill: parent
-        visible: !root.glass
+        visible: root.glassAmount < 1
+        opacity: 1 - root.glassAmount
         color: root.solid
         radius: root.radius
     }
 
     Item {
         anchors.fill: parent
-        visible: root.glass
+        visible: root.glassAmount > 0
+        opacity: root.glassAmount
         // Same as the control center: only mask when the corners are actually rounded.
         // An extra effect layer around square glass can render black on some GPUs.
         layer.enabled: root.glass && root.radius > 0.5
@@ -55,6 +61,10 @@ Item {
             source: "file://" + device.wallpaperPath()
             offsetX: root.offsetX
             offsetY: root.offsetY
+            blurApi: theme
+            cornerRadius: root.radius
+            blurActive: root.blurActive
+            animating: root.animating
         }
     }
 
@@ -64,5 +74,6 @@ Item {
         radius: root.radius
         border.width: root.showBorder ? 1 : 0
         border.color: root.glass ? (root.dark ? "#26ffffff" : "#33ffffff") : root.border
+        Behavior on border.color { ColorAnimation { duration: 220 } }
     }
 }

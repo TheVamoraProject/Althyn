@@ -8,6 +8,7 @@ cxx = "1.0"
 cxx-qt = "0.9.1"
 cxx-qt-lib = { version = "0.9.1", features = ["qt_gui", "qt_qml"] }
 sysinfo = "0.32"
+althyn-common = { path = "../common" }
 
 [build-dependencies]
 cxx-qt-build = "0.9.1"

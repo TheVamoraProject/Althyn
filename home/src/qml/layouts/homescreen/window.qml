@@ -39,9 +39,9 @@ Window {
     // after so the periodic refresh() below (which rebuilds every icon
     // every few seconds) never replays it.
     property bool firstLoad: true
-    // icons.corner_radius from VamoraSys (0-32, 32 = full circle), read
+    // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle), read
     // once at startup — same convention as the launcher and start menu.
-    property real iconCornerRadiusRaw: 8
+    property real iconCornerRadiusRaw: 25
     // Widgets discovered from ~/Desktop/*.widget manifests, each resolved
     // to its actual QML file. Existing "widget" items in the saved layout
     // reference one of these by package (see HomePage.qml).
