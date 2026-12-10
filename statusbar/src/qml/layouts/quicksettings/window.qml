@@ -511,12 +511,12 @@ Window {
         runCommand(def.kind === "button" ? def.run : (on ? def.on : def.off))
     }
 
-    function setSliderAction(key, value, final) {
+    function setSliderAction(key, value, isFinal) {
         var def = providers[key]
         if (!def || !def.set)
             return
         var now = Date.now()
-        if (!final && now - (lastSet[key] || 0) < 120)
+        if (!isFinal && now - (lastSet[key] || 0) < 120)
             return
         lastSet[key] = now
         holdUntil[key] = now + 1500

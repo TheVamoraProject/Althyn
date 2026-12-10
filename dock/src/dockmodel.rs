@@ -109,6 +109,8 @@ struct App {
     direct_round: bool,
     bg_color: String,
     startup_wm_class: String,
+    /// The .desktop file this entry came from (what a drag out of the dock carries).
+    desktop_path: String,
 }
 
 impl qobject::DockModel {
@@ -359,7 +361,7 @@ fn desktop_entry_for_class(class: &str) -> Option<App> {
 fn clone_app(a: &App) -> App {
     App {
         name: a.name.clone(), icon_path: a.icon_path.clone(), exec: a.exec.clone(),
-        direct_round: a.direct_round, bg_color: a.bg_color.clone(), startup_wm_class: a.startup_wm_class.clone(),
+        direct_round: a.direct_round, bg_color: a.bg_color.clone(), startup_wm_class: a.startup_wm_class.clone(), desktop_path: a.desktop_path.clone(),
     }
 }
 
@@ -414,6 +416,7 @@ fn parse_desktop_file(path: &Path) -> Option<App> {
         direct_round,
         bg_color,
         startup_wm_class,
+        desktop_path: path.to_string_lossy().to_string(),
     })
 }
 
@@ -428,6 +431,7 @@ fn fallback_settings_app() -> App {
         direct_round: true,
         bg_color: String::new(),
         startup_wm_class: String::new(),
+        desktop_path: String::new(),
     }
 }
 
@@ -495,8 +499,8 @@ fn apps_to_json(apps: &[App]) -> String {
     for (i, a) in apps.iter().enumerate() {
         if i > 0 { o.push(',') }
         o.push_str(&format!(
-            r#"{{"appName":"{}","iconPath":"{}","execStr":"{}","directRound":{},"bgColor":"{}"}}"#,
-            json_escape(&a.name), json_escape(&a.icon_path), json_escape(&a.exec), a.direct_round, json_escape(&a.bg_color)
+            r#"{{"appName":"{}","iconPath":"{}","execStr":"{}","directRound":{},"bgColor":"{}","desktopPath":"{}"}}"#,
+            json_escape(&a.name), json_escape(&a.icon_path), json_escape(&a.exec), a.direct_round, json_escape(&a.bg_color), json_escape(&a.desktop_path)
         ));
     }
     o.push(']');

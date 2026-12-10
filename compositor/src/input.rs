@@ -226,7 +226,8 @@ impl State {
         // Master-stack: a click on a preview promotes that window to the main area.
         if !self.overview.open && button_state == ButtonState::Pressed {
             let pos = pointer.current_location();
-            if let Some((window, _)) = self.stage_previews().into_iter().find(|(_, v)| v.to_f64().contains(pos)) {
+            if !self.over_stage_main(pos)
+                && let Some((window, _)) = self.stage_previews().into_iter().find(|(_, v)| v.to_f64().contains(pos)) {
                 self.focus_window(Some(&window));
                 return;
             }

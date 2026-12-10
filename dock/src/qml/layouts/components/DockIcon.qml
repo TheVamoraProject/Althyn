@@ -35,6 +35,16 @@ Item {
     }
 
     signal clicked()
+    signal dragFinished()
+
+    // Pinned icons can be dragged out as their .desktop file (text/uri-list), the
+    // same way the start menu and homescreen do it. A Move takes the file out of
+    // the dock's contents folder, so the icon moves instead of being duplicated.
+    property string desktopPath: ""
+    Drag.dragType: Drag.Automatic
+    Drag.supportedActions: Qt.MoveAction
+    Drag.proposedAction: Qt.MoveAction
+    Drag.onDragFinished: dockIcon.dragFinished()
     // Icon rectangle in window coordinates, for the open animation.
     property var iconItem: iconSlot
     function launchRect() {
@@ -166,6 +176,23 @@ Item {
         id: mouseArea
         anchors.fill: parent
         hoverEnabled: true
+        property real pressX: 0
+        property real pressY: 0
+        onPressed: function(mouse) { pressX = mouse.x; pressY = mouse.y }
+        onPositionChanged: function(mouse) {
+            if (!pressed || dockIcon.Drag.active || dockIcon.desktopPath === "") return
+            var dx = mouse.x - pressX, dy = mouse.y - pressY
+            if (Math.sqrt(dx * dx + dy * dy) < Qt.styleHints.startDragDistance) return
+            var hx = pressX, hy = pressY
+            dockIcon.iconItem.grabToImage(function(result) {
+                if (!mouseArea.pressed) return   // released before the snapshot was ready
+                dockIcon.Drag.imageSource = result.url
+                dockIcon.Drag.hotSpot = Qt.point(hx, hy)
+                var uri = encodeURI("file://" + dockIcon.desktopPath).replace(/#/g, "%23").replace(/\?/g, "%3F")
+                dockIcon.Drag.mimeData = { "text/uri-list": uri + "\r\n", "text/plain": dockIcon.desktopPath }
+                dockIcon.Drag.active = true
+            })
+        }
         onClicked: {
             dockIcon.clicked()
         }

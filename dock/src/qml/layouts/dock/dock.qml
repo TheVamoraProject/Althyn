@@ -139,6 +139,19 @@ Window {
 
     Component.onCompleted: load()
 
+    // Wayland: the compositor's first configure can arrive with the size from before
+    // load() filled the dock, and Qt then keeps that size while the binding still
+    // reads the new one, so nothing resizes until the width changes again (a new
+    // icon). Re-assert the width once after the first configure, then rebind.
+    Timer {
+        interval: 400
+        running: true
+        onTriggered: {
+            window.width = window.dockBarWidth + 120
+            window.width = Qt.binding(function() { return window.dockBarWidth + 120 })
+        }
+    }
+
     // Dock contents (~/.VamoraSys/althyn/dock/contents/*.desktop) and
     // icons.corner_radius can both change while the dock is running —
     // the dock never closes, so it re-scans periodically rather than
@@ -396,6 +409,8 @@ Window {
                     directRound: !!modelData.directRound || modelData.iconPath === ""
                     bgColor: modelData.bgColor || ""
                     iconCornerRadiusRaw: window.iconCornerRadiusRaw
+                    desktopPath: modelData.desktopPath || ""
+                    onDragFinished: window.load()
                     tipBg: window.cTipBg
                     tipBorder: window.cTipBorder
                     tipText: window.cTipText

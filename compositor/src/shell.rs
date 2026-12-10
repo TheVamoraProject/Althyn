@@ -209,6 +209,22 @@ impl State {
             .collect()
     }
 
+    /// True when `pos` is over the master-stack main window (a window bigger than its
+    /// stage, e.g. a client minimum size, can overlap the previews: it keeps the click).
+    pub fn over_stage_main(&self, pos: Point<f64, Logical>) -> bool {
+        layout_windows(&self.space).iter().any(|w| {
+            if window_data(w).borrow().preview {
+                return false;
+            }
+            let Some(mut r) = self.space.element_geometry(w) else { return false };
+            if crate::titlebar::is_ssd(w) {
+                r.loc.y -= crate::titlebar::HEIGHT as i32;
+                r.size.h += crate::titlebar::HEIGHT as i32;
+            }
+            r.to_f64().contains(pos)
+        })
+    }
+
     /// Thumbnail cells of the overview, one per layout window.
     pub fn overview_cells(&self) -> Vec<(Window, Rectangle<i32, Logical>)> {
         let Some(zone) = self.active_output().and_then(|o| self.usable_zone(&o)) else {
@@ -238,6 +254,18 @@ impl State {
         let cell_of = |w: &Window| recent.iter().skip(1).position(|r| *r == w).and_then(|i| cells.get(i).copied());
         let now = crate::launch::clock();
         let animate = self.config.animations;
+
+        // A window that left the layout (maximized / fullscreen) must not keep a stale
+        // preview cell or glide: it would be drawn small while its real, full-size
+        // rectangle still catches the pointer, so every window behind it looked stuck.
+        for window in self.space.elements() {
+            if !wins.contains(window) {
+                let mut d = window_data(window).borrow_mut();
+                d.preview = false;
+                d.view = None;
+                d.move_from = None;
+            }
+        }
 
         for (i, window) in wins.iter().enumerate() {
             let Some(loc) = self.space.element_location(window) else { continue };
@@ -478,8 +506,12 @@ impl State {
             {
                 return WindowHit::Titlebar(window.clone(), part);
             }
-            if let Some((s, p)) = window.surface_under(pos - loc.to_f64(), WindowSurfaceType::ALL) {
-                return WindowHit::Surface(s, (p + loc).to_f64());
+            // `loc` is where the window's geometry starts; the surface starts
+            // `geometry().loc` earlier (client-side shadows: GTK, Firefox, Tilix).
+            // Without this shift their pointer position is off by the shadow width.
+            let origin = (loc - window.geometry().loc).to_f64();
+            if let Some((s, p)) = window.surface_under(pos - origin, WindowSurfaceType::ALL) {
+                return WindowHit::Surface(s, p.to_f64() + origin);
             }
         }
         WindowHit::None
