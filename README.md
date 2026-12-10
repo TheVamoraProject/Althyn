@@ -12,7 +12,8 @@
 - **Phone:** single column, bottom navigation, minimal controls
 - **Tablet:** two-column density, navigation grows with the width
 - **Desktop:** full grid density, side navigation, room for everything
-
+- **TV:** 
+- **Watch:** 
 ## Build
 
 The desktop environment components are managed as one Cargo workspace. Build
@@ -56,6 +57,6 @@ its own Cargo project with a separate lockfile; `install.sh` builds it too.
 ./install.sh --chroot DIR   # stage into a live-build project instead
 ```
 
-Then pick "Vamora Althyn" (Wayland, runs `althyn-core`) or
+Then pick "Vamora Althyn" (Wayland) or
 "Vamora Althyn (X11)" in the session menu. Runtime needs: `vamorasys`,
 `swaybg` (Wayland wallpaper), and `openbox`, `feh`, `picom` (X11 session).
