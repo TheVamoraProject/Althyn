@@ -145,6 +145,19 @@ Item {
     property string wmFocusMode: "click"
     property bool wmTransparency: false
     property bool wmWindowEffects: true
+    property string wmMode: "stacking"
+    property bool wmStroke: false
+    property string wmStrokeColor: "#7dd3fc"
+    property string wmStrokeSize: "1"
+    property string wmRadiusTL: "12"
+    property string wmRadiusTR: "12"
+    property string wmRadiusBL: "12"
+    property string wmRadiusBR: "12"
+    property string startMenuKey: "super"
+    property string unlockAnimation: "1"
+    property string statusbarCornerPadding: "0"
+    property string statusbarBatteryType: "1"
+    property string cursorSizeSetting: ""
 
     // bootloader.* (bootTimeoutSec above is now the real bootloader.timeout)
     property string bootDefaultEntry: "vamora"
@@ -176,6 +189,7 @@ Item {
             homescreenLayout = readSetting("homescreen.layout", homescreenLayout)
             homescreenWallpaper = readSetting("homescreen.wallpaper", homescreenWallpaper)
             homescreenWidgets = readSetting("homescreen.widgets", homescreenWidgets)
+            unlockAnimation = readSetting("homescreen.unlock_animation", unlockAnimation)
             break
         case "lockscreen":
             lockClockStyle = readSetting("lockscreen.clock_style", lockClockStyle)
@@ -193,6 +207,8 @@ Item {
         case "statusbar":
             statusbarSize = parseFloat(readSetting("statusbar.size", statusbarSize.toString())) || statusbarSize
             statusbarTransparency = toBool(readSetting("statusbar.transparency", ""), statusbarTransparency)
+            statusbarCornerPadding = readSetting("statusbar.corner_padding", statusbarCornerPadding)
+            statusbarBatteryType = readSetting("statusbar.battery_type", statusbarBatteryType)
             break
         case "dock":
             dockPosition = readSetting("dock.position", dockPosition)
@@ -204,6 +220,14 @@ Item {
             wmFocusMode = readSetting("wm.focus_mode", wmFocusMode)
             wmTransparency = toBool(readSetting("wm.transparency", ""), wmTransparency)
             wmWindowEffects = toBool(readSetting("wm.window_effects", ""), wmWindowEffects)
+            wmMode = readSetting("wm.mode", wmMode)
+            wmStroke = readSetting("wm.stroke", "0") === "1"
+            wmStrokeColor = readSetting("wm.stroke_color", wmStrokeColor)
+            wmStrokeSize = readSetting("wm.stroke_size", wmStrokeSize)
+            wmRadiusTL = readSetting("wm.corner_radius_top_left", wmRadiusTL)
+            wmRadiusTR = readSetting("wm.corner_radius_top_right", wmRadiusTR)
+            wmRadiusBL = readSetting("wm.corner_radius_bottom_left", wmRadiusBL)
+            wmRadiusBR = readSetting("wm.corner_radius_bottom_right", wmRadiusBR)
             break
         case "bootloader":
             bootDefaultEntry = readSetting("bootloader.default_entry", bootDefaultEntry)
@@ -216,6 +240,7 @@ Item {
             keyboardModel = readSetting("keyboard.model", keyboardModel)
             keyboardOptions = readSetting("keyboard.options", keyboardOptions)
             keyboardVariant = readSetting("keyboard.variant", keyboardVariant)
+            startMenuKey = readSetting("keyboard.startmenu_key", startMenuKey)
             break
         }
     }
@@ -1584,6 +1609,52 @@ Item {
                                 vamifyPage.settingsWindow.wmCornerRadius = Math.round(vamifyPage.windowsCornerPx)
                         }
                     }
+                    Card {
+                        implicitHeight: wmCompositor.implicitHeight
+                        content: Column {
+                            id: wmCompositor
+                            Layout.fillWidth: true
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Window mode"; rowValue: vamifyPage.wmMode; rowIcon: "app-window"
+                                tappable: true; isFirst: true
+                                onTapped: valueDialog.openFor("Window mode (monocle, master-stack, stacking, tiling, overview)", vamifyPage.wmMode, function(v) { vamifyPage.setStringSetting("wm.mode", "wmMode", v.trim().toLowerCase()) })
+                            }
+                            ToggleRow {
+                                width: parent.width; rowLabel: "Window outline"; rowSub: "Drawn outside the window, never over its content"; on_: vamifyPage.wmStroke
+                                onToggled: function(v) { if (vamifyPage.writeSetting("wm.stroke", v ? "1" : "0")) vamifyPage.wmStroke = v }
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Outline color"; rowValue: vamifyPage.wmStrokeColor; rowIcon: "palette"
+                                tappable: true
+                                onTapped: colorPickerDialog.openFor("Outline color", vamifyPage.wmStrokeColor, function(v) { vamifyPage.setStringSetting("wm.stroke_color", "wmStrokeColor", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Outline size"; rowValue: vamifyPage.wmStrokeSize + "px"; rowIcon: "maximize"
+                                tappable: true
+                                onTapped: valueDialog.openFor("Outline size (px)", vamifyPage.wmStrokeSize, function(v) { vamifyPage.setStringSetting("wm.stroke_size", "wmStrokeSize", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Top-left radius"; rowValue: vamifyPage.wmRadiusTL + "px"; rowIcon: "maximize"
+                                tappable: true
+                                onTapped: valueDialog.openFor("Top-left radius (px)", vamifyPage.wmRadiusTL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_left", "wmRadiusTL", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Top-right radius"; rowValue: vamifyPage.wmRadiusTR + "px"; rowIcon: "maximize"
+                                tappable: true
+                                onTapped: valueDialog.openFor("Top-right radius (px)", vamifyPage.wmRadiusTR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_right", "wmRadiusTR", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Bottom-left radius"; rowValue: vamifyPage.wmRadiusBL + "px"; rowIcon: "maximize"
+                                tappable: true
+                                onTapped: valueDialog.openFor("Bottom-left radius (px)", vamifyPage.wmRadiusBL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_left", "wmRadiusBL", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Bottom-right radius"; rowValue: vamifyPage.wmRadiusBR + "px"; rowIcon: "maximize"
+                                tappable: true; isLast: true
+                                onTapped: valueDialog.openFor("Bottom-right radius (px)", vamifyPage.wmRadiusBR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_right", "wmRadiusBR", v) })
+                            }
+                        }
+                    }
                     LabeledSlider {
                         label: "Gap size"; valueText: Math.round(vamifyPage.windowsGapPx) + "px"
                         value: vamifyPage.windowsGapPx; fromVal: 0; toVal: 32; stepVal: 1
@@ -1745,6 +1816,18 @@ Item {
 
                     Text { text: "Homescreen"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
                     Text { text: "Configure the homescreen layout."; color: pageMuted; font.pixelSize: 12 }
+                    Card {
+                        implicitHeight: unlockCol.implicitHeight
+                        content: Column {
+                            id: unlockCol
+                            Layout.fillWidth: true
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Unlock animation"; rowValue: vamifyPage.unlockAnimation; rowIcon: "home"
+                                tappable: true; isFirst: true; isLast: true
+                                onTapped: valueDialog.openFor("Unlock animation (1 or higher)", vamifyPage.unlockAnimation, function(v) { vamifyPage.setStringSetting("homescreen.unlock_animation", "unlockAnimation", v) })
+                            }
+                        }
+                    }
 
                     Card {
                         implicitHeight: gridColumn.implicitHeight
@@ -2034,7 +2117,14 @@ Item {
                             id: statusbarColumn
                             Layout.fillWidth: true
                             SettingsRow { width: parent.width; rowLabel: "Show status icons"; rowValue: "On"; rowIcon: "bell"; tappable: true; isFirst: true }
-                            SettingsRow { width: parent.width; rowLabel: "Battery style"; rowValue: "Icon"; rowIcon: "battery-full"; tappable: true }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Battery style"; rowValue: vamifyPage.statusbarBatteryType; rowIcon: "battery-full"; tappable: true
+                                onTapped: valueDialog.openFor("Battery style (number)", vamifyPage.statusbarBatteryType, function(v) { vamifyPage.setStringSetting("statusbar.battery_type", "statusbarBatteryType", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Corner padding"; rowValue: vamifyPage.statusbarCornerPadding === "0" ? "Auto" : vamifyPage.statusbarCornerPadding + "px"; rowIcon: "maximize"; tappable: true
+                                onTapped: valueDialog.openFor("Corner padding (px, 0 = automatic)", vamifyPage.statusbarCornerPadding, function(v) { vamifyPage.setStringSetting("statusbar.corner_padding", "statusbarCornerPadding", v) })
+                            }
                             ToggleRow {
                                 width: parent.width; rowLabel: "Transparency"; on_: vamifyPage.statusbarTransparency
                                 onToggled: function(v) { vamifyPage.setBoolSetting("statusbar.transparency", "statusbarTransparency", v) }
@@ -2082,6 +2172,18 @@ Item {
                     spacing: 14
                     Text { text: "Keyboard"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
                     Text { text: "Configure keyboard layout and model."; color: pageMuted; font.pixelSize: 12 }
+                    Card {
+                        implicitHeight: smKeyCol.implicitHeight
+                        content: Column {
+                            id: smKeyCol
+                            Layout.fillWidth: true
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Start menu key"; rowValue: vamifyPage.startMenuKey; rowIcon: "settings"
+                                tappable: true; isFirst: true; isLast: true
+                                onTapped: valueDialog.openFor("Start menu key (super, ctrl, alt, alt+space, ctrl+space, copilot, menu, f13-f24, none)", vamifyPage.startMenuKey, function(v) { vamifyPage.setStringSetting("keyboard.startmenu_key", "startMenuKey", v.trim().toLowerCase()) })
+                            }
+                        }
+                    }
                     Card {
                         implicitHeight: keyboardColumn.implicitHeight
                         content: Column {

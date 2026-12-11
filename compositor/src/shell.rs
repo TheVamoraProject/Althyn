@@ -368,6 +368,7 @@ impl State {
                 self.focus_counter += 1;
                 window_data(window).borrow_mut().focus_seq = self.focus_counter;
                 if changed {
+                    self.unmaximize_others(window); // tiling: focusing another window ends the maximize
                     self.pulse_if_monocle(window);
                     if self.layout_mode == crate::config::WmMode::MasterStack {
                         self.relayout(); // the focused window becomes the main one

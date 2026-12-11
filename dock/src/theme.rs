@@ -133,6 +133,14 @@ impl qobject::ThemeManager {
     }
 
     pub fn blur_supported(&self, window: cxx_qt_lib::QString) -> bool {
+        let ok = self.blur_supported_inner(&window);
+        if std::env::var_os("ALTHYN_BLUR_DEBUG").is_some() {
+            eprintln!("[blur] {} supported={ok}", window.to_string());
+        }
+        ok
+    }
+
+    fn blur_supported_inner(&self, window: &cxx_qt_lib::QString) -> bool {
         match native_window(&window.to_string()) {
             Native::Wayland { display, .. } => althyn_common::blur::wayland_supported(display),
             Native::X11(_) => {

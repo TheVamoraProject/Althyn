@@ -103,9 +103,18 @@ uniform float stroke;      // outline width (px), 0 = none
 uniform vec4 stroke_rgba;
 uniform vec3 tint_rgb;
 uniform float blur;        // > 0: a soft shadow of the rounded box inset by `blur`, instead of a solid fill
+uniform float hole;        // > 0: only an outline of this width OUTSIDE a rounded box inset by `hole`
 varying vec2 v_coords;
 void main() {
     vec2 p = (v_coords - vec2(0.5)) * size;
+    if (hole > 0.0) {
+        float ro = radius + (p.y < 0.0 ? (p.x < 0.0 ? radii.x : radii.y) : (p.x < 0.0 ? radii.z : radii.w));
+        vec2 qo = abs(p) - ((size - vec2(2.0 * hole)) * 0.5 - vec2(ro));
+        float dout = length(max(qo, vec2(0.0))) + min(max(qo.x, qo.y), 0.0) - ro;
+        float band = clamp(dout + 0.5, 0.0, 1.0) * clamp(hole - dout + 0.5, 0.0, 1.0);
+        gl_FragColor = vec4(stroke_rgba.rgb, 1.0) * stroke_rgba.a * alpha * band;
+        return;
+    }
     if (blur > 0.0) {
         vec2 q = abs(p) - (size * 0.5 - vec2(blur + radius));
         float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
@@ -135,12 +144,20 @@ fn frame_uniforms_full(radius: f32, tint: (f32, f32, f32), radii: [f32; 4], stro
 fn frame_uniforms_blur(radius: f32, tint: (f32, f32, f32), radii: [f32; 4], stroke: f32, rgba: [f32; 4], blur: f32) -> Vec<Uniform<'static>> {
     vec![
         Uniform::new("blur", blur),
+        Uniform::new("hole", 0.0f32),
         Uniform::new("radius", radius),
         Uniform::new("tint_rgb", tint),
         Uniform::new("radii", (radii[0], radii[1], radii[2], radii[3])),
         Uniform::new("stroke", stroke),
         Uniform::new("stroke_rgba", (rgba[0], rgba[1], rgba[2], rgba[3])),
     ]
+}
+
+/// Frame-shader uniforms for an outline drawn outside a box (see `hole` in the shader).
+fn outline_uniforms(radius: f32, hole: f32, rgba: [f32; 4]) -> Vec<Uniform<'static>> {
+    let mut u = frame_uniforms_blur(radius, (0.0, 0.0, 0.0), [0.0; 4], 0.0, rgba, 0.0);
+    u[1] = Uniform::new("hole", hole);
+    u
 }
 
 /// What the window manager settings ask of the picture (see `config.rs`).
@@ -189,6 +206,7 @@ fn frame_program(renderer: &mut GlesRenderer) -> Option<GlesPixelProgram> {
             UniformName::new("stroke", UniformType::_1f),
             UniformName::new("stroke_rgba", UniformType::_4f),
             UniformName::new("blur", UniformType::_1f),
+            UniformName::new("hole", UniformType::_1f),
         ])
         .map_err(|err| tracing::warn!("frame shader failed to compile: {err}"))
         .ok();
@@ -701,6 +719,10 @@ pub fn scene_elements(
             ),
             _ => (0.0, [0.0; 4]),
         };
+        // The outline is drawn as its own element OUTSIDE the window (it must never
+        // cover content), so the in-window stroke of the shaders stays off.
+        let mut outline_px = stroke_px;
+        stroke_px = 0.0;
         let m = FRAME_MARGIN as f32;
         // Under a compositor titlebar the client is flat on top and concentric
         // with the frame at the bottom; otherwise it is rounded all around.
@@ -775,6 +797,7 @@ pub fn scene_elements(
             frame_corner_px = [r * px; 4];
             client_stroke = 0.0;
             stroke_px = 0.0;
+            outline_px = 0.0;
             outer_max = r;
         }
         let mut icon_radius: Option<f32> = None;
@@ -951,6 +974,29 @@ pub fn scene_elements(
                 } else {
                     out.push(SceneElement::Frame(el));
                 }
+            }
+        }
+        if outline_px > 0.0
+            && progress >= 1.0
+            && let Some(fp) = frame_prog.clone()
+        {
+            let o = (outline_px / px).ceil() as i32;
+            let area = Rectangle::<i32, Logical>::new(
+                (natural.loc.x - output_geo.loc.x - o, natural.loc.y - output_geo.loc.y - o).into(),
+                (natural.size.w + 2 * o, natural.size.h + 2 * o).into(),
+            );
+            let el = PixelShaderElement::new(
+                fp,
+                area,
+                None,
+                alpha,
+                outline_uniforms(outer_max * px, (o as f32) * px, stroke_rgba),
+                Kind::Unspecified,
+            );
+            if animating {
+                out.push(SceneElement::AnimatedFrame(RescaleRenderElement::from_element(el, anim_origin, s)));
+            } else {
+                out.push(SceneElement::Frame(el));
             }
         }
         if look.shadows

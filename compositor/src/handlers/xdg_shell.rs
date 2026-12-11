@@ -326,6 +326,9 @@ impl State {
         let Some(window) = self.window_for_surface(surface.wl_surface()) else {
             return;
         };
+        if mode == xdg_toplevel::State::Maximized {
+            self.unmaximize_others(&window);
+        }
         let output = output
             .or_else(|| self.space.outputs_for_element(&window).first().cloned())
             .or_else(|| self.active_output());
@@ -360,6 +363,23 @@ impl State {
             surface.send_pending_configure();
         }
         self.relayout();
+    }
+
+    /// Tiling: only one window may be maximized, otherwise a maximized window ends up
+    /// under another one with no way to reach it. The others go back to their tile.
+    pub(crate) fn unmaximize_others(&mut self, keep: &Window) {
+        if self.layout_mode != crate::config::WmMode::Tiling {
+            return;
+        }
+        let others: Vec<ToplevelSurface> = self
+            .space
+            .elements()
+            .filter(|w| *w != keep && crate::titlebar::is_maximized(w))
+            .filter_map(|w| w.toplevel().cloned())
+            .collect();
+        for t in others {
+            self.restore_window(&t, xdg_toplevel::State::Maximized);
+        }
     }
 
     pub(crate) fn restore_window(&mut self, surface: &ToplevelSurface, mode: xdg_toplevel::State) {
