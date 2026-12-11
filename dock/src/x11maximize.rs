@@ -236,6 +236,27 @@ pub fn activate_window_for_exec(exec: &str) -> bool {
     })
 }
 
+/// Right-click menu "Close": asks the topmost matching window to close. Wayland only
+/// (returns false on X11 or when nothing matches).
+pub fn close_window_for_exec(exec: &str) -> bool {
+    if althyn_common::session::use_x11() {
+        return false;
+    }
+    let app = WindowMatch {
+        key: exec.to_string(),
+        app_name: String::new(),
+        startup_wm_class: String::new(),
+        exec_binary: command_binary(exec),
+    };
+    let windows = crate::wltoplevel::toplevels();
+    windows
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, info)| match_score(&wayland_window_info(info), &app) > 0)
+        .is_some_and(|(index, _)| crate::wltoplevel::close(index))
+}
+
 fn activate_window(app: WindowMatch) -> bool {
     if !althyn_common::session::use_x11() {
         // Wayland: topmost matching window, toggling minimize on the active one.

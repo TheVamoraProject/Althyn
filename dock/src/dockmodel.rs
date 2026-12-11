@@ -65,6 +65,14 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "launchApp"]
         fn launch_app(self: &DockModel, exec: &QString);
+        /// Right-click menu: closes the app's topmost window.
+        #[qinvokable]
+        #[cxx_name = "closeApp"]
+        fn close_app(self: &DockModel, exec: &QString) -> bool;
+        /// Right-click menu: unpins a dock entry (deletes its file from the dock folder).
+        #[qinvokable]
+        #[cxx_name = "removePinned"]
+        fn remove_pinned(self: &DockModel, desktop_path: &QString) -> bool;
         /// Reports the launched icon's rectangle (output coordinates) and corner
         /// radius to the compositor for the open animation.
         #[qinvokable]
@@ -187,6 +195,16 @@ impl qobject::DockModel {
         if let Some(bin) = parts.next() {
             let _ = Command::new(bin).args(parts).env_remove("QT_WAYLAND_SHELL_INTEGRATION").spawn();
         }
+    }
+
+    pub fn close_app(&self, exec: &QString) -> bool {
+        x11maximize::close_window_for_exec(&clean_exec(&exec.to_string()))
+    }
+
+    pub fn remove_pinned(&self, desktop_path: &QString) -> bool {
+        let path = PathBuf::from(desktop_path.to_string());
+        // only ever delete inside the dock's own folder
+        dock_contents_dir().is_some_and(|d| path.parent() == Some(d.as_path())) && std::fs::remove_file(path).is_ok()
     }
 
     pub fn add_dropped(&self, uris: &QString, move_files: bool) -> i32 {

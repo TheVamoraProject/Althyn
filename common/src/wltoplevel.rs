@@ -112,6 +112,16 @@ pub fn activate(index: usize) -> bool {
     guard.conn.as_ref().is_some_and(|c| c.flush().is_ok())
 }
 
+/// Asks the window at `index` to close (the app may still ask to save).
+pub fn close(index: usize) -> bool {
+    let guard = ready();
+    let Some(entry) = guard.entries.iter().filter(|e| e.announced).nth(index) else {
+        return false;
+    };
+    entry.handle.close();
+    guard.conn.as_ref().is_some_and(|c| c.flush().is_ok())
+}
+
 /// Asks the compositor to minimize the window at `index`.
 pub fn minimize(index: usize) -> bool {
     let guard = ready();

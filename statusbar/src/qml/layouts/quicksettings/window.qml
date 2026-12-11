@@ -997,6 +997,22 @@ Window {
             contentWidth: width
             contentHeight: contentColumn.implicitHeight + 24
             clip: true
+            // Content scrolls under the panel's rounded bottom corners: mask it to the
+            // panel shape (only the bottom corners show; the top ones sit above the view).
+            layer.enabled: !window.fullscreen
+            layer.effect: OpacityMask {
+                maskSource: Item {
+                    width: scrollView.width
+                    height: scrollView.height
+                    clip: true
+                    Rectangle {
+                        y: -panel.radius * 2
+                        width: parent.width
+                        height: parent.height + panel.radius * 2
+                        radius: panel.radius
+                    }
+                }
+            }
             boundsBehavior: Flickable.StopAtBounds
             flickableDirection: Flickable.VerticalFlick
 

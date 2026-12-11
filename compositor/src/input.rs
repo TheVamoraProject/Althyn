@@ -436,7 +436,18 @@ impl State {
             return;
         }
 
-        if let Some(window) = self.space.element_under(pos).map(|(w, _)| w.clone()) {
+        // A click on a top-layer surface that takes no keyboard (the dock) must leave
+        // focus alone: otherwise the window behind it is focused, or every window is
+        // deactivated, and "click the icon of the focused app = minimize" never sees
+        // an active window.
+        {
+            let map = layer_map_for_output(&output);
+            if [Layer::Overlay, Layer::Top].iter().any(|l| map.layer_under(*l, rel).is_some()) {
+                return;
+            }
+        }
+
+        if let Some(window) = self.window_at(pos) {
             self.focus_window(Some(&window));
             return;
         }

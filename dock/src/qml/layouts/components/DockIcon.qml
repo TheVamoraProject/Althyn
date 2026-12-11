@@ -36,6 +36,7 @@ Item {
 
     signal clicked()
     signal dragFinished()
+    signal rightClicked()
 
     // Pinned icons can be dragged out as their .desktop file (text/uri-list), the
     // same way the start menu and homescreen do it. A Move takes the file out of
@@ -193,8 +194,10 @@ Item {
                 dockIcon.Drag.active = true
             })
         }
-        onClicked: {
-            dockIcon.clicked()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: function(mouse) {
+            if (mouse.button === Qt.RightButton) dockIcon.rightClicked()
+            else dockIcon.clicked()
         }
     }
 }

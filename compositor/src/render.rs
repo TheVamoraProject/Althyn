@@ -487,12 +487,12 @@ pub fn scene_elements(
     let mut out: Vec<SceneElement> = Vec::new();
 
     let layer_map = layer_map_for_output(output);
-    // A maximized or fullscreen app on top hides the dock: its icons are
-    // "inside" the app (the open animation grew out of them).
+    // The dock hides itself (auto-hide) and is re-summoned from the bottom edge, so a
+    // maximized app must not hide it here. Only Althyn's own full-screen popups
+    // (power menu, ...) never sit under the dock.
     let hide_dock = space.elements().next_back().is_some_and(|w| {
-        (is_expanded(w) && open_progress(window_data(w).borrow().opened_at, now) >= 1.0)
-            // Althyn's own full-screen popups (power menu, ...) never sit under the dock.
-            || { let id = app_id(w).to_ascii_lowercase(); id.starts_with("althyn-") || id.starts_with("service.vamora.althyn") }
+        let id = app_id(w).to_ascii_lowercase();
+        id.starts_with("althyn-") || id.starts_with("service.vamora.althyn")
     });
     // The screen behind an app that is opening or closing reacts: the home
     // screen zooms towards you, fades and dims, like iOS. 1.0 = fully "under"

@@ -500,6 +500,11 @@ impl State {
     /// Topmost window part under `pos`: client surface, or compositor titlebar.
     pub fn window_hit(&self, pos: Point<f64, Logical>) -> WindowHit {
         for window in self.space.elements().rev() {
+            // A master-stack preview is drawn small at the side; its real (full stage)
+            // rectangle must not catch the pointer or clicks on the main window go to it.
+            if window_data(window).borrow().preview {
+                continue;
+            }
             let Some(loc) = self.space.element_location(window) else { continue };
             if crate::titlebar::is_ssd(window)
                 && let Some(part) = crate::titlebar::part_at(window, loc, pos)
@@ -515,6 +520,20 @@ impl State {
             }
         }
         WindowHit::None
+    }
+
+    /// Topmost window whose visible surface or titlebar is under `pos` (previews excluded).
+    pub fn window_at(&self, pos: Point<f64, Logical>) -> Option<Window> {
+        self.space
+            .elements()
+            .rev()
+            .filter(|w| !window_data(w).borrow().preview)
+            .find(|w| {
+                let Some(loc) = self.space.element_location(w) else { return false };
+                (crate::titlebar::is_ssd(w) && crate::titlebar::part_at(w, loc, pos).is_some())
+                    || w.surface_under(pos - (loc - w.geometry().loc).to_f64(), WindowSurfaceType::ALL).is_some()
+            })
+            .cloned()
     }
 
     /// A press on a compositor titlebar: buttons, move, double-click maximize.
