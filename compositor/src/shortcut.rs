@@ -117,3 +117,30 @@ pub fn on_key(sym: u32, code: u32, pressed: bool, ctrl: bool, alt: bool) -> bool
         _ => false,
     }
 }
+
+/// Modifiers of the desktop-switch shortcut (`keyboard.desktop_shortcut`: `ctrl+alt` (default),
+/// `ctrl+super`, `alt+super`, `super`, `none`) as (ctrl, alt, logo); None = off.
+static DESKTOP_CACHE: Mutex<Option<(Instant, Option<(bool, bool, bool)>)>> = Mutex::new(None);
+
+fn parse_desktop(value: &str) -> Option<(bool, bool, bool)> {
+    match value {
+        "none" => None,
+        "ctrl+super" => Some((true, false, true)),
+        "alt+super" => Some((false, true, true)),
+        "super" => Some((false, false, true)),
+        _ => Some((true, true, false)),
+    }
+}
+
+pub fn desktop_modifiers() -> Option<(bool, bool, bool)> {
+    let mut cache = DESKTOP_CACHE.lock().unwrap();
+    if cache.as_ref().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(5)) {
+        let current = cache.as_ref().map_or_else(|| parse_desktop(""), |(_, m)| *m);
+        *cache = Some((Instant::now(), current));
+        std::thread::spawn(|| {
+            let fresh = parse_desktop(&crate::sys::get("keyboard.desktop_shortcut").map(|v| v.trim().to_lowercase()).unwrap_or_default());
+            *DESKTOP_CACHE.lock().unwrap() = Some((Instant::now(), fresh));
+        });
+    }
+    cache.as_ref().map_or_else(|| parse_desktop(""), |(_, m)| *m)
+}

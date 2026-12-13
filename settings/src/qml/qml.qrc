@@ -8,6 +8,10 @@
         <file>components/SettingsRow.qml</file>
         <file>components/SectionHeader.qml</file>
         <file>components/WifiBar.qml</file>
+        <file>components/WmModePreview.qml</file>
+        <file>components/ChoicePreview.qml</file>
+        <file>components/ChoiceDialog.qml</file>
+        <file>components/SliderDialog.qml</file>
         <file>pages/AboutPage.qml</file>
         <file>pages/ConnectionsPage.qml</file>
         <file>pages/ConnectedDevicesPage.qml</file>
@@ -19,5 +23,9 @@
         <file>pages/AppsPage.qml</file>
         <file>pages/AppSettingsPage.qml</file>
         <file>assets/vamify-wallpaper.svg</file>
+        <file>assets/wallpaper-light.jpg</file>
+        <file>assets/wallpaper-dark.jpg</file>
+        <file>components/AdvancedColorDialog.qml</file>
+        <file>components/CustomColorCircle.qml</file>
     </qresource>
 </RCC>

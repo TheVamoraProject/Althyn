@@ -4,7 +4,7 @@
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+        AbsolutePositionEvent, Axis, GestureBeginEvent, GestureEndEvent, GestureSwipeUpdateEvent, AxisSource, ButtonState, Event, InputBackend, InputEvent,
         InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
         PointerMotionEvent, TouchEvent,
     },
@@ -21,6 +21,10 @@ use smithay::{
 
 use crate::{config::FocusMode, state::State};
 
+/// Filter results of the desktop-switch shortcuts (plain / with Shift), +-1 for the direction.
+const WS_PLAIN: u32 = 0x7000_0000;
+const WS_CARRY: u32 = 0x7100_0000;
+
 impl State {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
         match event {
@@ -34,6 +38,18 @@ impl State {
             InputEvent::TouchDown { event } => self.on_touch_down::<I>(event),
             InputEvent::TouchMotion { event } => self.on_touch_motion::<I>(event),
             InputEvent::TouchUp { event } => self.on_touch_up::<I>(event),
+            // 4-finger swipe: left = next desktop, right = previous (like Windows)
+            InputEvent::GestureSwipeBegin { event } if event.fingers() == 4 => self.swipe = Some(0.0),
+            InputEvent::GestureSwipeUpdate { event } => {
+                if let Some(dx) = self.swipe.as_mut() {
+                    *dx += event.delta_x();
+                }
+            }
+            InputEvent::GestureSwipeEnd { event } => {
+                if let Some(dx) = self.swipe.take().filter(|dx| dx.abs() > 60.0 && !event.cancelled()) {
+                    self.step_workspace(if dx < 0.0 { 1 } else { -1 }, false);
+                }
+            }
             InputEvent::TouchFrame { .. } => {
                 if let Some(touch) = self.seat.get_touch() {
                     touch.frame(self);
@@ -76,6 +92,19 @@ impl State {
                 if sym == keysyms::KEY_Escape && key_state == KeyState::Pressed && overview_open {
                     return FilterResult::Intercept(u32::MAX);
                 }
+                if key_state == KeyState::Pressed
+                    && crate::shortcut::desktop_modifiers().is_some_and(|(c, a, l)| modifiers.ctrl == c && modifiers.alt == a && modifiers.logo == l)
+                {
+                    // <modifiers>+Right / > : next desktop, Left / < : previous; Shift carries the window
+                    let step = match sym {
+                        keysyms::KEY_Right | keysyms::KEY_period | keysyms::KEY_greater => Some(1),
+                        keysyms::KEY_Left | keysyms::KEY_comma | keysyms::KEY_less => Some(-1),
+                        _ => None,
+                    };
+                    if let Some(step) = step {
+                        return FilterResult::Intercept(if modifiers.shift { WS_CARRY } else { WS_PLAIN } .wrapping_add_signed(step));
+                    }
+                }
                 if crate::shortcut::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt) {
                     return FilterResult::Intercept(0);
                 }
@@ -88,7 +117,10 @@ impl State {
                 }
             },
         );
-        if vt == Some(u32::MAX) {
+        if let Some(code) = vt.filter(|c| (WS_PLAIN - 1..=WS_CARRY + 1).contains(c)) {
+            let (carry, delta) = if code >= WS_CARRY - 1 { (true, code as i64 - WS_CARRY as i64) } else { (false, code as i64 - WS_PLAIN as i64) };
+            self.step_workspace(delta as isize, carry);
+        } else if vt == Some(u32::MAX) {
             self.close_overview(None);
         } else if let Some(vt) = vt.filter(|vt| *vt > 0) {
             self.backend.switch_vt(vt as i32);

@@ -153,7 +153,6 @@ Item {
     property string wmRadiusTR: "12"
     property string wmRadiusBL: "12"
     property string wmRadiusBR: "12"
-    property string startMenuKey: "super"
     property string unlockAnimation: "1"
     property string statusbarCornerPadding: "0"
     property string statusbarBatteryType: "1"
@@ -167,6 +166,7 @@ Item {
     property string keyboardLayouts: "us"
     property string keyboardModel: "pc105"
     property string keyboardOptions: ""
+    property string desktopShortcut: "ctrl+alt"
     property string keyboardVariant: ""
 
     // Pulls fresh values for whichever section is open, mirroring
@@ -239,8 +239,8 @@ Item {
             keyboardLayouts = readSetting("keyboard.layouts", keyboardLayouts)
             keyboardModel = readSetting("keyboard.model", keyboardModel)
             keyboardOptions = readSetting("keyboard.options", keyboardOptions)
+            desktopShortcut = readSetting("keyboard.desktop_shortcut", desktopShortcut)
             keyboardVariant = readSetting("keyboard.variant", keyboardVariant)
-            startMenuKey = readSetting("keyboard.startmenu_key", startMenuKey)
             break
         }
     }
@@ -338,6 +338,13 @@ Item {
         }
     }
 
+    // The two wallpapers every preview uses (replace the files to change them).
+    // They follow VamoraSys light/dark mode unless a mode is given.
+    function wallpaperFor(mode) {
+        var m = mode || (currentTheme === "light" ? "light" : "dark")
+        return "qrc:/assets/wallpaper-" + m + ".jpg"
+    }
+
     function setAccent(value) {
         if (!vamoraSysAvailable) {
             warningAttention = true
@@ -429,16 +436,6 @@ Item {
     component GnomeToolbarWindow: Rectangle {
         id: previewWindow
         property string mode: "light"
-        property bool windowClosed: false
-        property bool windowMinimized: false
-        property bool windowMaximized: false
-        property real savedWindowWidth: 172
-        property real savedWindowHeight: 116
-        property real minWindowWidth: 96
-        property real minWindowHeight: 72
-        property real resizeStartWidth: 0
-        property real resizeStartHeight: 0
-        property real resizeStartMouse: 0
         property bool selected: vamifyPage.currentTheme === mode
 
         Layout.fillWidth: true
@@ -465,15 +462,9 @@ Item {
 
         Image {
             anchors.fill: parent
-            source: "qrc:/assets/vamify-wallpaper.svg"
+            source: vamifyPage.wallpaperFor(previewWindow.mode)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
-        }
-
-        Rectangle {
-            anchors.fill: parent
-            color: previewWindow.mode === "light" ? "#c7d2df" : "#171a22"
-            opacity: 0.76
         }
 
         MouseArea {
@@ -485,15 +476,8 @@ Item {
 
         Rectangle {
             id: innerWindow
-            visible: !previewWindow.windowClosed
-            width: previewWindow.windowMaximized
-                   ? previewWindow.width - 20
-                   : Math.min(previewWindow.savedWindowWidth, previewWindow.width - 28)
-            height: previewWindow.windowMinimized
-                    ? 34
-                    : (previewWindow.windowMaximized
-                       ? previewWindow.height - 20
-                       : Math.min(previewWindow.savedWindowHeight, previewWindow.height - 28))
+            width: Math.min(172, previewWindow.width - 28)
+            height: Math.min(116, previewWindow.height - 28)
             anchors.centerIn: parent
             radius: 10
             color: previewWindow.mode === "light" ? "#f7f7f8" : "#24262d"
@@ -511,40 +495,23 @@ Item {
                 color: previewWindow.mode === "light" ? "#ececef" : "#2e3139"
 
                 Row {
-                    anchors { right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter }
-                    spacing: 5
+                    anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                    spacing: 2
 
                     Repeater {
-                        model: [
-                            { fill: "#ff5f57", glyph: "×" },
-                            { fill: "#febc2e", glyph: "−" },
-                            { fill: "#28c840", glyph: "□" }
-                        ]
-                        delegate: Rectangle {
-                            required property var modelData
-                            width: 11
-                            height: 11
-                            radius: 6
-                            color: modelData.fill
-
-                            Text {
-                                anchors.centerIn: parent
-                                text: modelData.glyph
-                                color: "#303030"
-                                font.pixelSize: 8
-                                visible: toolbarButton.containsMouse
-                            }
-
-                            MouseArea {
-                                id: toolbarButton
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    if (index === 0) previewWindow.windowClosed = true
-                                    else if (index === 1) previewWindow.windowMinimized = !previewWindow.windowMinimized
-                                    else previewWindow.windowMaximized = !previewWindow.windowMaximized
-                                }
+                        model: ["minimize", "maximize", "close"]
+                        delegate: Item {
+                            id: tbBtn
+                            required property string modelData
+                            required property int index
+                            width: 22; height: 22
+                                                        Item {
+                                id: tbGlyph
+                                anchors.centerIn: parent; width: 10; height: 10
+                                readonly property color ink: previewWindow.mode === "light" ? "#303640" : "#e4e4e7"
+                                Rectangle { visible: tbBtn.modelData === "minimize"; anchors.centerIn: parent; width: 10; height: 1.5; color: tbGlyph.ink }
+                                Rectangle { visible: tbBtn.modelData === "maximize"; anchors.centerIn: parent; width: 9; height: 9; color: "transparent"; border.width: 1.5; border.color: tbGlyph.ink }
+                                Text { visible: tbBtn.modelData === "close"; anchors.centerIn: parent; text: "✕"; color: tbGlyph.ink; font.pixelSize: 11 }
                             }
                         }
                     }
@@ -555,80 +522,6 @@ Item {
                 anchors { top: gnomeToolbar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
                 color: previewWindow.mode === "light" ? "#ffffff" : "#1d1f25"
                 radius: 8
-            }
-        }
-
-        MouseArea {
-            anchors { left: innerWindow.left; top: innerWindow.top; bottom: innerWindow.bottom }
-            width: 6
-            enabled: !previewWindow.windowClosed && !previewWindow.windowMaximized
-            cursorShape: Qt.SizeHorCursor
-            onPressed: (mouse) => {
-                previewWindow.resizeStartWidth = previewWindow.savedWindowWidth
-                previewWindow.resizeStartMouse = mouse.x
-            }
-            onPositionChanged: (mouse) => { if (pressed)
-                previewWindow.savedWindowWidth = Math.max(
-                    previewWindow.minWindowWidth,
-                    previewWindow.resizeStartWidth - (mouse.x - previewWindow.resizeStartMouse))
-            }
-        }
-
-        MouseArea {
-            anchors { right: innerWindow.right; top: innerWindow.top; bottom: innerWindow.bottom }
-            width: 6
-            enabled: !previewWindow.windowClosed && !previewWindow.windowMaximized
-            cursorShape: Qt.SizeHorCursor
-            onPressed: (mouse) => {
-                previewWindow.resizeStartWidth = previewWindow.savedWindowWidth
-                previewWindow.resizeStartMouse = mouse.x
-            }
-            onPositionChanged: (mouse) => { if (pressed)
-                previewWindow.savedWindowWidth = Math.max(
-                    previewWindow.minWindowWidth,
-                    previewWindow.resizeStartWidth + (mouse.x - previewWindow.resizeStartMouse))
-            }
-        }
-
-        MouseArea {
-            anchors { left: innerWindow.left; right: innerWindow.right; top: innerWindow.top }
-            height: 6
-            enabled: !previewWindow.windowClosed && !previewWindow.windowMaximized
-            cursorShape: Qt.SizeVerCursor
-            onPressed: (mouse) => {
-                previewWindow.resizeStartHeight = previewWindow.savedWindowHeight
-                previewWindow.resizeStartMouse = mouse.y
-            }
-            onPositionChanged: (mouse) => { if (pressed)
-                previewWindow.savedWindowHeight = Math.max(
-                    previewWindow.minWindowHeight,
-                    previewWindow.resizeStartHeight - (mouse.y - previewWindow.resizeStartMouse))
-            }
-        }
-
-        MouseArea {
-            anchors { left: innerWindow.left; right: innerWindow.right; bottom: innerWindow.bottom }
-            height: 6
-            enabled: !previewWindow.windowClosed && !previewWindow.windowMaximized
-            cursorShape: Qt.SizeVerCursor
-            onPressed: (mouse) => {
-                previewWindow.resizeStartHeight = previewWindow.savedWindowHeight
-                previewWindow.resizeStartMouse = mouse.y
-            }
-            onPositionChanged: (mouse) => { if (pressed)
-                previewWindow.savedWindowHeight = Math.max(
-                    previewWindow.minWindowHeight,
-                    previewWindow.resizeStartHeight + (mouse.y - previewWindow.resizeStartMouse))
-            }
-        }
-
-        MouseArea {
-            anchors.fill: parent
-            enabled: previewWindow.windowClosed
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                previewWindow.windowClosed = false
-                previewWindow.windowMinimized = false
             }
         }
 
@@ -873,6 +766,22 @@ Item {
         }
     }
 
+    AdvancedColorDialog {
+        id: advancedColorDialog
+        card: vamifyPage.pageCard; text: vamifyPage.pageText; muted: vamifyPage.pageMuted
+        border: vamifyPage.pageBorder; accent: vamifyPage.accentColor
+    }
+    ChoiceDialog {
+        id: choiceDialog
+        card: vamifyPage.pageCard; text: vamifyPage.pageText; muted: vamifyPage.pageMuted
+        border: vamifyPage.pageBorder; accent: vamifyPage.accentColor
+        dark: vamifyPage.currentTheme !== "light"
+    }
+    SliderDialog {
+        id: sliderDialog
+        card: vamifyPage.pageCard; text: vamifyPage.pageText; muted: vamifyPage.pageMuted; border: vamifyPage.pageBorder
+    }
+
     // Swatch-based picker for the role colors (primary/secondary/success/
     // warning/error/surface/text) — same pattern as the accent color
     // palette, so people pick a color instead of typing a hex code.
@@ -930,6 +839,16 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: colorPickerDialog.choose(roleSwatch.modelData.value)
                     }
+                }
+            }
+
+            CustomColorCircle {
+                width: 36
+                ringColor: vamifyPage.pageBorder
+                onClicked: {
+                    var t = colorPickerDialog.dialogTitle, cv = colorPickerDialog.currentValue, cb = colorPickerDialog.onSave
+                    colorPickerDialog.reject()
+                    advancedColorDialog.openFor(t, cv, cb)
                 }
             }
         }
@@ -1428,6 +1347,15 @@ Item {
                                         }
                                     }
                                 }
+                                CustomColorCircle {
+                                    readonly property bool custom: {
+                                        for (var i = 0; i < vamifyPage.accentOptions.length; ++i)
+                                            if (vamifyPage.accentOptions[i].value === vamifyPage.accentColor) return false
+                                        return true
+                                    }
+                                    active: custom; customColor: vamifyPage.accentColor
+                                    onClicked: advancedColorDialog.openFor("Accent color", vamifyPage.accentColor, function(v) { vamifyPage.setAccent(v) })
+                                }
                             }
                         }
                     }
@@ -1445,8 +1373,9 @@ Item {
                                 font { pixelSize: 11; weight: Font.Medium }
                             }
 
-                            Row {
-                                spacing: 8
+                            Flow {
+                                width: parent.width
+                                spacing: 10
                                 Repeater {
                                     model: [
                                         { value: "normal", label: "Normal" },
@@ -1457,13 +1386,19 @@ Item {
                                     delegate: Rectangle {
                                         required property var modelData
                                         readonly property bool isSelected: vamifyPage.panelStyle === modelData.value
-                                        width: 80; height: 36; radius: 10
-                                        color: isSelected ? vamifyPage.accentColor : pageHover
+                                        width: Math.floor((panelContent.width - 30) / 4); height: 112; radius: 12
+                                        color: "transparent"
+                                        border.width: isSelected ? 2 : 1
+                                        border.color: isSelected ? vamifyPage.accentColor : pageBorder
+                                        ChoicePreview {
+                                            x: 6; y: 6; width: parent.width - 12; height: 80
+                                            kind: "panel"; value: parent.modelData.value
+                                            dark: vamifyPage.currentTheme !== "light"; accent: vamifyPage.accentColor
+                                        }
                                         Text {
-                                            anchors.centerIn: parent
-                                            text: parent.modelData.label
-                                            color: parent.isSelected ? "#ffffff" : pageText
-                                            font { pixelSize: 12; weight: Font.Medium }
+                                            anchors { bottom: parent.bottom; bottomMargin: 8; horizontalCenter: parent.horizontalCenter }
+                                            text: parent.modelData.label; color: pageText
+                                            font { pixelSize: 12; weight: parent.isSelected ? Font.DemiBold : Font.Normal }
                                         }
                                         MouseArea {
                                             anchors.fill: parent
@@ -1526,12 +1461,12 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Font size"; rowValue: vamifyPage.fontSize; rowIcon: "sliders-horizontal"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Font size", vamifyPage.fontSize, function(v) { vamifyPage.setStringSetting("appearance.font_size", "fontSize", v) })
+                                onTapped: sliderDialog.openFor("Font size", 8, 32, 1, "px", vamifyPage.fontSize, function(v) { vamifyPage.setStringSetting("appearance.font_size", "fontSize", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Icon theme"; rowValue: vamifyPage.iconThemeName; rowIcon: "shapes"
                                 tappable: true; isLast: true
-                                onTapped: valueDialog.openFor("Icon theme", vamifyPage.iconThemeName, function(v) { vamifyPage.setStringSetting("appearance.icon_theme", "iconThemeName", v) })
+                                onTapped: choiceDialog.openFor("Icon theme", [{"value": "Adwaita", "label": "Adwaita"}, {"value": "Humanity", "label": "Humanity"}, {"value": "Humanity-Dark", "label": "Humanity Dark"}, {"value": "hicolor", "label": "Hicolor"}], vamifyPage.iconThemeName, function(v) { vamifyPage.setStringSetting("appearance.icon_theme", "iconThemeName", v) })
                             }
                         }
                     }
@@ -1609,18 +1544,54 @@ Item {
                                 vamifyPage.settingsWindow.wmCornerRadius = Math.round(vamifyPage.windowsCornerPx)
                         }
                     }
+                    SectionHeader { label: "Window mode" }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 10
+                        Repeater {
+                            model: [
+                                { id: "stacking", label: "Stacking" },
+                                { id: "tiling", label: "Tiling" },
+                                { id: "master-stack", label: "Master stack" },
+                                { id: "monocle", label: "Monocle" },
+                                { id: "overview", label: "Overview" }
+                            ]
+                            delegate: Rectangle {
+                                id: modeTile
+                                required property var modelData
+                                readonly property bool selected: vamifyPage.wmMode === modelData.id
+                                width: 158; height: 130; radius: 12
+                                color: vamifyPage.pageCard
+                                border.width: selected ? 2 : 1
+                                border.color: selected ? "#2563eb" : vamifyPage.pageBorder
+                                WmModePreview {
+                                    x: 4; y: 4; width: parent.width - 8; height: 96
+                                    mode: modeTile.modelData.id
+                                    dark: vamifyPage.currentTheme !== "light"
+                                    running: vamifyPage.activeSection === "windows" && vamifyPage.visible
+                                }
+                                Text {
+                                    anchors { bottom: parent.bottom; bottomMargin: 8; horizontalCenter: parent.horizontalCenter }
+                                    text: modeTile.modelData.label
+                                    color: vamifyPage.pageText
+                                    font { pixelSize: 12; weight: modeTile.selected ? Font.DemiBold : Font.Normal }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: vamifyPage.setStringSetting("wm.mode", "wmMode", modeTile.modelData.id)
+                                }
+                            }
+                        }
+                    }
+
                     Card {
                         implicitHeight: wmCompositor.implicitHeight
                         content: Column {
                             id: wmCompositor
                             Layout.fillWidth: true
-                            SettingsRow {
-                                width: parent.width; rowLabel: "Window mode"; rowValue: vamifyPage.wmMode; rowIcon: "app-window"
-                                tappable: true; isFirst: true
-                                onTapped: valueDialog.openFor("Window mode (monocle, master-stack, stacking, tiling, overview)", vamifyPage.wmMode, function(v) { vamifyPage.setStringSetting("wm.mode", "wmMode", v.trim().toLowerCase()) })
-                            }
                             ToggleRow {
-                                width: parent.width; rowLabel: "Window outline"; rowSub: "Drawn outside the window, never over its content"; on_: vamifyPage.wmStroke
+                                width: parent.width; rowLabel: "Window outline"; rowSub: "Drawn outside the window, never over its content"; on_: vamifyPage.wmStroke; isFirst: true
                                 onToggled: function(v) { if (vamifyPage.writeSetting("wm.stroke", v ? "1" : "0")) vamifyPage.wmStroke = v }
                             }
                             SettingsRow {
@@ -1631,27 +1602,27 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Outline size"; rowValue: vamifyPage.wmStrokeSize + "px"; rowIcon: "maximize"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Outline size (px)", vamifyPage.wmStrokeSize, function(v) { vamifyPage.setStringSetting("wm.stroke_size", "wmStrokeSize", v) })
+                                onTapped: sliderDialog.openFor("Outline size", 1, 8, 1, "px", vamifyPage.wmStrokeSize, function(v) { vamifyPage.setStringSetting("wm.stroke_size", "wmStrokeSize", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Top-left radius"; rowValue: vamifyPage.wmRadiusTL + "px"; rowIcon: "maximize"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Top-left radius (px)", vamifyPage.wmRadiusTL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_left", "wmRadiusTL", v) })
+                                onTapped: sliderDialog.openFor("Top-left radius", 0, 32, 1, "px", vamifyPage.wmRadiusTL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_left", "wmRadiusTL", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Top-right radius"; rowValue: vamifyPage.wmRadiusTR + "px"; rowIcon: "maximize"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Top-right radius (px)", vamifyPage.wmRadiusTR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_right", "wmRadiusTR", v) })
+                                onTapped: sliderDialog.openFor("Top-right radius", 0, 32, 1, "px", vamifyPage.wmRadiusTR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_right", "wmRadiusTR", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Bottom-left radius"; rowValue: vamifyPage.wmRadiusBL + "px"; rowIcon: "maximize"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Bottom-left radius (px)", vamifyPage.wmRadiusBL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_left", "wmRadiusBL", v) })
+                                onTapped: sliderDialog.openFor("Bottom-left radius", 0, 32, 1, "px", vamifyPage.wmRadiusBL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_left", "wmRadiusBL", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Bottom-right radius"; rowValue: vamifyPage.wmRadiusBR + "px"; rowIcon: "maximize"
                                 tappable: true; isLast: true
-                                onTapped: valueDialog.openFor("Bottom-right radius (px)", vamifyPage.wmRadiusBR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_right", "wmRadiusBR", v) })
+                                onTapped: sliderDialog.openFor("Bottom-right radius", 0, 32, 1, "px", vamifyPage.wmRadiusBR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_right", "wmRadiusBR", v) })
                             }
                         }
                     }
@@ -1771,7 +1742,7 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Default entry"; rowValue: vamifyPage.bootDefaultEntry; rowIcon: "power"
                                 tappable: true; isLast: true
-                                onTapped: valueDialog.openFor("Default boot entry", vamifyPage.bootDefaultEntry, function(v) { vamifyPage.setStringSetting("bootloader.default_entry", "bootDefaultEntry", v) })
+                                onTapped: choiceDialog.openFor("Default boot entry", [{"value": "vamora", "label": "VamoraOS"}], vamifyPage.bootDefaultEntry, function(v) { vamifyPage.setStringSetting("bootloader.default_entry", "bootDefaultEntry", v) })
                             }
                         }
                     }
@@ -1824,7 +1795,7 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Unlock animation"; rowValue: vamifyPage.unlockAnimation; rowIcon: "home"
                                 tappable: true; isFirst: true; isLast: true
-                                onTapped: valueDialog.openFor("Unlock animation (1 or higher)", vamifyPage.unlockAnimation, function(v) { vamifyPage.setStringSetting("homescreen.unlock_animation", "unlockAnimation", v) })
+                                onTapped: choiceDialog.openFor("Unlock animation", [{"value": "1", "label": "Default"}, {"value": "2", "label": "Bouncy"}, {"value": "3", "label": "Slow"}, {"value": "4", "label": "MIUI"}, {"value": "5", "label": "Zoom out"}, {"value": "6", "label": "Vamora Wave"}], vamifyPage.unlockAnimation, function(v) { vamifyPage.setStringSetting("homescreen.unlock_animation", "unlockAnimation", v) }, "unlock")
                             }
                         }
                     }
@@ -1841,7 +1812,7 @@ Item {
                                 rowIcon: "home"
                                 tappable: true
                                 isFirst: true
-                                onTapped: valueDialog.openFor("Grid size", homescreenGrid, function(value) { setGrid(value) })
+                                onTapped: choiceDialog.openFor("Grid size", [{"value": "4x6", "label": "4 \u00d7 6"}, {"value": "5x6", "label": "5 \u00d7 6"}, {"value": "6x6", "label": "6 \u00d7 6"}, {"value": "7x6", "label": "7 \u00d7 6"}, {"value": "9x5", "label": "9 \u00d7 5"}, {"value": "13x6", "label": "13 \u00d7 6"}], homescreenGrid, function(v) { setGrid(v) })
                             }
                             SettingsRow {
                                 width: parent.width
@@ -1849,22 +1820,22 @@ Item {
                                 rowValue: homescreenIconSize
                                 rowIcon: "shapes"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Icon size", homescreenIconSize, function(value) { setIconSize(value) })
+                                onTapped: sliderDialog.openFor("Icon size", 32, 128, 1, "px", homescreenIconSize, function(v) { setIconSize(v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Layout"; rowValue: vamifyPage.homescreenLayout; rowIcon: "layout-dashboard"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Layout", vamifyPage.homescreenLayout, function(v) { vamifyPage.setStringSetting("homescreen.layout", "homescreenLayout", v) })
+                                onTapped: choiceDialog.openFor("Homescreen layout", [{"value": "default", "label": "Default"}], vamifyPage.homescreenLayout, function(v) { vamifyPage.setStringSetting("homescreen.layout", "homescreenLayout", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Wallpaper"; rowValue: vamifyPage.homescreenWallpaper; rowIcon: "image"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Wallpaper", vamifyPage.homescreenWallpaper, function(v) { vamifyPage.setStringSetting("homescreen.wallpaper", "homescreenWallpaper", v) })
+                                onTapped: vamifyPage.activeSection = "wallpaper"
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Widgets"; rowValue: vamifyPage.homescreenWidgets; rowIcon: "layout-dashboard"
                                 tappable: true; isLast: true
-                                onTapped: valueDialog.openFor("Widgets", vamifyPage.homescreenWidgets, function(v) { vamifyPage.setStringSetting("homescreen.widgets", "homescreenWidgets", v) })
+                                onTapped: choiceDialog.openFor("Widgets", [{"value": "clock", "label": "Clock"}, {"value": "weather", "label": "Weather"}, {"value": "clock,weather", "label": "Clock and weather"}, {"value": "none", "label": "None"}], vamifyPage.homescreenWidgets, function(v) { vamifyPage.setStringSetting("homescreen.widgets", "homescreenWidgets", v) })
                             }
                         }
                     }
@@ -1892,7 +1863,7 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Wallpaper"; rowValue: vamifyPage.lockWallpaper; rowIcon: "image"
                                 tappable: true; isLast: true
-                                onTapped: valueDialog.openFor("Lockscreen wallpaper", vamifyPage.lockWallpaper, function(v) { vamifyPage.setStringSetting("lockscreen.wallpaper", "lockWallpaper", v) })
+                                onTapped: vamifyPage.activeSection = "wallpaper"
                             }
                         }
                     }
@@ -2035,6 +2006,16 @@ Item {
                                 }
                             }
                         }
+                        CustomColorCircle {
+                            width: 38
+                            readonly property bool custom: {
+                                for (var i = 0; i < vamifyPage.iconColorOptions.length; ++i)
+                                    if (vamifyPage.iconColorOptions[i].value === vamifyPage.iconColor) return false
+                                return true
+                            }
+                            active: custom; customColor: vamifyPage.iconColor; ringColor: "#ffffff"
+                            onClicked: advancedColorDialog.openFor("Icon color", vamifyPage.iconColor === "rainbow" ? "#3b82f6" : vamifyPage.iconColor, function(v) { vamifyPage.iconColor = v })
+                        }
                     }
 
                     // Icon size
@@ -2085,17 +2066,17 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Background color"; rowValue: vamifyPage.iconsBgColor; rowIcon: "palette"
                                 tappable: true; isFirst: true
-                                onTapped: valueDialog.openFor("Icon background color", vamifyPage.iconsBgColor, function(v) { vamifyPage.setStringSetting("icons.bg_color", "iconsBgColor", v) })
+                                onTapped: colorPickerDialog.openFor("Icon background color", vamifyPage.iconsBgColor, function(v) { vamifyPage.setStringSetting("icons.bg_color", "iconsBgColor", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Style"; rowValue: vamifyPage.iconsStyle; rowIcon: "shapes"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Icon style", vamifyPage.iconsStyle, function(v) { vamifyPage.setStringSetting("icons.style", "iconsStyle", v) })
+                                onTapped: choiceDialog.openFor("Icon style", [{"value": "normal", "label": "Normal"}, {"value": "light", "label": "Light"}, {"value": "dark", "label": "Dark"}, {"value": "single_color", "label": "Single color"}], vamifyPage.iconsStyle, function(v) { vamifyPage.setStringSetting("icons.style", "iconsStyle", v) }, "iconstyle")
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Stroke color"; rowValue: vamifyPage.iconsStrokeColor; rowIcon: "palette"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Icon stroke color", vamifyPage.iconsStrokeColor, function(v) { vamifyPage.setStringSetting("icons.stroke_color", "iconsStrokeColor", v) })
+                                onTapped: colorPickerDialog.openFor("Icon stroke color", vamifyPage.iconsStrokeColor, function(v) { vamifyPage.setStringSetting("icons.stroke_color", "iconsStrokeColor", v) })
                             }
                             ToggleRow {
                                 width: parent.width; rowLabel: "Stroke"; rowSub: "Outline icons instead of filling them"; on_: vamifyPage.iconsStroke
@@ -2119,11 +2100,11 @@ Item {
                             SettingsRow { width: parent.width; rowLabel: "Show status icons"; rowValue: "On"; rowIcon: "bell"; tappable: true; isFirst: true }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Battery style"; rowValue: vamifyPage.statusbarBatteryType; rowIcon: "battery-full"; tappable: true
-                                onTapped: valueDialog.openFor("Battery style (number)", vamifyPage.statusbarBatteryType, function(v) { vamifyPage.setStringSetting("statusbar.battery_type", "statusbarBatteryType", v) })
+                                onTapped: choiceDialog.openFor("Battery style", [{"value": "1", "label": "Percent beside"}, {"value": "2", "label": "Percent inside"}, {"value": "3", "label": "Icon only"}], vamifyPage.statusbarBatteryType, function(v) { vamifyPage.setStringSetting("statusbar.battery_type", "statusbarBatteryType", v) }, "battery")
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Corner padding"; rowValue: vamifyPage.statusbarCornerPadding === "0" ? "Auto" : vamifyPage.statusbarCornerPadding + "px"; rowIcon: "maximize"; tappable: true
-                                onTapped: valueDialog.openFor("Corner padding (px, 0 = automatic)", vamifyPage.statusbarCornerPadding, function(v) { vamifyPage.setStringSetting("statusbar.corner_padding", "statusbarCornerPadding", v) })
+                                onTapped: sliderDialog.openFor("Corner padding", 0, 32, 1, "px", vamifyPage.statusbarCornerPadding, function(v) { vamifyPage.setStringSetting("statusbar.corner_padding", "statusbarCornerPadding", v) }, "Auto")
                             }
                             ToggleRow {
                                 width: parent.width; rowLabel: "Transparency"; on_: vamifyPage.statusbarTransparency
@@ -2173,18 +2154,6 @@ Item {
                     Text { text: "Keyboard"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
                     Text { text: "Configure keyboard layout and model."; color: pageMuted; font.pixelSize: 12 }
                     Card {
-                        implicitHeight: smKeyCol.implicitHeight
-                        content: Column {
-                            id: smKeyCol
-                            Layout.fillWidth: true
-                            SettingsRow {
-                                width: parent.width; rowLabel: "Start menu key"; rowValue: vamifyPage.startMenuKey; rowIcon: "settings"
-                                tappable: true; isFirst: true; isLast: true
-                                onTapped: valueDialog.openFor("Start menu key (super, ctrl, alt, alt+space, ctrl+space, copilot, menu, f13-f24, none)", vamifyPage.startMenuKey, function(v) { vamifyPage.setStringSetting("keyboard.startmenu_key", "startMenuKey", v.trim().toLowerCase()) })
-                            }
-                        }
-                    }
-                    Card {
                         implicitHeight: keyboardColumn.implicitHeight
                         content: Column {
                             id: keyboardColumn
@@ -2192,27 +2161,32 @@ Item {
                             SettingsRow {
                                 width: parent.width; rowLabel: "Layout"; rowValue: vamifyPage.keyboardLayout; rowIcon: "settings"
                                 tappable: true; isFirst: true
-                                onTapped: valueDialog.openFor("Keyboard layout", vamifyPage.keyboardLayout, function(v) { vamifyPage.setStringSetting("keyboard.layout", "keyboardLayout", v) })
+                                onTapped: choiceDialog.openFor("Keyboard layout", [{"value": "us", "label": "us"}, {"value": "gb", "label": "gb"}, {"value": "fr", "label": "fr"}, {"value": "de", "label": "de"}, {"value": "es", "label": "es"}, {"value": "it", "label": "it"}, {"value": "pt", "label": "pt"}, {"value": "ru", "label": "ru"}, {"value": "ara", "label": "ara"}, {"value": "tr", "label": "tr"}, {"value": "pl", "label": "pl"}, {"value": "nl", "label": "nl"}, {"value": "se", "label": "se"}, {"value": "dk", "label": "dk"}, {"value": "no", "label": "no"}, {"value": "fi", "label": "fi"}, {"value": "cz", "label": "cz"}, {"value": "jp", "label": "jp"}, {"value": "kr", "label": "kr"}], vamifyPage.keyboardLayout, function(v) { vamifyPage.setStringSetting("keyboard.layout", "keyboardLayout", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Layouts"; rowValue: vamifyPage.keyboardLayouts; rowIcon: "settings"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Keyboard layouts (comma-separated)", vamifyPage.keyboardLayouts, function(v) { vamifyPage.setStringSetting("keyboard.layouts", "keyboardLayouts", v) })
+                                onTapped: choiceDialog.openFor("Keyboard layouts", [{"value": "us", "label": "US"}, {"value": "us,fr", "label": "US + French"}, {"value": "us,ara", "label": "US + Arabic"}, {"value": "us,fr,ara", "label": "US + French + Arabic"}], vamifyPage.keyboardLayouts, function(v) { vamifyPage.setStringSetting("keyboard.layouts", "keyboardLayouts", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Model"; rowValue: vamifyPage.keyboardModel; rowIcon: "settings"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Keyboard model", vamifyPage.keyboardModel, function(v) { vamifyPage.setStringSetting("keyboard.model", "keyboardModel", v) })
+                                onTapped: choiceDialog.openFor("Keyboard model", [{"value": "pc105", "label": "Generic 105-key"}, {"value": "pc104", "label": "Generic 104-key"}, {"value": "pc101", "label": "Generic 101-key"}, {"value": "chromebook", "label": "Chromebook"}, {"value": "macintosh", "label": "Apple"}], vamifyPage.keyboardModel, function(v) { vamifyPage.setStringSetting("keyboard.model", "keyboardModel", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Variant"; rowValue: vamifyPage.keyboardVariant; rowIcon: "settings"
                                 tappable: true
-                                onTapped: valueDialog.openFor("Keyboard variant", vamifyPage.keyboardVariant, function(v) { vamifyPage.setStringSetting("keyboard.variant", "keyboardVariant", v) })
+                                onTapped: choiceDialog.openFor("Keyboard variant", [{"value": "", "label": "Default"}, {"value": "intl", "label": "International"}, {"value": "dvorak", "label": "Dvorak"}, {"value": "colemak", "label": "Colemak"}, {"value": "azerty", "label": "AZERTY"}], vamifyPage.keyboardVariant, function(v) { vamifyPage.setStringSetting("keyboard.variant", "keyboardVariant", v) })
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Options"; rowValue: vamifyPage.keyboardOptions; rowIcon: "settings"
+                                tappable: true
+                                onTapped: choiceDialog.openFor("Keyboard options", [{"value": "", "label": "None"}, {"value": "grp:alt_shift_toggle", "label": "Alt+Shift switches layout"}, {"value": "grp:win_space_toggle", "label": "Super+Space switches layout"}, {"value": "caps:escape", "label": "Caps Lock is Escape"}, {"value": "ctrl:nocaps", "label": "Caps Lock is Ctrl"}], vamifyPage.keyboardOptions, function(v) { vamifyPage.setStringSetting("keyboard.options", "keyboardOptions", v) })
+                            }
+                            SettingsRow {
+                                width: parent.width; rowLabel: "Switch desktop"; rowValue: vamifyPage.desktopShortcut; rowIcon: "settings"
                                 tappable: true; isLast: true
-                                onTapped: valueDialog.openFor("Keyboard options", vamifyPage.keyboardOptions, function(v) { vamifyPage.setStringSetting("keyboard.options", "keyboardOptions", v) })
+                                onTapped: choiceDialog.openFor("Switch desktop shortcut (+ Left / Right, or < / >)", [{"value": "ctrl+alt", "label": "Ctrl + Alt"}, {"value": "ctrl+super", "label": "Ctrl + Super"}, {"value": "alt+super", "label": "Alt + Super"}, {"value": "super", "label": "Super"}, {"value": "none", "label": "Off"}], vamifyPage.desktopShortcut, function(v) { vamifyPage.setStringSetting("keyboard.desktop_shortcut", "desktopShortcut", v) })
                             }
                         }
                     }

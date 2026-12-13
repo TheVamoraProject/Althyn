@@ -39,6 +39,10 @@ pub struct WindowData {
     pub minimized: bool,
     /// Where the window was before it was minimized.
     pub unminimized_loc: Option<Point<i32, Logical>>,
+    /// Desktop (0-based) the window lives on.
+    pub workspace: usize,
+    /// Where the window was before its desktop was left.
+    pub ws_loc: Option<Point<i32, Logical>>,
     /// Geometry to return to when leaving maximized / fullscreen.
     pub restore: Option<Rectangle<i32, Logical>>,
     /// Handle announced through ext-foreign-toplevel-list.
@@ -105,7 +109,7 @@ pub fn layout_windows(space: &smithay::desktop::Space<Window>) -> Vec<Window> {
         .elements()
         .filter(|w| {
             let d = window_data(w).borrow();
-            d.placed && !d.minimized && w.toplevel().is_some() && !crate::render::is_expanded(w)
+            d.placed && !d.minimized && d.workspace == current_workspace() && w.toplevel().is_some() && !crate::render::is_expanded(w)
         })
         .cloned()
         .collect();
@@ -116,8 +120,18 @@ pub fn layout_windows(space: &smithay::desktop::Space<Window>) -> Vec<Window> {
 /// Where minimized windows wait: far outside every output.
 const PARKED: (i32, i32) = (-30000, -30000);
 
+/// Number of desktops, and the one on screen.
+pub const WORKSPACES: usize = 4;
+static WORKSPACE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn current_workspace() -> usize {
+    WORKSPACE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Minimized, or on another desktop: either way not shown, hit-tested or focused.
 pub fn is_minimized(window: &Window) -> bool {
-    window_data(window).borrow().minimized
+    let d = window_data(window).borrow();
+    d.minimized || d.workspace != current_workspace()
 }
 
 pub fn window_data(window: &Window) -> &RefCell<WindowData> {
@@ -181,6 +195,7 @@ impl State {
         {
             let mut data = window_data(window).borrow_mut();
             data.placed = true;
+            data.workspace = current_workspace();
             data.seq = self.next_seq;
             self.next_seq += 1;
             data.opened_at = Some(crate::launch::clock());
@@ -419,8 +434,56 @@ impl State {
         self.focus_top_window();
     }
 
+    /// Shows desktop `n`: windows of the others are parked off-screen, its own come back.
+    pub fn switch_workspace(&mut self, n: usize) {
+        let n = n % WORKSPACES;
+        if n == current_workspace() {
+            return;
+        }
+        WORKSPACE.store(n, std::sync::atomic::Ordering::Relaxed);
+        let windows: Vec<Window> = self.space.elements().filter(|w| w.toplevel().is_some()).cloned().collect();
+        for w in windows {
+            let (here, minimized) = {
+                let d = window_data(&w).borrow();
+                (d.workspace == n, d.minimized)
+            };
+            if minimized {
+                continue;
+            }
+            if here {
+                let loc = window_data(&w).borrow_mut().ws_loc.take();
+                if let Some(loc) = loc {
+                    self.space.map_element(w.clone(), loc, false);
+                }
+            } else if let Some(loc) = self.space.element_location(&w).filter(|l| *l != PARKED.into()) {
+                window_data(&w).borrow_mut().ws_loc = Some(loc);
+                self.space.map_element(w.clone(), PARKED, false);
+                w.set_activated(false);
+                if let Some(t) = w.toplevel() {
+                    t.send_pending_configure();
+                }
+            }
+        }
+        self.relayout();
+        self.focus_top_window();
+    }
+
+    /// `delta` desktops further (wraps); with `carry` the focused window comes along.
+    pub fn step_workspace(&mut self, delta: isize, carry: bool) {
+        let n = (current_workspace() as isize + delta).rem_euclid(WORKSPACES as isize) as usize;
+        if carry {
+            let focused = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|s| self.window_for_surface(&s));
+            if let Some(w) = focused {
+                window_data(&w).borrow_mut().workspace = n;
+            }
+        }
+        self.switch_workspace(n);
+    }
+
     /// Brings a minimized window back where it was (no-op for other windows).
     pub fn unminimize_window(&mut self, window: &Window) {
+        let ws = window_data(window).borrow().workspace;
+        self.switch_workspace(ws);
         let loc = {
             let mut d = window_data(window).borrow_mut();
             if !d.minimized {

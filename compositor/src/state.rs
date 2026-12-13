@@ -87,6 +87,8 @@ pub struct State {
     /// Arrangement in force (`wm.mode`; the mode before the overview while that is showing).
     pub layout_mode: config::WmMode,
     pub overview: crate::shell::Overview,
+    /// Horizontal travel of a running 4-finger swipe (desktop switch).
+    pub swipe: Option<f64>,
     pub next_seq: u64,
     /// Counts focus changes; the window with the highest `focus_seq` is the main one.
     pub focus_counter: u64,
@@ -239,6 +241,7 @@ impl State {
             dnd_icon: None,
             cascade: 0,
             layout_mode: if config_mode == config::WmMode::Overview { config::WmMode::Stacking } else { config_mode },
+            swipe: None,
             overview: crate::shell::Overview { open: config_mode == config::WmMode::Overview, since: None },
             next_seq: 0,
             focus_counter: 0,
