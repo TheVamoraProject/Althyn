@@ -257,7 +257,16 @@ impl State {
         let Some(zone) = self.usable_zone(&output) else { return };
         let mode = self.layout_mode;
         let wins = self.layout_windows();
-        let rects = crate::layout::arrange(mode, zone, wins.len());
+        let mut rects = crate::layout::arrange(mode, zone, wins.len());
+        // monocle: the navigation bar takes the bottom strip, except where an app draws under it
+        if let Some(bar) = self.nav_rect().filter(|_| self.nav_bar_active()) {
+            for (r, w) in rects.iter_mut().zip(&wins) {
+                if !self.nav_overlay(w) {
+                    r.size.h = (bar.loc.y - r.loc.y).min(r.size.h).max(1);
+                }
+            }
+        }
+        self.nav_send_insets();
         // master-stack: every window but the most recently focused one is a preview on the left
         let mut recent: Vec<&Window> = wins.iter().collect();
         recent.sort_by_key(|w| std::cmp::Reverse(window_data(w).borrow().focus_seq));
@@ -434,6 +443,31 @@ impl State {
         self.focus_top_window();
     }
 
+    /// Layers above the windows; the top one (status bar, dock) hides under a fullscreen window.
+    pub fn front_layers(&self) -> &'static [Layer] {
+        if crate::render::fullscreen_on_top(&self.space) { &[Layer::Overlay] } else { &[Layer::Overlay, Layer::Top] }
+    }
+
+    /// Minimize with the closing animation back into the icon the app was opened from
+    /// (plain minimize when it has none).
+    pub fn minimize_to_icon(&mut self, window: &Window) {
+        let (hint, last) = {
+            let d = window_data(window).borrow();
+            (d.open_from.clone(), d.last_rect)
+        };
+        if let Some(hint) = hint
+            && !hint.fade
+            && hint.page.is_none_or(|p| crate::launch::home_page() == Some(p))
+            && let Some(rect) = last
+        {
+            let corner = if crate::render::is_self_decorated(&crate::render::app_id(window)) { 0.0 } else { 12.0 };
+            crate::launch::CLOSING.with(|c| {
+                c.borrow_mut().push(crate::launch::Closing { rect, corner, expanded: crate::render::is_expanded(window), hint, at: crate::launch::clock() })
+            });
+        }
+        self.minimize_window(window);
+    }
+
     /// Shows desktop `n`: windows of the others are parked off-screen, its own come back.
     pub fn switch_workspace(&mut self, n: usize) {
         let n = n % WORKSPACES;
@@ -548,7 +582,7 @@ impl State {
                 })
         };
 
-        if let Some(hit) = layer_hit(&[Layer::Overlay, Layer::Top]) {
+        if let Some(hit) = layer_hit(self.front_layers()) {
             return Some(hit);
         }
         match self.window_hit(pos) {

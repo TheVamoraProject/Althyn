@@ -160,6 +160,7 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
+        self.nav_motion(pos, None);
         let serial = SERIAL_COUNTER.next_serial();
         let under = self.surface_under(pos);
 
@@ -254,6 +255,16 @@ impl State {
         };
         let serial = SERIAL_COUNTER.next_serial();
         let button_state = event.state();
+
+        // Navigation bar (monocle): a press on it starts a swipe, release ends it.
+        if button_state == ButtonState::Pressed {
+            let pos = pointer.current_location();
+            if self.nav_press(pos, None) {
+                return;
+            }
+        } else if self.nav_release(None) {
+            return;
+        }
 
         // Master-stack: a click on a preview promotes that window to the main area.
         if !self.overview.open && button_state == ButtonState::Pressed {
@@ -382,6 +393,9 @@ impl State {
             return;
         };
 
+        if self.nav_press(location, Some(i32::from(event.slot()) as u32)) {
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         self.focus_under(location);
         let under = self.surface_under(location);
@@ -404,6 +418,7 @@ impl State {
         let Some(location) = self.touch_location::<_, I>(&event) else {
             return;
         };
+        self.nav_motion(location, Some(i32::from(event.slot()) as u32));
         let under = self.surface_under(location);
         touch.motion(
             self,
@@ -420,6 +435,9 @@ impl State {
         let Some(touch) = self.seat.get_touch() else {
             return;
         };
+        if self.nav_release(Some(i32::from(event.slot()) as u32)) {
+            return;
+        }
         let serial = SERIAL_COUNTER.next_serial();
         touch.up(
             self,
@@ -463,7 +481,7 @@ impl State {
                 .map(|layer| layer.wl_surface().clone())
         };
 
-        if let Some(surface) = layer_focus(&[Layer::Overlay, Layer::Top]) {
+        if let Some(surface) = layer_focus(self.front_layers()) {
             keyboard.set_focus(self, Some(surface), serial);
             return;
         }
@@ -474,7 +492,7 @@ impl State {
         // an active window.
         {
             let map = layer_map_for_output(&output);
-            if [Layer::Overlay, Layer::Top].iter().any(|l| map.layer_under(*l, rel).is_some()) {
+            if self.front_layers().iter().any(|l| map.layer_under(*l, rel).is_some()) {
                 return;
             }
         }

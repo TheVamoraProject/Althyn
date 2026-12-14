@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="althyn_navigation_v1">
+  <copyright>Althyn. MIT license.</copyright>
+  <description summary="system navigation bar">
+    The compositor shows a navigation bar at the bottom of the screen in monocle
+    mode. By default an app is placed above the bar, and the bar takes the color of
+    the app's last row of pixels. An app that wants its content to run under the bar
+    (infinite scrolling) asks for the overlay, then keeps `insets` of padding at rest.
+    The compositor can also send `back`, the universal back gesture.
+  </description>
+
+  <interface name="althyn_navigation_manager_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="get_navigation">
+      <description summary="navigation object for a toplevel surface"/>
+      <arg name="id" type="new_id" interface="althyn_navigation_v1"/>
+      <arg name="surface" type="object" interface="wl_surface"/>
+    </request>
+    <request name="get_process_navigation">
+      <description summary="navigation object for every toplevel of this process">
+        For toolkits that cannot hand over their wl_surface: the object covers all
+        toplevels of the process that owns this connection (matched by pid), also
+        those created over another connection. Use `set_overlay` and `insets` as above.
+      </description>
+      <arg name="id" type="new_id" interface="althyn_navigation_v1"/>
+    </request>
+  </interface>
+
+  <interface name="althyn_navigation_v1" version="1">
+    <request name="destroy" type="destructor"/>
+    <request name="set_overlay">
+      <description summary="draw under the bar">
+        1: the surface covers the bar area and only the bar's handle is drawn over it.
+        0 (default): the surface ends above the bar.
+      </description>
+      <arg name="overlay" type="uint"/>
+    </request>
+    <event name="insets">
+      <description summary="height the bar covers at the bottom">
+        Logical pixels, 0 when no bar is shown. Sent on creation and when it changes.
+      </description>
+      <arg name="bottom" type="uint"/>
+    </event>
+    <event name="back">
+      <description summary="the user asked to go back"/>
+    </event>
+  </interface>
+</protocol>

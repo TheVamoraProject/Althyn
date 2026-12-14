@@ -174,6 +174,8 @@ pub struct WmLook {
     pub shadows: bool,
     /// 0 = windows where they are, 1 = overview thumbnails.
     pub overview_t: f32,
+    /// The navigation bar is up (monocle).
+    pub nav: bool,
 }
 
 impl WmLook {
@@ -186,6 +188,7 @@ impl WmLook {
             stroke: (config.stroke && config.stroke_size > 0).then_some((config.stroke_size, config.stroke_color)),
             animations: config.animations,
             dark: config.dark_theme,
+            nav: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
             overview_t,
         }
     }
@@ -368,6 +371,7 @@ smithay::backend::renderer::element::render_elements! {
     CropTitle=CropRenderElement<RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>>,
     CropFrame=CropRenderElement<RescaleRenderElement<PixelShaderElement>>,
     Blur=crate::blur::BlurElement,
+    Strip=crate::navigation::StripElement,
 }
 
 /// Apps that draw their own rounded frame (Althyn's own, e.g. Settings): the
@@ -447,6 +451,16 @@ pub(crate) fn app_id(window: &Window) -> String {
             })
         })
         .unwrap_or_default()
+}
+
+/// The window on top of the stack is fullscreen: the status bar and dock get out of the way.
+pub fn fullscreen_on_top(space: &Space<Window>) -> bool {
+    space
+        .elements()
+        .rev()
+        .find(|w| w.toplevel().is_some() && !crate::shell::is_minimized(w))
+        .and_then(|w| w.toplevel())
+        .is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)))
 }
 
 pub fn is_expanded(window: &Window) -> bool {
@@ -659,9 +673,14 @@ pub fn scene_elements(
     };
 
     layers(renderer, Layer::Overlay, &mut out);
+    if look.nav && !fullscreen_on_top(space) {
+        nav_bar_elements(renderer, space, output_geo, scale, frame_prog.clone(), &mut out);
+    }
     let top_insert = out.len();
     let mut front: Vec<Vec<SceneElement>> = Vec::new();
-    layers(renderer, Layer::Top, &mut out);
+    if !fullscreen_on_top(space) {
+        layers(renderer, Layer::Top, &mut out);
+    }
 
     // monocle shows one window; the others stay open behind it
     let top = look
@@ -1256,4 +1275,44 @@ mod tests {
         assert!(mid > 0.5 && mid < 1.0); // ease-out: more than half done at half time
         assert_eq!(open_progress(Some(t0), t0 + OPEN_ANIMATION * 2), 1.0);
     }
+}
+
+/// The navigation bar: the top window's last row stretched under a handle (the handle alone
+/// when the window draws under the bar). Pushed in front of everything but overlay surfaces.
+fn nav_bar_elements(
+    renderer: &mut GlesRenderer,
+    space: &Space<Window>,
+    output_geo: Rectangle<i32, Logical>,
+    scale: Scale<f64>,
+    frame_prog: Option<GlesPixelProgram>,
+    out: &mut Vec<SceneElement>,
+) {
+    use crate::navigation::{BAR_H, handle_rect};
+    let bar = Rectangle::new((output_geo.loc.x, output_geo.loc.y + output_geo.size.h - BAR_H).into(), (output_geo.size.w, BAR_H).into());
+    let top = crate::shell::layout_windows(space).into_iter().max_by_key(|w| window_data(w).borrow().focus_seq);
+    if let Some(fp) = frame_prog {
+        let h = handle_rect(bar);
+        out.push(SceneElement::Frame(PixelShaderElement::new(
+            fp,
+            h,
+            None,
+            0.85,
+            frame_uniforms(h.size.h as f32 / 2.0 * scale.y as f32, (0.5, 0.5, 0.5)),
+            Kind::Unspecified,
+        )));
+    }
+    let Some(window) = top else { return };
+    let Some(loc) = space.element_location(&window) else { return };
+    // an app that draws under the bar has no strip of its own
+    if loc.y + window.geometry().size.h >= bar.loc.y + BAR_H {
+        return;
+    }
+    let render_loc: Point<i32, Logical> = loc - window.geometry().loc - output_geo.loc;
+    let mut elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc.to_physical_precise_round(scale), scale, 1.0);
+    let Some(root) = elements.pop() else { return };
+    let strip: Rectangle<i32, Logical> = Rectangle::new((loc.x, bar.loc.y).into(), (window.geometry().size.w, BAR_H).into());
+    out.push(SceneElement::Strip(crate::navigation::StripElement::new(
+        root,
+        Rectangle::new((strip.loc - output_geo.loc).to_physical_precise_round(scale), strip.size.to_physical_precise_round(scale)),
+    )));
 }

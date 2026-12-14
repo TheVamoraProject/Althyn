@@ -21,6 +21,7 @@ zbus = "5"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 resvg = { version = "0.45", default-features = false }
 # wlr-foreign-toplevel-management server (src/foreign_toplevel.rs)
+wayland-scanner = "0.31"
 wayland-protocols-wlr = { version = "0.3", default-features = false, features = ["server"] }
 # Background blur API: org_kde_kwin_blur + ext-background-effect-v1 (src/blur.rs)
 wayland-protocols = { version = "0.32", default-features = false, features = ["server", "staging"] }

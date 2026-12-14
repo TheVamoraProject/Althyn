@@ -357,6 +357,18 @@ Window {
             NumberAnimation { id: slideAnim; duration: window.slideDuration; easing.type: Easing.OutCubic }
         }
 
+        // Comes out of the navigation bar: starts small at the bottom, swells a little past
+        // its real size, then settles at it (going away it just shrinks back).
+        transformOrigin: Item.Bottom
+        scale: window.wantVisible ? 1.0 : 0.6
+        Behavior on scale {
+            NumberAnimation {
+                duration: window.wantVisible ? 420 : window.slideDuration
+                easing.type: window.wantVisible ? Easing.OutBack : Easing.OutCubic
+                easing.overshoot: 2.6
+            }
+        }
+
         // Unlock animation (homescreen.unlock_animation, same table as the
         // homescreen's icons: althyn_common::shell::unlock): the bar fades in and
         // settles about the screen centre when the dock starts.

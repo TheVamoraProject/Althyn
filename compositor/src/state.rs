@@ -115,6 +115,7 @@ pub struct State {
     pub foreign_toplevel_list: ForeignToplevelListState,
     /// wlr-foreign-toplevel-management (Dock / StatusBar window info).
     pub foreign_toplevel: crate::foreign_toplevel::ForeignToplevelState,
+    pub navigation: crate::navigation::NavigationState,
     pub blur: crate::blur::BlurState,
     /// Layer surfaces that were already offered keyboard focus once.
     pub layer_focus_offered: Vec<WlSurface>,
@@ -161,6 +162,7 @@ impl State {
         let xdg_activation_state = XdgActivationState::new::<Self>(&dh);
         let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(&dh);
         let foreign_toplevel = crate::foreign_toplevel::ForeignToplevelState::new(&dh);
+        let navigation = crate::navigation::NavigationState::new(&dh);
         let blur = crate::blur::BlurState::new(&dh);
         let popups = PopupManager::default();
 
@@ -263,6 +265,7 @@ impl State {
             xdg_activation_state,
             foreign_toplevel_list,
             foreign_toplevel,
+            navigation,
             blur,
             layer_focus_offered: Vec::new(),
             seat,

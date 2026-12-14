@@ -18,6 +18,7 @@ mod render;
 mod titlebar;
 mod launch;
 mod layout;
+mod navigation;
 mod notify;
 mod notify_icons;
 mod shell;

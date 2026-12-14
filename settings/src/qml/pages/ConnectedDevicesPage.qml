@@ -258,6 +258,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: overviewColumn.implicitHeight
 
@@ -414,6 +415,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: wifiColumn.implicitHeight
 
@@ -490,6 +492,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: bluetoothColumn.implicitHeight
 
@@ -566,6 +569,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: vpnColumn.implicitHeight
 
@@ -632,6 +636,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: privateDnsColumn.implicitHeight
 
@@ -705,6 +710,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: printingColumn.implicitHeight
 
@@ -776,6 +782,7 @@ Item {
             // ============================================================
 
             Flickable {
+                bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: airplaneColumn.implicitHeight
 

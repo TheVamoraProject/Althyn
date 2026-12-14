@@ -328,6 +328,9 @@ ApplicationWindow {
 
     // VamoraSys change signal (about 0.1 s). A slow check stays as a safety net
     // for when the daemon is not running.
+    // Pixels the navigation bar covers at the bottom (it draws over the window): scrolling
+    // content pads its end by this much, so the last item rests above the bar.
+    property int navInset: 0
     property int sysVersion: -1
     property int sysIdle: 0
     Timer {
@@ -335,6 +338,7 @@ ApplicationWindow {
         repeat: true
         running: true
         onTriggered: {
+            root.navInset = SysInfo.navInset()
             var v = SysInfo.settingsVersion()
             if (v !== root.sysVersion || ++root.sysIdle >= 40) {
                 root.sysVersion = v
@@ -344,7 +348,7 @@ ApplicationWindow {
         }
     }
 
-    Component.onCompleted: refreshAppearanceTheme()
+    Component.onCompleted: { refreshAppearanceTheme(); SysInfo.startNavigation() }
 
     // ── Categories ────────────────────────────────────────────────────────
     // Each maps to a real page under pages/. "About Device" is the only one
@@ -538,6 +542,7 @@ ApplicationWindow {
             Layout.fillHeight: true
             contentWidth: width
             contentHeight: mobileListContent.implicitHeight + 32
+            bottomMargin: root.navInset
             clip: true
 
             ColumnLayout {
@@ -645,6 +650,7 @@ ApplicationWindow {
                 anchors { top: desktopSearchBox.bottom; topMargin: 12; left: parent.left; right: parent.right; bottom: parent.bottom }
                 contentWidth: width
                 contentHeight: desktopList.implicitHeight
+                bottomMargin: root.navInset
                 clip: true
 
                 SettingsListPane {

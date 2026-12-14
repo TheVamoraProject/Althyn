@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 wayland-client = "0.31"
+wayland-scanner = "0.31"
 wayland-protocols-wlr = { version = "0.3", default-features = false, features = ["client"] }
 zbus = "5"
 # Background-blur API client (src/blur.rs): the toolkit's own wl_display is reused,

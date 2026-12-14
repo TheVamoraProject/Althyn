@@ -87,6 +87,7 @@ Item {
         // like a native scroller, not just mouse-wheel/scrollbar drag.
         Component.onCompleted: {
             contentItem.boundsBehavior = Flickable.DragAndOvershootBounds
+            contentItem.bottomMargin = Qt.binding(function() { return Window.window ? Window.window.navInset : 0 })
             contentItem.maximumFlickVelocity = 2500
             contentItem.flickDeceleration = 1500
         }

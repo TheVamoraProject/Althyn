@@ -49,6 +49,16 @@ pub mod qobject {
         #[qinvokable]
         fn get_hardware_usage(self: &SysInfo) -> QString;
 
+        /// Opts this window in to drawing under the navigation bar (Wayland).
+        #[cxx_name = "startNavigation"]
+        #[qinvokable]
+        fn start_navigation(self: &SysInfo);
+
+        /// Logical px the navigation bar covers at the bottom (0 when none): pad scrolling content by it.
+        #[cxx_name = "navInset"]
+        #[qinvokable]
+        fn nav_inset(self: &SysInfo) -> i32;
+
         /// Goes up whenever the VamoraSys daemon reports a change (free to call).
         /// main.qml polls it a few times a second and reloads theme/accent/radius
         /// the moment it moves, so changes made anywhere show up live.
@@ -189,6 +199,14 @@ impl Default for SysInfoRust {
 }
 
 impl qobject::SysInfo {
+    pub fn start_navigation(&self) {
+        althyn_common::navigation::start();
+    }
+
+    pub fn nav_inset(&self) -> i32 {
+        althyn_common::navigation::inset() as i32
+    }
+
     pub fn settings_version(&self) -> i32 {
         (althyn_common::sys::version() & 0x7fff_ffff) as i32
     }

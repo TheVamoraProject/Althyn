@@ -3,3 +3,4 @@ pub mod wltoplevel;
 pub mod shell;
 pub mod sys;
 pub mod blur;
+pub mod navigation;
