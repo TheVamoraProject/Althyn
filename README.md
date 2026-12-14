@@ -14,6 +14,7 @@
 - **Desktop:** full grid density, side navigation, room for everything
 - **TV:** large-scale cards, focus-driven navigation, designed for distance
 - **Watch:** glanceable single-action views, edge-hugging controls, built for quick interaction
+- **Others:** The UI is customizable so u can make ur custom UI profile and we would do support for more devices
 
 ## Dependencies
 
@@ -32,7 +33,7 @@ sudo apt install -y \
   libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects
 ```
 
-*(Note: If `liblayershellqtinterface-dev` is unavailable on your distribution or you want to build `LayerShellQt` from source, `install.sh` can build it via `scripts/build-layer-shell-qt.sh`—make sure the pinned commit/tag matches your installed Qt 6 version.)*
+*(Note: If `liblayershellqtinterface-dev` is unavailable on your distribution or you want to build `LayerShellQt` from source, `install.sh` can build it via `scripts/build-layer-shell-qt.sh`—make sure it matches your installed Qt 6 version.)*
 
 ### Runtime dependencies
 
