@@ -1,5 +1,5 @@
 <p align="center">
-<img height="300" alt="HomeScreen" src="https://github.com/user-attachments/assets/9a21879b-c1e9-45ba-af32-6fb0f6d283fb" />
+<img height="300" alt="HomeScreen" src="/docs/screenshots/desktop.png" />
 </p>
 
 # Althyn HomeScreen
@@ -16,13 +16,13 @@ It's built with the **AlthynUI** design language.
 ## What this is
 
 `althyn-home` is a Qt window rendered via QML, backed by a small Rust core using `cxx-qt`. It
-renders the desktop app grid ("home screen"). On Wayland it sits on the background layer; on the optional X11 session it pins itself below other windows so it stays under the status bar and panels regardless of launch order.
+renders the grid ("home screen"). On Wayland it sits on the background layer; on the optional X11 session it pins itself below other windows so it stays under the status bar and panels regardless of launch order.
 
 ---
 
 ## Features
 
-- App grid (6 columns × 4 rows) populated from `~/Desktop/*.desktop`
+- App grid populated from `~/Desktop/*.desktop`
 - Click to launch an app via its cleaned `Exec` string
 - Right-click an app tile for a context menu:
   - **Remove from Homescreen** — deletes the `.desktop` file from `~/Desktop`
@@ -30,7 +30,7 @@ renders the desktop app grid ("home screen"). On Wayland it sits on the backgrou
 - Right-click empty background for:
   - **Add Widget** — placeholder, not yet implemented
   - **Add App** — placeholder, not yet implemented
-  - **Shut Down** — calls `systemctl poweroff`, falling back to `shutdown -h now`
+  - **Power** — calls `althyn-power`
 - **X11 window pinning (optional X11 session)**: on startup, a background thread marks the homescreen window
   `_NET_WM_WINDOW_TYPE_DESKTOP` and sends a `_NET_WM_STATE` `BELOW` request via EWMH, so it stays
   under the statusbar/other panels even if it maps before the window manager is ready. This is
