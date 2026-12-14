@@ -7,13 +7,43 @@
 
 ## One Interface, Every Screen
 
-<a href="https://vamora.vercel.app/blog/vamui">VamoraUI</a> is a single set of rules for color, shape, and spacing — not a per-platform redesign. The same components and code paths adapt density automatically across phone, tablet, and desktop, so every surface stays recognizably Vamora.
+<a href="https://vercel.app">VamoraUI</a> is a single set of rules for color, shape, and spacing — not a per-platform redesign. The same components and code paths adapt density automatically across phone, tablet, and desktop, so every surface stays recognizably Vamora.
 
 - **Phone:** single column, bottom navigation, minimal controls
 - **Tablet:** two-column density, navigation grows with the width
 - **Desktop:** full grid density, side navigation, room for everything
-- **TV:** 
-- **Watch:** 
+- **TV:** large-scale cards, focus-driven navigation, designed for distance
+- **Watch:** glanceable single-action views, edge-hugging controls, built for quick interaction
+
+## Dependencies
+
+### Build dependencies (Debian / Ubuntu)
+
+Install the Rust toolchain (`cargo`, `rustc`) along with the required C/C++, Qt 6, Wayland, and compositor development libraries:
+
+```bash
+sudo apt update
+sudo apt install -y \
+  build-essential pkg-config cmake mold git \
+  libwayland-dev wayland-protocols \
+  qt6-base-dev qt6-declarative-dev qt6-wayland-dev qmake6 extra-cmake-modules \
+  liblayershellqtinterface-dev layer-shell-qt \
+  libxkbcommon-dev libinput-dev libudev-dev libseat-dev \
+  libgbm-dev libdrm-dev libegl-dev libgles-dev
+```
+
+*(Note: If `liblayershellqtinterface-dev` is unavailable on your distribution or you want to build `LayerShellQt` from source, `install.sh` can build it via `scripts/build-layer-shell-qt.sh`—make sure the pinned commit/tag matches your installed Qt 6 version.)*
+
+### Runtime dependencies
+
+- **Core:** `vamorasys` (built and installed automatically by `install.sh`)
+- **Wayland session:** `swaybg`
+- **X11 session (fallback):** `openbox`, `feh`, `picom`
+
+```bash
+sudo apt install -y swaybg openbox feh picom
+```
+
 ## Build
 
 The desktop environment components are managed as one Cargo workspace. Build
@@ -53,7 +83,8 @@ its own Cargo project with a separate lockfile; `install.sh` builds it too.
 ## Install
 
 ```bash
-./install.sh            # build + install to /usr/local/bin (uses sudo)
+./install.sh                # build + install to /usr/local/bin (uses sudo)
+./install.sh --no-compositor # skip althyn-core (X11 session only)
 ./install.sh --chroot DIR   # stage into a live-build project instead
 ```
 
