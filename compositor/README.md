@@ -1,18 +1,18 @@
 # Althyn Compositor
 
 Althyn's Wayland compositor, written in Rust on [Smithay](https://github.com/Smithay/smithay).
-Its structure follows Smithay's `smallvil` and `anvil` examples (MIT).
-It is a plain floating window manager: a base that works, to build features on.
+Its structure follows Smithay's `smallvil` and `anvil` examples.
+It is a plain window manager: just a base more features are coming soon.
 
 ## What it does
 
-- **Backends** (no architecture-specific code, so x86_64 and aarch64 alike)
+- **Backends:**
   - `winit`: runs as a window inside another session (development, testing).
   - `udev`: the real thing on a bare VT: DRM/KMS (GBM + EGL + GLES), libinput,
     libseat, VT switching (Ctrl+Alt+F<n>), output hot-plug. Build with
     `--features udev`.
   - Chosen automatically: `winit` when `WAYLAND_DISPLAY`/`DISPLAY` is set, else `udev`
-    (override with `--backend winit|udev`).
+    (u can override with `--backend winit|udev`).
 - **Protocols**: wl_compositor, xdg-shell, xdg-decoration, wlr-layer-shell, xdg-activation,
   ext-foreign-toplevel-list, **wlr-foreign-toplevel-management** (Dock and StatusBar use
   it to hide / change colour for maximized windows), viewporter, fractional-scale,
