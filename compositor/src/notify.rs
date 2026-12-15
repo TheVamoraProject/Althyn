@@ -160,6 +160,20 @@ fn do_not_disturb() -> bool {
         .is_some_and(|h| std::path::Path::new(&h).join(".VamoraSys/althyn/statusbar/dnd").exists())
 }
 
+/// Shows a short compositor-originated toast (e.g. hardware-key feedback).
+pub fn toast(summary: &str, body: &str) {
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    show(Notification {
+        id,
+        app: "Althyn".into(),
+        summary: summary.into(),
+        body: body.into(),
+        timeout: Some(Duration::from_secs(3)),
+        icon: None,
+        image: None,
+    });
+}
+
 /// Adds or replaces a toast (event-loop side).
 pub fn show(n: Notification) {
     record(&n);

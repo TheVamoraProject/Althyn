@@ -13,6 +13,7 @@ mod blur;
 mod foreign_toplevel;
 mod grabs;
 mod handlers;
+mod hotkeys;
 mod input;
 mod render;
 mod titlebar;

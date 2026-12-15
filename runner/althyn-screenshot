@@ -1,0 +1,7 @@
+#!/bin/sh
+# Placeholder for Althyn's screenshot tool, invoked by the Print Screen key.
+# Real capture will replace this later; log calls so the key can be verified.
+state="${XDG_STATE_HOME:-$HOME/.local/state}/althyn"
+mkdir -p "$state" 2>/dev/null || true
+printf '%s althyn-screenshot called\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$state/screenshot.log" 2>/dev/null || true
+exit 0

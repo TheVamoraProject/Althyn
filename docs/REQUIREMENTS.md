@@ -24,6 +24,10 @@ The tier system in VamoraSys (`vamorasys device get tier`) treats under about 3 
 
 **What the shell itself costs (Measured, Wayland session, software rendering, 1280x800):**
 
+"Software rendering" here describes how these numbers were measured (a headless test), not how
+Althyn runs: the Wayland session renders on the GPU (EGL/GLES + linux-dmabuf), and the X11
+session uses picom's GLX backend when the driver provides it.
+
 | Part | Memory (proportional) |
 |---|---|
 | Compositor (`althyn-core`) | about 101 MB |

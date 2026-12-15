@@ -16,6 +16,43 @@ const ALT: [u32; 2] = [0xffe9, 0xffea];
 const SUPER: [u32; 2] = [0xffeb, 0xffec];
 const SPACE: u32 = 0x20;
 
+/// X11 keycode of the physical P key (evdev KEY_P = 25, X11 adds 8).
+const X11_KEY_P: u32 = 33;
+
+/// Media/function keys handled by the shared `althyn-hotkey` helper.
+fn media_action(sym: u32, code: u32, super_down: bool, ctrl_down: bool, alt_down: bool) -> Option<&'static str> {
+    Some(match sym {
+        0x1008_ff13 => "volume-up",
+        0x1008_ff11 => "volume-down",
+        0x1008_ff12 => "volume-mute",
+        0x1008_ffb2 => "mic-mute",
+        0x1008_ff02 => "brightness-up",
+        0x1008_ff03 => "brightness-down",
+        0xff61 | 0xff15 => "screenshot", // Print / Sys_Req
+        0x1008_ff1d => "calculator",
+        0x1008_ff59 | 0x1008_11af | 0x1008_10f5 => "screen-cast", // XF86Display / DisplayToggle / DisplayOff
+        // Dell Fn+F8 arrives as Super+P (Windows' display-switch shortcut).
+        _ if (code == X11_KEY_P || matches!(sym, 0x70 | 0x50)) && super_down && !ctrl_down && !alt_down => "screen-cast",
+        _ => return None,
+    })
+}
+
+/// Keys where holding the button repeats the action.
+fn repeats(action: &str) -> bool {
+    matches!(action, "volume-up" | "volume-down" | "brightness-up" | "brightness-down")
+}
+
+fn run_helper(action: &'static str) {
+    thread::spawn(move || {
+        let _ = std::process::Command::new("althyn-hotkey")
+            .arg(action)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    });
+}
+
 /// By keysym, or by keycode when the keysym depends on the keymap.
 enum Key {
     Sym(u32),
@@ -118,6 +155,42 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         };
         if open {
             crate::menuapi::request_toggle();
+            continue;
         }
+        if pressed
+            && let Some(action) = media_action(sym, code, holding(&SUPER), holding(&CTRL), holding(&ALT))
+            && (fresh || repeats(action))
+        {
+            run_helper(action);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_keys_map_to_helper_actions() {
+        assert_eq!(media_action(0x1008_ff13, 0, false, false, false), Some("volume-up"));
+        assert_eq!(media_action(0x1008_ff11, 0, false, false, false), Some("volume-down"));
+        assert_eq!(media_action(0x1008_ff12, 0, false, false, false), Some("volume-mute"));
+        assert_eq!(media_action(0x1008_ffb2, 0, false, false, false), Some("mic-mute"));
+        assert_eq!(media_action(0x1008_ff02, 0, false, false, false), Some("brightness-up"));
+        assert_eq!(media_action(0x1008_ff03, 0, false, false, false), Some("brightness-down"));
+        assert_eq!(media_action(0xff61, 107, false, false, false), Some("screenshot"));
+        assert_eq!(media_action(0xff15, 107, false, false, false), Some("screenshot"));
+        assert_eq!(media_action(0x1008_ff1d, 0, false, false, false), Some("calculator"));
+        assert_eq!(media_action(0x1008_ff59, 0, false, false, false), Some("screen-cast"));
+    }
+
+    #[test]
+    fn display_key_chord_is_super_p_only() {
+        assert_eq!(media_action(0x70, X11_KEY_P, false, false, false), None);
+        assert_eq!(media_action(0x70, X11_KEY_P, true, false, false), Some("screen-cast"));
+        assert_eq!(media_action(0x70, X11_KEY_P, true, true, false), None);
+        assert_eq!(media_action(0x70, X11_KEY_P, true, false, true), None);
+        // Works regardless of which symbol the active layout gives the P key.
+        assert_eq!(media_action(0x72, X11_KEY_P, true, false, false), Some("screen-cast"));
     }
 }

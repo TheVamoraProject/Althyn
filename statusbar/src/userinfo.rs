@@ -18,10 +18,16 @@ pub mod qobject {
         #[qproperty(i32, battery_percent)]
         #[qproperty(bool, battery_charging)]
         #[qproperty(i32, battery_type)]
+        #[qproperty(i32, volume_level)]
+        #[qproperty(bool, volume_muted)]
         type UserInfo = super::UserInfoRust;
 
         #[qinvokable]
         fn refresh(self: Pin<&mut UserInfo>);
+
+        #[qinvokable]
+        #[cxx_name = "refreshVolume"]
+        fn refresh_volume(self: Pin<&mut UserInfo>);
     }
 }
 
@@ -40,12 +46,15 @@ pub struct UserInfoRust {
     battery_percent: i32,
     battery_charging: bool,
     battery_type: i32,
+    volume_level: i32,
+    volume_muted: bool,
 }
 
 impl Default for UserInfoRust {
     fn default() -> Self {
         let net = crate::network::read();
         let bat = crate::power::read();
+        let vol = crate::volume::read();
         Self {
             pfp_path: QString::from(&find_pfp_path()),
             username: QString::from(&current_username()),
@@ -57,6 +66,8 @@ impl Default for UserInfoRust {
             battery_percent: bat.percent,
             battery_charging: bat.charging,
             battery_type: crate::power::effective_type(crate::power::battery_type()),
+            volume_level: vol.level,
+            volume_muted: vol.muted,
         }
     }
 }
@@ -76,7 +87,16 @@ impl qobject::UserInfo {
         self.as_mut().set_battery_present(bat.present);
         self.as_mut().set_battery_percent(bat.percent);
         self.as_mut().set_battery_charging(bat.charging);
-        self.set_battery_type(crate::power::effective_type(crate::power::battery_type()));
+        self.as_mut().set_battery_type(crate::power::effective_type(crate::power::battery_type()));
+        let vol = crate::volume::read();
+        self.as_mut().set_volume_level(vol.level);
+        self.as_mut().set_volume_muted(vol.muted);
+    }
+
+    pub fn refresh_volume(mut self: Pin<&mut Self>) {
+        let vol = crate::volume::read();
+        self.as_mut().set_volume_level(vol.level);
+        self.as_mut().set_volume_muted(vol.muted);
     }
 }
 

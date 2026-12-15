@@ -89,7 +89,29 @@ if [ "$RUN_X11" -eq 1 ]; then
   fi
 
   feh --bg-fill "$WALLPAPER" &
-  picom &
+
+  # Compositor: GPU (GLX) first, CPU (xrender) only when GLX is unusable.
+  # picom >= 12 refuses to start without an explicit backend and its xrender
+  # default composites on the CPU. install.sh puts a GLX config in
+  # /etc/VamoraSys/althyn; with no config (running from the repo) ask for GLX
+  # on the command line.
+  PICOM_CONF="${VAMORA_PICOM_CONF:-/etc/VamoraSys/althyn/picom.conf}"
+  if [ -r "$PICOM_CONF" ]; then
+    picom --backend glx --config "$PICOM_CONF" &
+  else
+    picom --backend glx &
+  fi
+  PICOM_PID=$!
+  # GLX needs a working DRI driver; if picom died, keep the session usable
+  # with the CPU backend instead of running without a compositor at all.
+  sleep 1
+  if kill -0 "$PICOM_PID" 2>/dev/null; then
+    echo "althyn: picom using GLX (GPU compositing)"
+  else
+    echo "althyn: picom GLX backend failed, falling back to xrender (software)"
+    picom --backend xrender &
+  fi
+
   # Settings daemon: apps read settings from it and get told when one changes.
   command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &
 

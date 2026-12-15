@@ -31,7 +31,8 @@
 #
 # Binaries -> /usr/local/bin/ (althyn-dock, althyn-home, althyn-launcher,
 #             althyn-power, vamora-settings, althyn-bar, althyn-setup,
-#             althyn-core (the compositor), althyn (the session runner))
+#             althyn-core (the compositor), althyn (the session runner),
+#             althyn-calc (when the sibling althyn-calc repo is present))
 # Anything installed under the previous names (vamora-dock, vamora-homescreen,
 # vamora-statusbar, ...) is removed so nothing stale is left on PATH.
 # Sessions -> /usr/share/xsessions/vamora.desktop
@@ -58,6 +59,9 @@ LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu 
 
 COMPOSITOR_BIN=althyn-core
 COMPOSITOR_DIR="$REPO_ROOT/compositor"
+# The calculator lives in its own repo next to Althyn; install it as
+# `althyn-calc` when that checkout is present.
+CALC_DIR="${ALTHYN_CALC_DIR:-$REPO_ROOT/../althyn-calc}"
 
 CHROOT_DIR=""
 SKIP_BUILD=0
@@ -389,6 +393,13 @@ if [ "$WITH_COMPOSITOR" -eq 1 ]; then
   fi
 fi
 
+# ---- calculator ----
+if [ -f "$CALC_DIR/Cargo.toml" ] && [ "$SKIP_BUILD" -eq 0 ]; then
+  command -v cargo >/dev/null 2>&1 || die "cargo not found on PATH — can't build althyn-calc. Use --skip-build if target/release is already built."
+  info "building Althyn Calculator (althyn-calc)"
+  ( cd "$CALC_DIR" && run cargo build --release )
+fi
+
 # ---- LayerShellQt ----
 if ! layer_shell_qt_present; then
   if [ "$WITH_LAYER_SHELL_QT" -eq 1 ] && [ -z "$CHROOT_DIR" ]; then
@@ -427,12 +438,23 @@ done
 if [ "$WITH_COMPOSITOR" -eq 1 ]; then
   put "$COMPOSITOR_DIR/target/release/$COMPOSITOR_BIN" "/usr/local/bin/$COMPOSITOR_BIN" 755
 fi
+CALC_BUILT="$CALC_DIR/target/release/vamora-calculator"
+if [ -x "$CALC_BUILT" ]; then
+  put "$CALC_BUILT" "/usr/local/bin/althyn-calc" 755
+else
+  warn "Althyn Calculator is not built ($CALC_BUILT missing); the calculator key will not launch it."
+fi
 put "runner/althyn" "/usr/local/bin/althyn" 755
 put "runner/althyn-startmenu" "/usr/local/bin/althyn-startmenu" 755
+put "runner/althyn-hotkey" "/usr/local/bin/althyn-hotkey" 755
+put "runner/althyn-screenshot" "/usr/local/bin/althyn-screenshot" 755
 
 info "installing session files"
 put "runner/x11/vamora.desktop" "/usr/share/xsessions/vamora.desktop" 644
 put "runner/wayland/session.vamora.althyn.desktop" "/usr/share/wayland-sessions/session.vamora.althyn.desktop" 644
+
+info "installing X11 compositor config"
+put "runner/x11/picom.conf" "/etc/VamoraSys/althyn/picom.conf" 644
 
 info "installing wallpapers"
 for f in branding/wallpapers/*; do

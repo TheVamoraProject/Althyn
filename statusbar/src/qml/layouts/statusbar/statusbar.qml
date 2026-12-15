@@ -248,6 +248,8 @@ Window {
     property int batPercent: 100
     property bool batCharging: false
     property int batType: 1   // statusbar.battery_type: 1 % beside, 2 % inside, 3 no %
+    property int volLevel: 100
+    property bool volMuted: false
     function syncNetwork() {
         userInfo.refresh()
         netWifiOn = userInfo.wifi_enabled
@@ -257,6 +259,14 @@ Window {
         batPercent = userInfo.battery_percent
         batCharging = userInfo.battery_charging
         batType = userInfo.battery_type
+        volLevel = userInfo.volume_level
+        volMuted = userInfo.volume_muted
+    }
+
+    function syncVolume() {
+        userInfo.refreshVolume()
+        volLevel = userInfo.volume_level
+        volMuted = userInfo.volume_muted
     }
 
     Timer {
@@ -271,6 +281,14 @@ Window {
         running: true
         repeat: true
         onTriggered: syncNetwork()
+    }
+
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: syncVolume()
     }
 
     // Statusbar never closes, so it can't pick up appearance.theme changes
@@ -543,7 +561,11 @@ Window {
                         Image {
                             width: iconSize
                             height: iconSize
-                            source: "../../assets/icons/volume-2.svg"
+                            source: (volMuted || volLevel <= 0)
+                                ? "../../assets/icons/volume-x.svg"
+                                : (volLevel < 50
+                                    ? "../../assets/icons/volume-1.svg"
+                                    : "../../assets/icons/volume-2.svg")
                             layer.enabled: true
                             layer.effect: ColorOverlay { color: cText }
                         }

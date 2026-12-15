@@ -38,6 +38,18 @@ cargo build --release                      # nested (winit) only
 the Runner (`althyn`) starts it for the Wayland session. It is the only compositor
 the Wayland session uses; no external compositor is required.
 
+### Vendored Smithay patch
+
+`vendor/smithay` is the pinned Smithay source patched so the
+`zwp_linux_dmabuf_v1` global advertises **v5** instead of v6 (see
+`vendor/smithay/src/wayland/dmabuf/mod.rs`). v6 dropped the `main_device`
+feedback event, and GTK 4.18 (Nautilus 48 and other GTK4/libadwaita apps on
+Debian 13) binds the advertised version without capping it, then crashes with
+a NULL dereference in its dmabuf tranche handler. Capping at v5 keeps dmabuf
+feedback and zero-copy working for all clients. `compositor/Cargo.toml`
+redirects the Smithay dependency to this copy via `[patch]`; remove both once
+the pinned Smithay/GTK pair handles v6 safely.
+
 ## Run
 
 ```sh

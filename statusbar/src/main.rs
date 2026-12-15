@@ -6,6 +6,7 @@ mod network;
 mod menuapi;
 mod notifications;
 mod power;
+mod volume;
 use althyn_common::wltoplevel;
 mod x11maximize;
 mod x11key;

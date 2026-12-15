@@ -45,6 +45,10 @@ sudo apt install -y \
 sudo apt install -y swaybg openbox feh picom
 ```
 
+The X11 session's compositor (picom) runs on the GPU through GLX;
+`install.sh` installs `/etc/VamoraSys/althyn/picom.conf`, and the session
+runner falls back to xrender (CPU) only when GLX is unavailable.
+
 ## Build
 
 The desktop environment components are managed as one Cargo workspace. Build

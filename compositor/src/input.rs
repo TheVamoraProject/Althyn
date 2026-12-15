@@ -108,6 +108,9 @@ impl State {
                 if crate::shortcut::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt) {
                     return FilterResult::Intercept(0);
                 }
+                if crate::hotkeys::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt, modifiers.logo) {
+                    return FilterResult::Intercept(0);
+                }
                 if key_state == KeyState::Pressed
                     && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym)
                 {
