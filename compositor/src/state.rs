@@ -242,9 +242,17 @@ impl State {
             cursor_status: CursorImageStatus::default_named(),
             dnd_icon: None,
             cascade: 0,
-            layout_mode: if config_mode == config::WmMode::Overview { config::WmMode::Stacking } else { config_mode },
+            layout_mode: match config_mode {
+                config::WmMode::Overview => config::WmMode::Stacking,
+                config::WmMode::Recents => config::WmMode::Monocle,
+                m => m,
+            },
             swipe: None,
-            overview: crate::shell::Overview { open: config_mode == config::WmMode::Overview, since: None },
+            overview: crate::shell::Overview {
+                // a stored "recents" is left over from last session: start on the home screen
+                open: config_mode == config::WmMode::Overview,
+                ..Default::default()
+            },
             next_seq: 0,
             focus_counter: 0,
             layout_zone: None,
@@ -298,7 +306,11 @@ impl State {
     /// `wm.mode` changed: the overview opens or closes, any other mode re-arranges the windows.
     fn apply_wm_mode(&mut self) {
         use config::WmMode;
-        if self.config.wm_mode == WmMode::Overview {
+        if matches!(self.config.wm_mode, WmMode::Overview | WmMode::Recents) {
+            self.overview.recents = self.config.wm_mode == WmMode::Recents;
+            if !self.overview.open {
+                self.overview.scroll = 0;
+            }
             self.overview.set(true);
             return;
         }
@@ -313,6 +325,9 @@ impl State {
             return;
         }
         self.overview.set(false);
+        if pick.is_none() && self.overview.recents && self.overview.from_home {
+            self.nav_home();
+        }
         // leaving the overview restores the mode it was opened from, in the stored setting too
         let mode = self.layout_mode.as_str();
         std::thread::spawn(move || {

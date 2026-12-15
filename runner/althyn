@@ -77,6 +77,9 @@ if [ "$RUN_X11" -eq 1 ]; then
   export XDG_SESSION_TYPE=x11
   export XDG_CURRENT_DESKTOP=Vamora
 
+  command -v dbus-update-activation-environment >/dev/null 2>&1 &&
+    dbus-update-activation-environment --systemd DISPLAY XAUTHORITY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
+
   openbox-session &
   WM_PID=$!
   sleep 1
@@ -123,6 +126,9 @@ else
   STARTUP_SCRIPT="$RUNNER_DIR/wayland-startup.sh"
   {
     echo '#!/bin/sh'
+    # D-Bus / systemd activated apps (GNOME Terminal, Nautilus, portals) don't
+    # inherit this shell's environment: hand them the compositor's display.
+    echo 'command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE'
     echo "swaybg -i \"$WALLPAPER\" -m fill &"
     if [ "$FIRST_RUN" -eq 1 ]; then
       # Welcome screen first: no status bar, no dock (so no bottom-edge

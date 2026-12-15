@@ -58,6 +58,11 @@ Window {
     // cursor kept drifting in and out of it on its own and re-triggering
     // the whole show/hide cycle even with the hover debounce below.
     readonly property int hiddenWindowHeight: 3
+    // Monocle navigation bar height (0 = no bar).
+    property int navInset: 0
+    // With the bar, the bottom edge is also where swipes start: only a pointer
+    // that rests there this long brings a hidden dock back.
+    readonly property int navRevealDelay: 1000
     readonly property int visibleWindowHeight: iconSize + dockPadding * 2 + dockMarginBottom + tooltipHeadroom
 
     property var apps: []
@@ -176,7 +181,10 @@ Window {
         interval: 250
         running: true
         repeat: true
-        onTriggered: window.refreshWindowStates()
+        onTriggered: {
+            window.navInset = dockModel.navInset()
+            window.refreshWindowStates()
+        }
     }
 
     property bool systemWantsHide: false
@@ -191,10 +199,20 @@ Window {
     onHoverRawChanged: {
         if (hoverRaw) {
             hoverLeaveGrace.stop()
-            window.hovered = true
+            if (navInset > 0 && systemWantsHide && !hovered && !dragOver)
+                navDwell.restart()
+            else
+                window.hovered = true
         } else {
+            navDwell.stop()
             hoverLeaveGrace.restart()
         }
+    }
+
+    Timer {
+        id: navDwell
+        interval: window.navRevealDelay
+        onTriggered: window.hovered = window.hoverRaw
     }
 
     Timer {

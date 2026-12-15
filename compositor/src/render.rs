@@ -93,6 +93,56 @@ void main() {
 }
 "#;
 
+const PILL_SHADER: &str = r#"
+//_DEFINES_
+#if defined(EXTERNAL)
+#extension GL_OES_EGL_image_external : require
+#endif
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+#if defined(EXTERNAL)
+uniform samplerExternalOES tex;
+#else
+uniform sampler2D tex;
+#endif
+uniform float alpha;
+uniform vec4 uv;    // the sampled row: origin and size in texture coordinates
+uniform vec2 size;  // pill size in px
+#if defined(DEBUG_FLAGS)
+uniform float tint;
+#endif
+varying vec2 v_coords;
+void main() {
+    vec3 under = texture2D(tex, vec2(v_coords.x, uv.y + uv.w * 0.5)).rgb;
+    float light = step(0.5, dot(under, vec3(0.299, 0.587, 0.114)));
+    vec2 p = ((v_coords - uv.xy) / uv.zw - 0.5) * size;
+    float r = size.y * 0.5;
+    float d = length(vec2(max(abs(p.x) - (size.x * 0.5 - r), 0.0), p.y)) - r;
+    float a = clamp(0.5 - d, 0.0, 1.0) * mix(0.75, 0.55, light) * alpha;
+    gl_FragColor = vec4(vec3(1.0 - light) * a, a);
+}
+"#;
+
+struct PillCell(Option<GlesTexProgram>);
+
+fn pill_program(renderer: &mut GlesRenderer) -> Option<GlesTexProgram> {
+    if let Some(cell) = renderer.egl_context().user_data().get::<PillCell>() {
+        return cell.0.clone();
+    }
+    let program = renderer
+        .compile_custom_texture_shader(PILL_SHADER, &[
+            UniformName::new("uv", UniformType::_4f),
+            UniformName::new("size", UniformType::_2f),
+        ])
+        .map_err(|err| tracing::warn!("pill shader failed to compile: {err}"))
+        .ok();
+    renderer.egl_context().user_data().insert_if_missing(|| PillCell(program.clone()));
+    program
+}
+
 const FRAME_SHADER: &str = r#"
 precision mediump float;
 uniform float alpha;
@@ -174,8 +224,11 @@ pub struct WmLook {
     pub shadows: bool,
     /// 0 = windows where they are, 1 = overview thumbnails.
     pub overview_t: f32,
+    /// Recents layout, its scroll, and a swipe-up in progress.
+    pub view_state: (bool, usize, Option<(f64, f64)>),
     /// The navigation bar is up (monocle).
     pub nav: bool,
+    pub icon_radius: u32,
 }
 
 impl WmLook {
@@ -185,11 +238,13 @@ impl WmLook {
             only_top: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
             shadows: layout_mode == crate::config::WmMode::MasterStack || overview_t > 0.0,
             radii: config.corner_radii,
+            icon_radius: config.icon_radius,
             stroke: (config.stroke && config.stroke_size > 0).then_some((config.stroke_size, config.stroke_color)),
             animations: config.animations,
             dark: config.dark_theme,
-            nav: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
+            nav: layout_mode == crate::config::WmMode::Monocle && (overview_t == 0.0 || overview.recents),
             overview_t,
+            view_state: (overview.recents, overview.scroll, overview.lift),
         }
     }
 }
@@ -662,11 +717,13 @@ pub fn scene_elements(
         }
     }
 
+    let (recents, scroll, lift) = look.view_state;
+    let overview_state = crate::shell::Overview { recents, scroll, ..Default::default() };
     let overview: Vec<(Window, Rectangle<i32, Logical>)> = if look.overview_t > 0.0 {
         let wins = crate::shell::layout_windows(space);
         let zone = layer_map.non_exclusive_zone();
         let zone = Rectangle::new(output_geo.loc + zone.loc, zone.size);
-        let cells = crate::layout::overview_cells(zone, wins.len());
+        let cells = overview_state.cells(zone, &wins);
         wins.into_iter().zip(cells).collect()
     } else {
         Vec::new()
@@ -674,7 +731,7 @@ pub fn scene_elements(
 
     layers(renderer, Layer::Overlay, &mut out);
     if look.nav && !fullscreen_on_top(space) {
-        nav_bar_elements(renderer, space, output_geo, scale, frame_prog.clone(), &mut out);
+        nav_bar_elements(renderer, space, output_geo, scale, frame_prog.clone(), look.view_state.2.is_some() || (look.view_state.0 && look.overview_t > 0.0), &mut out);
     }
     let top_insert = out.len();
     let mut front: Vec<Vec<SceneElement>> = Vec::new();
@@ -730,9 +787,13 @@ pub fn scene_elements(
         let px = scale.x as f32;
         let mut capped: [f32; 4] = look.radii.map(|r| r.min(MAX_CLIENT_RADIUS) as f32);
         let self_decorated = is_self_decorated(&app_id(window));
-        let rounded = capped.iter().any(|r| *r > 0.0) && !is_expanded(window) && !self_decorated;
+        // monocle windows are the screen: square, no stroke, no shadow
+        let monocle = crate::shell::window_data(window).borrow().monocle;
+        // recents cards (and an app being swiped up) take the Vamora icon shape
+        let card = (look.view_state.0 && look.overview_t > 0.0) || look.view_state.2.is_some();
+        let rounded = card || (!monocle && capped.iter().any(|r| *r > 0.0) && !is_expanded(window) && !self_decorated);
         let (mut stroke_px, stroke_rgba) = match look.stroke {
-            Some((size, c)) if !is_expanded(window) && !self_decorated => (
+            Some((size, c)) if !monocle && !is_expanded(window) && !self_decorated => (
                 size as f32 * px,
                 [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, c[3] as f32 / 255.0],
             ),
@@ -790,6 +851,12 @@ pub fn scene_elements(
             let (fitted, _) = crate::layout::fit(natural, *cell);
             view = Some(crate::layout::lerp_rect(view.unwrap_or(natural), fitted, look.overview_t));
         }
+        // swipe up: the app shrinks and follows the finger
+        if let Some((dx, up)) = lift
+            && crate::shell::layout_windows(space).iter().max_by_key(|w| window_data(w).borrow().focus_seq) == Some(window)
+        {
+            view = Some(crate::navigation::lifted(natural, dx, up));
+        }
         let origin: Point<i32, Physical> = (loc - output_geo.loc).to_physical_precise_round(scale);
         let size: smithay::utils::Size<i32, Physical> = window.geometry().size.to_physical_precise_round(scale);
         let center = Point::<i32, Physical>::from((origin.x + size.w / 2, origin.y + size.h / 2));
@@ -804,7 +871,8 @@ pub fn scene_elements(
         // scale because the whole window is scaled afterwards.
         let preview_scale = transformed.map(|(_, ps)| ps).filter(|ps| progress >= 1.0 && *ps < 0.95);
         if let Some(ps) = preview_scale {
-            let r = PREVIEW_RADIUS / ps as f32;
+            let side = window.geometry().size.w.min(window.geometry().size.h) as f32;
+            let r = if card { look.icon_radius as f32 / 100.0 * side / 2.0 } else { PREVIEW_RADIUS / ps as f32 };
             capped = [r; 4];
             corner_px = if ssd && !maximized {
                 [0.0, 0.0, (r - m).max(0.0) * px, (r - m).max(0.0) * px]
@@ -1019,6 +1087,7 @@ pub fn scene_elements(
             }
         }
         if look.shadows
+            && !monocle
             && progress >= 1.0
             && !is_expanded(window)
             && let Some(fp) = frame_prog.clone()
@@ -1285,14 +1354,16 @@ fn nav_bar_elements(
     output_geo: Rectangle<i32, Logical>,
     scale: Scale<f64>,
     frame_prog: Option<GlesPixelProgram>,
+    lifting: bool,
     out: &mut Vec<SceneElement>,
 ) {
     use crate::navigation::{BAR_H, handle_rect};
     let bar = Rectangle::new((output_geo.loc.x, output_geo.loc.y + output_geo.size.h - BAR_H).into(), (output_geo.size.w, BAR_H).into());
     let top = crate::shell::layout_windows(space).into_iter().max_by_key(|w| window_data(w).borrow().focus_seq);
+    let mut gray = Vec::new();
     if let Some(fp) = frame_prog {
         let h = handle_rect(bar);
-        out.push(SceneElement::Frame(PixelShaderElement::new(
+        gray.push(SceneElement::Frame(PixelShaderElement::new(
             fp,
             h,
             None,
@@ -1301,18 +1372,45 @@ fn nav_bar_elements(
             Kind::Unspecified,
         )));
     }
-    let Some(window) = top else { return };
+    let Some(window) = top else {
+        out.extend(gray);
+        return;
+    };
     let Some(loc) = space.element_location(&window) else { return };
     // an app that draws under the bar has no strip of its own
-    if loc.y + window.geometry().size.h >= bar.loc.y + BAR_H {
+    if loc.y + window.geometry().size.h >= bar.loc.y + BAR_H || lifting {
+        out.extend(gray);
         return;
     }
     let render_loc: Point<i32, Logical> = loc - window.geometry().loc - output_geo.loc;
     let mut elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc.to_physical_precise_round(scale), scale, 1.0);
     let Some(root) = elements.pop() else { return };
     let strip: Rectangle<i32, Logical> = Rectangle::new((loc.x, bar.loc.y).into(), (window.geometry().size.w, BAR_H).into());
+    // front to back: the handle, then the strip behind it
+    let pill = pill_program(renderer);
+    let mut again = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc.to_physical_precise_round(scale), scale, 1.0);
+    match (pill, again.pop()) {
+        (Some(program), Some(surface)) => {
+            let h = handle_rect(bar);
+            let under: Rectangle<i32, Logical> = Rectangle::new((h.loc.x, loc.y).into(), (h.size.w, window.geometry().size.h).into());
+            let dst = Rectangle::new(h.loc - output_geo.loc, h.size);
+            out.push(SceneElement::Strip(
+                crate::navigation::StripElement::new(
+                    surface,
+                    dst.to_physical_precise_round(scale),
+                    Rectangle::new(under.loc - output_geo.loc, under.size).to_physical_precise_round(scale),
+                    scale,
+                )
+                .pill(program),
+            ));
+        }
+        _ => out.extend(gray),
+    }
+    let visible = Rectangle::new(loc - output_geo.loc, window.geometry().size);
     out.push(SceneElement::Strip(crate::navigation::StripElement::new(
         root,
         Rectangle::new((strip.loc - output_geo.loc).to_physical_precise_round(scale), strip.size.to_physical_precise_round(scale)),
-    )));
+        visible.to_physical_precise_round(scale),
+        scale,
+    ).flat()));
 }

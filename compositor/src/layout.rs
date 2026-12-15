@@ -32,7 +32,7 @@ pub fn arrange(mode: WmMode, zone: Rect, n: usize) -> Vec<Rect> {
         WmMode::Monocle => vec![shrink(zone, 0); n],
         WmMode::MasterStack => master_stack(zone, n),
         WmMode::Tiling => dwindle(area, n),
-        WmMode::Stacking | WmMode::Overview => Vec::new(),
+        WmMode::Stacking | WmMode::Overview | WmMode::Recents => Vec::new(),
     }
 }
 

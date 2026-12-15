@@ -66,6 +66,8 @@ pub enum WmMode {
     Tiling,
     /// All windows shown as thumbnails; picking one returns to the previous mode.
     Overview,
+    /// App switcher: a row of cards, newest in the middle (a view, like the overview).
+    Recents,
 }
 
 impl WmMode {
@@ -76,6 +78,7 @@ impl WmMode {
             Self::Stacking => "stacking",
             Self::Tiling => "tiling",
             Self::Overview => "overview",
+            Self::Recents => "recents",
         }
     }
 
@@ -86,6 +89,7 @@ impl WmMode {
             "stacking" => Self::Stacking,
             "tiling" => Self::Tiling,
             "overview" => Self::Overview,
+            "recents" => Self::Recents,
             _ => return None,
         })
     }
@@ -131,6 +135,8 @@ pub struct Config {
     pub wm_mode: WmMode,
     /// Corner radii in logical px: top-left, top-right, bottom-left, bottom-right.
     pub corner_radii: [u32; 4],
+    /// `icons.corner_radius` as a fraction (1.0 = full circle): recents cards use it.
+    pub icon_radius: u32,
     /// `wm.stroke` / `wm.stroke_color` / `wm.stroke_size`: window outline.
     pub stroke: bool,
     pub stroke_color: [u8; 4],
@@ -149,6 +155,7 @@ impl Default for Config {
             window_effects: true,
             wm_mode: WmMode::Stacking,
             corner_radii: [12; 4],
+            icon_radius: 25,
             stroke: false,
             stroke_color: [0x7d, 0xd3, 0xfc, 0xff],
             stroke_size: 1,
@@ -231,6 +238,9 @@ impl Config {
                 }),
                 None => d.wm_mode,
             },
+            icon_radius: get_setting("icons.corner_radius")
+                .and_then(|v| v.parse::<u32>().ok())
+                .map_or(d.icon_radius, |v| v.clamp(1, 100)),
             corner_radii: {
                 let radius = |key: &str, fallback: u32| {
                     get_setting(key).and_then(|v| v.parse::<u32>().ok()).unwrap_or(fallback)

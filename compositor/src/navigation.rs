@@ -12,9 +12,9 @@ use smithay::{
     backend::renderer::{
         element::{
             Element, Id, Kind, RenderElement, UnderlyingStorage,
-            surface::WaylandSurfaceRenderElement,
+            surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture},
         },
-        gles::{GlesError, GlesFrame, GlesRenderer},
+        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform},
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     desktop::Window,
@@ -24,6 +24,9 @@ use smithay::{
     },
     utils::{Buffer as BufferCoords, Logical, Physical, Point, Rectangle, Scale},
 };
+
+use smithay::backend::renderer::Texture;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 
 use crate::state::State;
 
@@ -45,8 +48,9 @@ use proto::{
 };
 
 /// Height of the bar and size of its handle, logical px.
-pub const BAR_H: i32 = 24;
-const HANDLE: (i32, i32) = (96, 4);
+// No taller than the dock's bottom margin (10), so the two never overlap.
+pub const BAR_H: i32 = 10;
+const HANDLE: (i32, i32) = (134, 5); // the iPhone home indicator
 /// Sideways travel that counts as the back gesture, logical px.
 const SWIPE: f64 = 50.0;
 
@@ -64,6 +68,21 @@ pub struct NavigationState {
     /// A drag that started on the bar: where it began (x) and the touch slot (None = pointer).
     drag: Option<(Point<f64, Logical>, Option<u32>)>,
     last: Point<f64, Logical>,
+    /// Where and since when the finger has been resting.
+    rest: Option<(Point<f64, Logical>, std::time::Instant)>,
+    /// A press on the recents view.
+    card: Option<(Point<f64, Logical>, Option<u32>)>,
+}
+
+/// Holding still this long, lifted this far, opens recents.
+const HOLD: std::time::Duration = std::time::Duration::from_millis(300);
+const HOLD_LIFT: f64 = 60.0;
+
+/// Where a window is drawn while a swipe has carried it `up` and `dx` sideways.
+pub fn lifted(r: Rectangle<i32, Logical>, dx: f64, up: f64) -> Rectangle<i32, Logical> {
+    let s = 1.0 - (up / r.size.h.max(1) as f64).min(1.0) * 0.6;
+    let (w, h) = ((r.size.w as f64 * s) as i32, (r.size.h as f64 * s) as i32);
+    Rectangle::new((r.loc.x + (r.size.w - w) / 2 + dx as i32, r.loc.y + r.size.h - up as i32 - h).into(), (w, h).into())
 }
 
 impl NavigationState {
@@ -122,7 +141,7 @@ impl Dispatch<AlthynNavigationV1, NavData> for State {
 impl State {
     /// The bar is up in monocle (not while the overview shows).
     pub fn nav_bar_active(&self) -> bool {
-        self.layout_mode == crate::config::WmMode::Monocle && !self.overview.open && !crate::render::fullscreen_on_top(&self.space)
+        self.layout_mode == crate::config::WmMode::Monocle && (!self.overview.open || self.overview.recents) && !crate::render::fullscreen_on_top(&self.space)
     }
 
     fn nav_of(&self, surface: &WlSurface) -> Option<&AlthynNavigationV1> {
@@ -173,29 +192,124 @@ impl State {
 
     /// A press at `pos` (pointer: slot None). True = the bar took it.
     pub fn nav_press(&mut self, pos: Point<f64, Logical>, slot: Option<u32>) -> bool {
+        if self.overview.open && self.overview.recents {
+            self.navigation.card = Some((pos, slot));
+            self.navigation.last = pos;
+            return true;
+        }
         if self.nav_hit(pos) {
             self.navigation.drag = Some((pos, slot));
             self.navigation.last = pos;
+            self.navigation.rest = Some((pos, std::time::Instant::now()));
+            let _ = self.loop_handle.insert_source(Timer::from_duration(HOLD / 6), |_, _, state| {
+                if state.nav_hold() { TimeoutAction::ToDuration(HOLD / 6) } else { TimeoutAction::Drop }
+            });
             return true;
         }
         false
     }
 
     pub fn nav_motion(&mut self, pos: Point<f64, Logical>, slot: Option<u32>) {
-        if self.navigation.drag.is_some_and(|(_, s)| s == slot) {
+        if self.navigation.card.is_some_and(|(_, s)| s == slot) {
             self.navigation.last = pos;
+        }
+        let Some((from, _)) = self.navigation.drag.filter(|(_, s)| *s == slot) else { return };
+        self.navigation.last = pos;
+        if self.navigation.rest.is_none_or(|(p, _)| (p.x - pos.x).hypot(p.y - pos.y) > 6.0) {
+            self.navigation.rest = Some((pos, std::time::Instant::now()));
+        }
+        let up = (from.y - pos.y).max(0.0);
+        self.overview.lift = (up > 8.0 && self.nav_top().is_some()).then_some((pos.x - from.x, up));
+    }
+
+    /// Timer tick of a drag; false once there is nothing left to watch.
+    fn nav_hold(&mut self) -> bool {
+        let (Some((from, _)), Some((_, since))) = (self.navigation.drag, self.navigation.rest) else { return false };
+        if from.y - self.navigation.last.y < HOLD_LIFT || since.elapsed() < HOLD {
+            return true;
+        }
+        self.navigation.drag = None;
+        self.overview.lift = None;
+        // apps sent home are part of recents too: bring them back, oldest first
+        self.overview.from_home = self.nav_top().is_none();
+        for w in self.by_focus(true) {
+            self.unminimize_window(&w);
+        }
+        self.overview.recents = true;
+        self.overview.scroll = 0;
+        self.overview.set(true);
+        std::thread::spawn(|| {
+            let _ = std::process::Command::new("vamorasys").args(["settings", "set", "wm.mode", "recents"]).output();
+        });
+        false
+    }
+
+    /// This workspace's apps that are (not) minimized, least recently used first.
+    fn by_focus(&self, minimized: bool) -> Vec<Window> {
+        let mut wins: Vec<Window> = self.space.elements().filter(|w| {
+            let d = crate::shell::window_data(w).borrow();
+            d.placed && d.minimized == minimized && w.toplevel().is_some()
+        }).cloned().collect();
+        wins.sort_by_key(|w| crate::shell::window_data(w).borrow().focus_seq);
+        wins
+    }
+
+    /// Recents: a tap opens a card, sideways scrolls, a swipe up on a card closes its app.
+    fn recents_release(&mut self, from: Point<f64, Logical>) {
+        let (dx, dy) = (self.navigation.last.x - from.x, self.navigation.last.y - from.y);
+        let on_bar = self.nav_rect().is_some_and(|b| b.to_f64().contains(from));
+        if on_bar {
+            if -dy >= SWIPE {
+                self.close_overview(None);
+                self.nav_home();
+            }
+            return;
+        }
+        let cells = self.overview_cells();
+        let count = cells.len();
+        let hit = cells.into_iter().find(|(_, c)| c.to_f64().contains(from)).map(|(w, _)| w);
+        if -dy >= SWIPE && -dy > dx.abs() {
+            if let Some(t) = hit.as_ref().and_then(|w| w.toplevel()) {
+                t.send_close();
+                self.overview.scroll = 0;
+            }
+        } else if dx.abs() >= SWIPE {
+            // cards follow the finger: dragging right brings older ones in
+            self.overview.scroll = if dx > 0.0 {
+                (self.overview.scroll + 1).min(count.saturating_sub(1))
+            } else {
+                self.overview.scroll.saturating_sub(1)
+            };
+        } else {
+            self.close_overview(hit);
         }
     }
 
     /// End of a drag started on the bar; true if there was one. Up = home, sideways = back.
     pub fn nav_release(&mut self, slot: Option<u32>) -> bool {
+        if let Some((from, _)) = self.navigation.card.filter(|(_, s)| *s == slot) {
+            self.navigation.card = None;
+            self.recents_release(from);
+            return true;
+        }
         let Some((from, _)) = self.navigation.drag.filter(|(_, s)| *s == slot) else { return false };
         self.navigation.drag = None;
+        // not going home: glide back from where the finger left the app
+        let lift = self.overview.lift.take();
         let (dx, dy) = (self.navigation.last.x - from.x, self.navigation.last.y - from.y);
         if -dy >= SWIPE && -dy > dx.abs() {
             self.nav_home();
-        } else if dx.abs() >= SWIPE {
-            self.nav_back();
+        } else {
+            if let (Some((x, up)), Some(w)) = (lift, self.nav_top())
+                && let Some(loc) = self.space.element_location(&w)
+            {
+                let natural = crate::shell::outer_rect(&w, loc);
+                crate::shell::window_data(&w).borrow_mut().move_from =
+                    Some((lifted(natural, x, up), crate::launch::clock()));
+            }
+            if dx.abs() >= SWIPE {
+                self.nav_back();
+            }
         }
         true
     }
@@ -203,9 +317,13 @@ impl State {
     /// Swipe up: the app goes back to its icon like a closing one, but stays open
     /// (the dock brings it back).
     pub fn nav_home(&mut self) {
-        if let Some(window) = self.nav_top() {
-            self.minimize_to_icon(&window);
+        // the home screen, not the previous app: everything goes, the front one last
+        let wins = self.by_focus(false);
+        let Some((front, rest)) = wins.split_last() else { return };
+        for w in rest {
+            self.minimize_window(w);
         }
+        self.minimize_to_icon(front);
     }
 
     /// Sends the back message to the focused app (if it uses the protocol).
@@ -222,11 +340,45 @@ pub struct StripElement {
     inner: WaylandSurfaceRenderElement<GlesRenderer>,
     id: Id,
     geo: Rectangle<i32, Physical>,
+    src: Rectangle<f64, BufferCoords>,
+    /// Set for the handle: draws a pill contrasting with the pixels sampled.
+    pill: Option<GlesTexProgram>,
 }
 
 impl StripElement {
-    pub fn new(inner: WaylandSurfaceRenderElement<GlesRenderer>, geo: Rectangle<i32, Physical>) -> Self {
-        Self { inner, id: Id::new(), geo }
+    /// `window` is the app's visible area on screen: a buffer may also hold shadow
+    /// margins around it, whose last row is transparent.
+    pub fn new(
+        inner: WaylandSurfaceRenderElement<GlesRenderer>,
+        geo: Rectangle<i32, Physical>,
+        window: Rectangle<i32, Physical>,
+        scale: Scale<f64>,
+    ) -> Self {
+        let (all, s) = (inner.geometry(scale), inner.src());
+        let kx = s.size.w / all.size.w.max(1) as f64;
+        let ky = s.size.h / all.size.h.max(1) as f64;
+        let src = Rectangle::new(
+            (
+                s.loc.x + (window.loc.x - all.loc.x) as f64 * kx,
+                s.loc.y + (window.loc.y + window.size.h - 1 - all.loc.y) as f64 * ky,
+            )
+                .into(),
+            (window.size.w as f64 * kx, ky).into(),
+        );
+        Self { inner, id: Id::new(), geo, src, pill: None }
+    }
+
+    /// Samples the middle of the row only, so filtering can't bleed in its neighbours.
+    pub fn flat(mut self) -> Self {
+        self.src.loc.y += self.src.size.h * 0.5;
+        self.src.size.h *= 0.01;
+        self
+    }
+
+    /// The home indicator over the same row: dark on light apps, light on dark ones.
+    pub fn pill(mut self, program: GlesTexProgram) -> Self {
+        self.pill = Some(program);
+        self
     }
 }
 
@@ -241,8 +393,7 @@ impl Element for StripElement {
         self.geo.loc
     }
     fn src(&self) -> Rectangle<f64, BufferCoords> {
-        let s = self.inner.src();
-        Rectangle::new((s.loc.x, s.loc.y + s.size.h - 1.0).into(), (s.size.w, 1.0).into())
+        self.src
     }
     fn transform(&self) -> smithay::utils::Transform {
         self.inner.transform()
@@ -278,7 +429,27 @@ impl RenderElement<GlesRenderer> for StripElement {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&smithay::utils::user_data::UserDataMap>,
     ) -> Result<(), GlesError> {
-        RenderElement::<GlesRenderer>::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache)
+        let texture = match self.inner.texture() {
+            WaylandSurfaceTexture::Texture(t) => Some(t.size()),
+            _ => None,
+        };
+        let (Some(program), Some(t)) = (self.pill.clone(), texture) else {
+            if self.pill.is_some() {
+                return Ok(());
+            }
+            return RenderElement::<GlesRenderer>::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache);
+        };
+        let (w, h) = (t.w as f32, t.h as f32);
+        frame.override_default_tex_program(
+            program,
+            vec![
+                Uniform::new("uv", (src.loc.x as f32 / w, src.loc.y as f32 / h, src.size.w as f32 / w, src.size.h as f32 / h)),
+                Uniform::new("size", (dst.size.w as f32, dst.size.h as f32)),
+            ],
+        );
+        let result = RenderElement::<GlesRenderer>::draw(&self.inner, frame, src, dst, damage, &[], cache);
+        frame.clear_tex_program_override();
+        result
     }
     fn underlying_storage(&self, _: &mut GlesRenderer) -> Option<UnderlyingStorage<'_>> {
         None
@@ -288,7 +459,7 @@ impl RenderElement<GlesRenderer> for StripElement {
 /// Handle rectangle (logical, global) centred in `bar`.
 pub fn handle_rect(bar: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
     Rectangle::new(
-        (bar.loc.x + (bar.size.w - HANDLE.0) / 2, bar.loc.y + (bar.size.h - HANDLE.1) / 2 + 2).into(),
+        (bar.loc.x + (bar.size.w - HANDLE.0) / 2, bar.loc.y + bar.size.h - HANDLE.1 - 3).into(),
         HANDLE.into(),
     )
 }

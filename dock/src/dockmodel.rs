@@ -19,6 +19,11 @@ pub mod qobject {
         /// directRound, bgColor} entries scanned from
         /// ~/.VamoraSys/althyn/dock/contents/*.desktop, falling back to
         /// a single Settings entry if there's nothing there.
+        /// Height of the monocle navigation bar (0 when there is none).
+        #[qinvokable]
+        #[cxx_name = "navInset"]
+        fn nav_inset(self: &DockModel) -> i32;
+
         #[qinvokable]
         #[cxx_name = "getAppsJson"]
         fn get_apps_json(self: &DockModel) -> QString;
@@ -122,6 +127,11 @@ struct App {
 }
 
 impl qobject::DockModel {
+    pub fn nav_inset(&self) -> i32 {
+        althyn_common::navigation::start();
+        althyn_common::navigation::inset() as i32
+    }
+
     pub fn is_touch_device(&self) -> bool {
         althyn_common::shell::is_touch_form()
     }

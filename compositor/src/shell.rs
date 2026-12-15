@@ -21,6 +21,7 @@ use smithay::{
 };
 
 use crate::state::State;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 
 /// Compositor-side bookkeeping attached to every toplevel [`Window`].
 #[derive(Default)]
@@ -36,6 +37,8 @@ pub struct WindowData {
     pub last_rect: Option<Rectangle<i32, Logical>>,
     /// Minimized: parked far off-screen (still in the space, so every lookup
     /// keeps working) and not drawn, hit-tested or focused.
+    /// Shown as a monocle window (square, no decoration).
+    pub monocle: bool,
     pub minimized: bool,
     /// Where the window was before it was minimized.
     pub unminimized_loc: Option<Point<i32, Logical>>,
@@ -74,9 +77,34 @@ pub const OVERVIEW_ANIMATION: Duration = Duration::from_millis(320);
 pub struct Overview {
     pub open: bool,
     pub since: Option<Instant>,
+    /// Show it as recents (cards in a row) instead of a grid.
+    pub recents: bool,
+    /// Cards scrolled towards older apps.
+    pub scroll: usize,
+    /// Recents was opened from the home screen, so leaving it goes back there.
+    pub from_home: bool,
+    /// Finger travel of a swipe-up in progress: sideways, up.
+    pub lift: Option<(f64, f64)>,
 }
 
 impl Overview {
+    /// One cell per window, in the order given.
+    pub fn cells(&self, zone: Rectangle<i32, Logical>, wins: &[Window]) -> Vec<Rectangle<i32, Logical>> {
+        if !self.recents {
+            return crate::layout::overview_cells(zone, wins.len());
+        }
+        let seq = |w: &Window| window_data(w).borrow().focus_seq;
+        let width = if zone.size.h > zone.size.w { 70 } else { 55 };
+        let (w, h) = (zone.size.w * width / 100, zone.size.h * 70 / 100);
+        wins.iter()
+            .map(|win| {
+                let rank = wins.iter().filter(|o| seq(o) > seq(win)).count() as i32 - self.scroll as i32;
+                let x = zone.loc.x + (zone.size.w - w) / 2 - rank * (w + 24);
+                Rectangle::new((x, zone.loc.y + (zone.size.h - h) / 2).into(), (w, h).into())
+            })
+            .collect()
+    }
+
     pub fn set(&mut self, open: bool) {
         if self.open != open {
             self.open = open;
@@ -246,7 +274,7 @@ impl State {
             return Vec::new();
         };
         let wins = self.layout_windows();
-        let cells = crate::layout::overview_cells(zone, wins.len());
+        let cells = self.overview.cells(zone, &wins);
         wins.into_iter().zip(cells).collect()
     }
 
@@ -267,6 +295,26 @@ impl State {
             }
         }
         self.nav_send_insets();
+        // tiled on every side makes apps drop their own rounded corners and shadows
+        let monocle = mode == crate::config::WmMode::Monocle;
+        for w in &wins {
+            window_data(w).borrow_mut().monocle = monocle;
+            if let Some(t) = w.toplevel() {
+                t.with_pending_state(|s| {
+                    for side in [
+                        xdg_toplevel::State::TiledLeft,
+                        xdg_toplevel::State::TiledRight,
+                        xdg_toplevel::State::TiledTop,
+                        xdg_toplevel::State::TiledBottom,
+                    ] {
+                        if monocle { s.states.set(side); } else { s.states.unset(side); }
+                    }
+                });
+                if t.is_initial_configure_sent() {
+                    t.send_pending_configure();
+                }
+            }
+        }
         // master-stack: every window but the most recently focused one is a preview on the left
         let mut recent: Vec<&Window> = wins.iter().collect();
         recent.sort_by_key(|w| std::cmp::Reverse(window_data(w).borrow().focus_seq));
