@@ -30,7 +30,7 @@
 #   ./install.sh --dry-run       show what would happen, change nothing
 #
 # Binaries -> /usr/local/bin/ (althyn-dock, althyn-home, althyn-launcher,
-#             althyn-power, vamora-settings, althyn-bar, althyn-setup,
+#             althyn-power, althyn-error, vamora-settings, althyn-bar, althyn-setup,
 #             althyn-core (the compositor), althyn (the session runner),
 #             althyn-calc (when the sibling althyn-calc repo is present))
 # Anything installed under the previous names (vamora-dock, vamora-homescreen,
@@ -53,7 +53,7 @@ set -euo pipefail
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
-BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power vamora-settings althyn-bar althyn-setup)
+BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-setup)
 # Names used before the rename; removed from the install destination.
 LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu vamora-statusbar vamora-welcome vamora-compositor)
 

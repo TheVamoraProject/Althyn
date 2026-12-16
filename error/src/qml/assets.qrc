@@ -1,0 +1,7 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>assets/fonts/inter/Inter-Regular.ttf</file>
+        <file>assets/fonts/inter/Inter-SemiBold.ttf</file>
+    </qresource>
+</RCC>

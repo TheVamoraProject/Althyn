@@ -10,6 +10,15 @@
 # is just a plain fullscreen setup screen with no layer/space allocation,
 # so it never needs the flag — it auto-detects and runs the same either way.
 #
+# TV and watch (VamoraSys device.form_factor = tv / watch) are not a regular
+# desktop: no bar, home or dock, no first-run setup. Only the base layer runs
+# (X11: openbox + feh + picom, Wayland: althyn-core + swaybg) plus ONE
+# full-screen UI, installed separately on purpose:
+#   tv    -> althyn-tv     (X11: althyn-tv --run-x11)
+#   watch -> althyn-watch  (X11: althyn-watch --run-x11)
+# If that UI is not installed, althyn-error is shown instead (Open settings /
+# Log out). ALTHYN_FORM_FACTOR=tv|watch|... overrides the detection for testing.
+#
 # althyn-power is never autostarted here — it's the shutdown/restart
 # menu, invoked on demand (keybind/menu item), not part of session startup.
 
@@ -32,6 +41,7 @@ for arg in "$@"; do
       echo "Usage: althyn [--run-x11]"
       echo "  (no args)     Wayland session (althyn-core + swaybg)"
       echo "  --run-x11     X11 compat session (openbox + feh + picom)"
+      echo "  TV / watch devices run only althyn-tv / althyn-watch on top of that."
       exit 0
       ;;
   esac
@@ -44,6 +54,40 @@ mkdir -p "$RUNNER_DIR"
 
 FIRST_RUN=0
 [ -f "$FIRST_RUN_MARKER" ] || FIRST_RUN=1
+
+# Device form factor. VamoraSys is the source of truth (same as althyn-common);
+# no vamorasys or no answer means a normal desktop.
+form_factor() {
+  command -v vamorasys >/dev/null 2>&1 || { echo desktop; return; }
+  ff=$(vamorasys device get form_factor 2>/dev/null | sed '/^[[:space:]]*$/d' | tail -n 1 | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+  echo "${ff:-desktop}"
+}
+FORM_FACTOR="${ALTHYN_FORM_FACTOR:-$(form_factor)}"
+echo "althyn: form factor: $FORM_FACTOR"
+
+# KIOSK = the single full-screen UI that replaces bar + home + dock.
+KIOSK=""
+KIOSK_ERR_ARGS=""
+case "$FORM_FACTOR" in
+  tv)    KIOSK=althyn-tv ;;
+  watch) KIOSK=althyn-watch ;;
+esac
+if [ -n "$KIOSK" ] && ! command -v "$KIOSK" >/dev/null 2>&1; then
+  echo "althyn: '$KIOSK' is not installed — showing althyn-error instead."
+  KIOSK_ERR_ARGS="--title 'UI not installed' --message '$KIOSK is not installed on this $FORM_FACTOR. Install it, or change the device type in Settings.'"
+  KIOSK=althyn-error
+fi
+
+# Command line that starts the kiosk UI. $1 = 1 for X11 (adds --run-x11).
+kiosk_cmd() {
+  if [ "$KIOSK" = althyn-error ]; then
+    echo "althyn-error $KIOSK_ERR_ARGS"
+  elif [ "${1:-0}" -eq 1 ]; then
+    echo "$KIOSK --run-x11"
+  else
+    echo "$KIOSK"
+  fi
+}
 
 need() {
   command -v "$1" >/dev/null 2>&1 || {
@@ -69,10 +113,14 @@ if [ "$RUN_X11" -eq 1 ]; then
   need openbox-session
   need feh
   need picom
-  need althyn-setup
-  need althyn-bar
-  need althyn-home
-  need althyn-dock
+  if [ -n "$KIOSK" ]; then
+    need "$KIOSK"
+  else
+    need althyn-setup
+    need althyn-bar
+    need althyn-home
+    need althyn-dock
+  fi
 
   export XDG_SESSION_TYPE=x11
   export XDG_CURRENT_DESKTOP=Vamora
@@ -117,7 +165,10 @@ if [ "$RUN_X11" -eq 1 ]; then
 
   # First run: the welcome screen owns the display, so the bar and dock
   # only start after it finishes (nothing to reveal by touching the edges).
-  if [ "$FIRST_RUN" -eq 1 ]; then
+  if [ -n "$KIOSK" ]; then
+    # TV / watch: just the one full-screen UI.
+    eval "$(kiosk_cmd 1)" &
+  elif [ "$FIRST_RUN" -eq 1 ]; then
     ( althyn-setup; althyn-home --run-x11 & althyn-bar --run-x11 & althyn-dock --run-x11 & wait ) &
   else
     althyn-home --run-x11 &
@@ -131,10 +182,14 @@ else
   COMPOSITOR=althyn-core
   need "$COMPOSITOR"
   need swaybg
-  need althyn-setup
-  need althyn-bar
-  need althyn-home
-  need althyn-dock
+  if [ -n "$KIOSK" ]; then
+    need "$KIOSK"
+  else
+    need althyn-setup
+    need althyn-bar
+    need althyn-home
+    need althyn-dock
+  fi
 
   export XDG_SESSION_TYPE=wayland
   export XDG_CURRENT_DESKTOP=Vamora
@@ -152,7 +207,11 @@ else
     # inherit this shell's environment: hand them the compositor's display.
     echo 'command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE'
     echo "swaybg -i \"$WALLPAPER\" -m fill &"
-    if [ "$FIRST_RUN" -eq 1 ]; then
+    if [ -n "$KIOSK" ]; then
+      # TV / watch: just the one full-screen UI.
+      echo 'command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &'
+      echo "$(kiosk_cmd 0) &"
+    elif [ "$FIRST_RUN" -eq 1 ]; then
       # Welcome screen first: no status bar, no dock (so no bottom-edge
       # reveal either) until it finishes.
       echo 'command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &'
@@ -175,7 +234,8 @@ else
   fi
 fi
 
-touch "$FIRST_RUN_MARKER"
+# Only a desktop session runs the welcome screen, so only it counts as first run.
+[ -n "$KIOSK" ] || touch "$FIRST_RUN_MARKER"
 
 # Session ends when the WM exits
 wait "$WM_PID"

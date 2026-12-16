@@ -50,6 +50,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "althyn-error"
+version = "0.1.0"
+dependencies = [
+ "althyn-common",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+]
+
+[[package]]
 name = "althyn-home"
 version = "0.1.0"
 dependencies = [
