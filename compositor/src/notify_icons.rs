@@ -52,6 +52,112 @@ pub fn resolve_icon(icon: &str) -> Option<PathBuf> {
         .find(|p| p.exists())
 }
 
+/// Directories where `.desktop` files can live (system, local, Flatpak).
+fn desktop_dirs() -> Vec<PathBuf> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut dirs = vec![
+        PathBuf::from(&home).join(".local/share/applications"),
+        PathBuf::from("/usr/local/share/applications"),
+        PathBuf::from("/usr/share/applications"),
+        PathBuf::from("/var/lib/flatpak/exports/share/applications"),
+        PathBuf::from(&home).join(".local/share/flatpak/exports/share/applications"),
+    ];
+    dirs.dedup();
+    dirs
+}
+
+fn desktop_icon(text: &str) -> Option<String> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Icon="))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Resolves a desktop-entry id (with or without `.desktop`) through its `Icon=`.
+fn desktop_entry_icon(entry: &str) -> Option<PathBuf> {
+    let entry = entry.trim();
+    if entry.is_empty() || entry.contains('/') || entry.contains("..") {
+        return None;
+    }
+    let names = if entry.ends_with(".desktop") {
+        vec![entry.to_string()]
+    } else {
+        vec![format!("{entry}.desktop")]
+    };
+    for dir in desktop_dirs() {
+        for name in &names {
+            let path = dir.join(name);
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            if let Some(icon) = desktop_icon(&text)
+                && let Some(found) = resolve_icon(&icon)
+            {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+/// Icon hint (`desktop-entry`, ...) sent with a notification. Electron apps
+/// like Discord commonly leave `app_icon` empty and identify the app here.
+pub fn hint_icon(hints: &HashMap<String, zbus::zvariant::OwnedValue>) -> Option<PathBuf> {
+    for key in ["desktop-entry", "desktop_entry", "app-icon", "app_icon"] {
+        let Some(v) = hints.get(key) else { continue };
+        let Ok(s) = <String>::try_from(v.clone()) else { continue };
+        let s = s.trim();
+        if s.is_empty() {
+            continue;
+        }
+        if let Some(found) = resolve_icon(s).or_else(|| desktop_entry_icon(s)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Finds an app icon from its display name (`app_name`) when the notification
+/// has no usable `app_icon`: direct theme/pixmap lookup first, then `.desktop`
+/// entries whose `Name=` or `StartupWMClass=` matches.
+pub fn icon_for_app(app_name: &str) -> Option<PathBuf> {
+    let name = app_name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let lower = name.to_lowercase();
+    let compact: String = lower.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if let Some(found) = resolve_icon(name)
+        .or_else(|| resolve_icon(&lower))
+        .or_else(|| (!compact.is_empty() && compact != lower).then(|| resolve_icon(&compact)).flatten())
+        .or_else(|| desktop_entry_icon(&lower))
+        .or_else(|| desktop_entry_icon(&compact))
+    {
+        return Some(found);
+    }
+    for dir in desktop_dirs() {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            let matches = text.lines().any(|line| {
+                ["Name=", "StartupWMClass="].iter().any(|key| {
+                    line.strip_prefix(key)
+                        .is_some_and(|v| v.trim().eq_ignore_ascii_case(name))
+                })
+            });
+            if matches
+                && let Some(icon) = desktop_icon(&text)
+                && let Some(found) = resolve_icon(&icon)
+            {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
 /// The notification's picture: `image-path`, or `image-data` saved as a png in
 /// the runtime dir (so the status bar can show it too).
 pub fn hint_image(

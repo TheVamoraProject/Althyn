@@ -10,6 +10,7 @@ mod backend;
 mod sys;
 mod config;
 mod blur;
+mod capture;
 mod foreign_toplevel;
 mod grabs;
 mod handlers;

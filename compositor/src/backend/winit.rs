@@ -258,6 +258,15 @@ impl State {
                 }
             }
         };
+        // Screenshots / recordings: fulfil queued copies while the renderer is held.
+        crate::capture::process(
+            data.backend.renderer(),
+            &self.space,
+            &output,
+            &look,
+            &mut self.capture,
+            self.start_time.elapsed(),
+        );
         if let Some(damage) = damage {
             if let Err(err) = data.backend.submit(Some(&damage)) {
                 warn!("failed to submit the frame: {err}");

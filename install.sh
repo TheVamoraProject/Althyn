@@ -32,7 +32,7 @@
 # Binaries -> /usr/local/bin/ (althyn-dock, althyn-home, althyn-launcher,
 #             althyn-power, althyn-error, vamora-settings, althyn-bar, althyn-setup,
 #             althyn-core (the compositor), althyn (the session runner),
-#             althyn-calc (when the sibling althyn-calc repo is present))
+#             althyn-calc (only if already built in the sibling althyn-calc repo)
 # Anything installed under the previous names (vamora-dock, vamora-homescreen,
 # vamora-statusbar, ...) is removed so nothing stale is left on PATH.
 # Sessions -> /usr/share/xsessions/vamora.desktop
@@ -59,8 +59,8 @@ LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu 
 
 COMPOSITOR_BIN=althyn-core
 COMPOSITOR_DIR="$REPO_ROOT/compositor"
-# The calculator lives in its own repo next to Althyn; install it as
-# `althyn-calc` when that checkout is present.
+# The calculator lives in its own repo next to Althyn. It is not built here;
+# if a release binary already exists it is installed as `althyn-calc`.
 CALC_DIR="${ALTHYN_CALC_DIR:-$REPO_ROOT/../althyn-calc}"
 
 CHROOT_DIR=""
@@ -394,11 +394,8 @@ if [ "$WITH_COMPOSITOR" -eq 1 ]; then
 fi
 
 # ---- calculator ----
-if [ -f "$CALC_DIR/Cargo.toml" ] && [ "$SKIP_BUILD" -eq 0 ]; then
-  command -v cargo >/dev/null 2>&1 || die "cargo not found on PATH — can't build althyn-calc. Use --skip-build if target/release is already built."
-  info "building Althyn Calculator (althyn-calc)"
-  ( cd "$CALC_DIR" && run cargo build --release )
-fi
+# Built and installed from its own repository. Althyn only installs an
+# already-built binary when one is present; it never compiles the calculator.
 
 # ---- LayerShellQt ----
 if ! layer_shell_qt_present; then
@@ -442,12 +439,18 @@ CALC_BUILT="$CALC_DIR/target/release/vamora-calculator"
 if [ -x "$CALC_BUILT" ]; then
   put "$CALC_BUILT" "/usr/local/bin/althyn-calc" 755
 else
-  warn "Althyn Calculator is not built ($CALC_BUILT missing); the calculator key will not launch it."
+  note "Althyn Calculator is not built ($CALC_BUILT missing); install it from its own repository if you want the calculator key to launch it."
 fi
 put "runner/althyn" "/usr/local/bin/althyn" 755
 put "runner/althyn-startmenu" "/usr/local/bin/althyn-startmenu" 755
 put "runner/althyn-hotkey" "/usr/local/bin/althyn-hotkey" 755
 put "runner/althyn-screenshot" "/usr/local/bin/althyn-screenshot" 755
+put "runner/althyn-screenrecord" "/usr/local/bin/althyn-screenrecord" 755
+put "runner/wayland/portal/vamora-portals.conf" "/usr/share/xdg-desktop-portal/vamora-portals.conf" 644
+put "runner/wayland/portal/xdg-desktop-portal-wlr.conf" "/etc/xdg/xdg-desktop-portal-wlr/Vamora" 644
+for tool in grim wf-recorder; do
+  command -v "$tool" >/dev/null 2>&1 || note "$tool is not installed: screenshots / recording need it (sudo apt install grim wf-recorder xdg-desktop-portal-wlr xdg-desktop-portal-gtk pipewire wireplumber)"
+done
 
 info "installing session files"
 put "runner/x11/vamora.desktop" "/usr/share/xsessions/vamora.desktop" 644

@@ -187,7 +187,7 @@ fn frame_uniforms(radius: f32, tint: (f32, f32, f32)) -> Vec<Uniform<'static>> {
     frame_uniforms_full(radius, tint, [0.0; 4], 0.0, [0.0; 4])
 }
 
-fn frame_uniforms_full(radius: f32, tint: (f32, f32, f32), radii: [f32; 4], stroke: f32, rgba: [f32; 4]) -> Vec<Uniform<'static>> {
+pub(crate) fn frame_uniforms_full(radius: f32, tint: (f32, f32, f32), radii: [f32; 4], stroke: f32, rgba: [f32; 4]) -> Vec<Uniform<'static>> {
     frame_uniforms_blur(radius, tint, radii, stroke, rgba, 0.0)
 }
 
@@ -437,6 +437,17 @@ pub fn is_self_decorated(app_id: &str) -> bool {
         || id.starts_with("app.vamora.")
 }
 
+/// Only Althyn's own full-screen shell popups sit "over" the dock. Regular
+/// apps (calculator, settings, terminal, ...) must leave it auto-hideable so
+/// the bottom edge can always summon it back.
+pub fn hides_dock(app_id: &str) -> bool {
+    let id = app_id.to_ascii_lowercase();
+    matches!(
+        id.as_str(),
+        "althyn-power" | "althyn-error" | "althyn-launcher" | "althyn-setup"
+    ) || id.starts_with("service.vamora.althyn")
+}
+
 pub const OPEN_ANIMATION: Duration = Duration::from_millis(220);
 
 /// 0 → 1 over [`OPEN_ANIMATION`], ease-out.
@@ -577,10 +588,7 @@ pub fn scene_elements(
     // The dock hides itself (auto-hide) and is re-summoned from the bottom edge, so a
     // maximized app must not hide it here. Only Althyn's own full-screen popups
     // (power menu, ...) never sit under the dock.
-    let hide_dock = space.elements().next_back().is_some_and(|w| {
-        let id = app_id(w).to_ascii_lowercase();
-        id.starts_with("althyn-") || id.starts_with("service.vamora.althyn")
-    });
+    let hide_dock = space.elements().next_back().is_some_and(|w| hides_dock(&app_id(w)));
     // The screen behind an app that is opening or closing reacts: the home
     // screen zooms towards you, fades and dims, like iOS. 1.0 = fully "under"
     // an app; a floating window only pulses it.
@@ -661,9 +669,18 @@ pub fn scene_elements(
         }
     };
 
+    // The screen-capture permission card is the one thing above toasts.
+    let zone_rel = layer_map.non_exclusive_zone();
+    out.extend(crate::capture::prompt_layers(
+        renderer,
+        zone_rel,
+        scale,
+        dark,
+        frame_prog.clone(),
+    ));
+
     // Notification toasts sit above everything else.
     {
-        let zone_rel = layer_map.non_exclusive_zone();
         let mut toasts = crate::notify::TOASTS.lock().unwrap();
         for (i, toast) in toasts.iter_mut().enumerate() {
             let p = open_progress(Some(toast.shown_at), now);
@@ -704,13 +721,23 @@ pub fn scene_elements(
                 out.push(SceneElement::Title(el));
             }
             if let Some(fp) = frame_prog.clone() {
-                let tint = if dark { (0.15f32, 0.15f32, 0.17f32) } else { (1.0f32, 1.0f32, 1.0f32) };
+                let (tint, border) = if dark {
+                    ((0.15f32, 0.15f32, 0.17f32), [1.0f32, 1.0, 1.0, 0.09])
+                } else {
+                    ((1.0f32, 1.0f32, 1.0f32), [0.0f32, 0.0, 0.0, 0.08])
+                };
                 out.push(SceneElement::Frame(PixelShaderElement::new(
                     fp,
                     rect,
                     None,
                     p,
-                    frame_uniforms(18.0 * scale.x as f32, tint),
+                    frame_uniforms_full(
+                        18.0 * scale.x as f32,
+                        tint,
+                        [0.0; 4],
+                        scale.x as f32,
+                        border,
+                    ),
                     Kind::Unspecified,
                 )));
             }
@@ -1316,6 +1343,20 @@ mod tests {
         assert!(is_self_decorated("app.vamora.music"));
         assert!(!is_self_decorated("org.gnome.Calculator"));
         assert!(!is_self_decorated(""));
+    }
+
+    #[test]
+    fn only_fullscreen_shell_popups_hide_the_dock() {
+        assert!(hides_dock("althyn-power"));
+        assert!(hides_dock("Althyn-Error"));
+        assert!(hides_dock("althyn-launcher"));
+        assert!(hides_dock("althyn-setup"));
+        assert!(hides_dock("service.vamora.althyn.statusbar"));
+        // Normal apps leave the dock to its own auto-hide / bottom-edge reveal.
+        assert!(!hides_dock("althyn-calc"));
+        assert!(!hides_dock("vamora-settings"));
+        assert!(!hides_dock("org.gnome.Nautilus"));
+        assert!(!hides_dock(""));
     }
 
     #[test]

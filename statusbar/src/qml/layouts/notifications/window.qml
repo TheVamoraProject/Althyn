@@ -216,63 +216,102 @@ Window {
                             border.width: 1
                             border.color: notificationWindow.cBorder
 
-                            // App icon, or a coloured initial when there is none
+                            // Media on the left: sender picture with a small app
+                            // badge on its corner, or the app icon / initial alone.
                             Item {
                                 id: cardIcon
                                 anchors.left: parent.left
                                 anchors.leftMargin: 12
-                                anchors.top: parent.top
-                                anchors.topMargin: 13
-                                width: 32
-                                height: 32
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 44
+                                height: 44
 
+                                Image {
+                                    id: pic
+                                    anchors.fill: parent
+                                    visible: card.modelData.image !== "" && status === Image.Ready
+                                    source: card.modelData.image !== "" ? "file://" + card.modelData.image : ""
+                                    sourceSize.width: 132
+                                    sourceSize.height: 132
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    layer.enabled: true
+                                    layer.effect: OpacityMask {
+                                        maskSource: Rectangle { width: 44; height: 44; radius: 22 }
+                                    }
+                                }
                                 Image {
                                     id: iconImg
                                     anchors.fill: parent
-                                    visible: card.modelData.icon !== "" && status === Image.Ready
+                                    visible: !pic.visible && card.modelData.icon !== "" && status === Image.Ready
                                     source: card.modelData.icon !== "" ? "file://" + card.modelData.icon : ""
-                                    sourceSize.width: 96
-                                    sourceSize.height: 96
+                                    sourceSize.width: 132
+                                    sourceSize.height: 132
                                     fillMode: Image.PreserveAspectFit
                                     asynchronous: true
                                     layer.enabled: true
                                     layer.effect: OpacityMask {
-                                        maskSource: Rectangle { width: 32; height: 32; radius: notificationWindow.iconRadius(32) }
+                                        maskSource: Rectangle { width: 44; height: 44; radius: notificationWindow.iconRadius(44) }
                                     }
                                 }
                                 Rectangle {
+                                    id: fallbackIcon
                                     anchors.fill: parent
-                                    visible: !iconImg.visible
+                                    visible: !pic.visible && !iconImg.visible
                                     radius: notificationWindow.iconRadius(width)
                                     color: Qt.hsla((card.hue % 360) / 360, notificationWindow.isDark ? 0.45 : 0.55, notificationWindow.isDark ? 0.42 : 0.5, 1)
                                     Text {
                                         anchors.centerIn: parent
                                         text: card.modelData.app.length > 0 ? card.modelData.app.charAt(0).toUpperCase() : "!"
                                         color: "white"
-                                        font.pixelSize: 15
+                                        font.pixelSize: 18
                                         font.weight: Font.DemiBold
                                         font.family: "Inter"
                                     }
                                 }
-                            }
 
-                            // Picture (avatar / preview), if the app sent one
-                            Image {
-                                id: pic
-                                anchors.right: parent.right
-                                anchors.rightMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 44
-                                height: 44
-                                visible: card.modelData.image !== "" && status === Image.Ready
-                                source: card.modelData.image !== "" ? "file://" + card.modelData.image : ""
-                                sourceSize.width: 132
-                                sourceSize.height: 132
-                                fillMode: Image.PreserveAspectCrop
-                                asynchronous: true
-                                layer.enabled: true
-                                layer.effect: OpacityMask {
-                                    maskSource: Rectangle { width: 44; height: 44; radius: 9 }
+                                // App badge overlapping the avatar's bottom-right corner.
+                                Rectangle {
+                                    visible: pic.visible
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.rightMargin: -3
+                                    anchors.bottomMargin: -3
+                                    width: 22
+                                    height: 22
+                                    radius: 11
+                                    color: card.color
+
+                                    Image {
+                                        id: badgeImg
+                                        anchors.fill: parent
+                                        anchors.margins: 2
+                                        visible: card.modelData.icon !== "" && status === Image.Ready
+                                        source: card.modelData.icon !== "" ? "file://" + card.modelData.icon : ""
+                                        sourceSize.width: 72
+                                        sourceSize.height: 72
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                        layer.enabled: true
+                                        layer.effect: OpacityMask {
+                                            maskSource: Rectangle { width: 18; height: 18; radius: notificationWindow.iconRadius(18) }
+                                        }
+                                    }
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        anchors.margins: 2
+                                        visible: !badgeImg.visible
+                                        radius: notificationWindow.iconRadius(width)
+                                        color: Qt.hsla((card.hue % 360) / 360, notificationWindow.isDark ? 0.45 : 0.55, notificationWindow.isDark ? 0.42 : 0.5, 1)
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: card.modelData.app.length > 0 ? card.modelData.app.charAt(0).toUpperCase() : "!"
+                                            color: "white"
+                                            font.pixelSize: 9
+                                            font.weight: Font.DemiBold
+                                            font.family: "Inter"
+                                        }
+                                    }
                                 }
                             }
 
@@ -280,8 +319,8 @@ Window {
                                 id: textCol
                                 anchors.left: cardIcon.right
                                 anchors.leftMargin: 12
-                                anchors.right: pic.visible ? pic.left : parent.right
-                                anchors.rightMargin: pic.visible ? 10 : 12
+                                anchors.right: parent.right
+                                anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 3
 

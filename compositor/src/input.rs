@@ -81,6 +81,7 @@ impl State {
         // window but essential on real hardware. Everything else goes to the
         // focused client.
         let overview_open = self.overview.open;
+        let prompt_open = crate::capture::prompt_open();
         let vt = keyboard.input::<u32, _>(
             self,
             event.key_code(),
@@ -89,6 +90,9 @@ impl State {
             time,
             |_, modifiers, handle| {
                 let sym = handle.modified_sym().raw();
+                if sym == keysyms::KEY_Escape && key_state == KeyState::Pressed && prompt_open {
+                    return FilterResult::Intercept(u32::MAX - 1);
+                }
                 if sym == keysyms::KEY_Escape && key_state == KeyState::Pressed && overview_open {
                     return FilterResult::Intercept(u32::MAX);
                 }
@@ -105,10 +109,10 @@ impl State {
                         return FilterResult::Intercept(if modifiers.shift { WS_CARRY } else { WS_PLAIN } .wrapping_add_signed(step));
                     }
                 }
-                if crate::shortcut::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt) {
+                if crate::hotkeys::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt, modifiers.logo) {
                     return FilterResult::Intercept(0);
                 }
-                if crate::hotkeys::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt, modifiers.logo) {
+                if crate::shortcut::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt) {
                     return FilterResult::Intercept(0);
                 }
                 if key_state == KeyState::Pressed
@@ -120,6 +124,10 @@ impl State {
                 }
             },
         );
+        if vt == Some(u32::MAX - 1) {
+            self.capture_answer(false);
+            return;
+        }
         if let Some(code) = vt.filter(|c| (WS_PLAIN - 1..=WS_CARRY + 1).contains(c)) {
             let (carry, delta) = if code >= WS_CARRY - 1 { (true, code as i64 - WS_CARRY as i64) } else { (false, code as i64 - WS_PLAIN as i64) };
             self.step_workspace(delta as isize, carry);
@@ -259,6 +267,14 @@ impl State {
         let serial = SERIAL_COUNTER.next_serial();
         let button_state = event.state();
 
+        // Screen-capture permission card: modal, only its two buttons do anything.
+        if button_state == ButtonState::Pressed && crate::capture::prompt_open() {
+            if event.button_code() == 0x110 {
+                self.capture_prompt_press(pointer.current_location());
+            }
+            return;
+        }
+
         // Navigation bar (monocle): a press on it starts a swipe, release ends it.
         if button_state == ButtonState::Pressed {
             let pos = pointer.current_location();
@@ -396,6 +412,10 @@ impl State {
             return;
         };
 
+        if crate::capture::prompt_open() {
+            self.capture_prompt_press(location);
+            return;
+        }
         if self.nav_press(location, Some(i32::from(event.slot()) as u32)) {
             return;
         }
@@ -450,6 +470,21 @@ impl State {
                 time: Event::<I>::time(&event),
             },
         );
+    }
+
+    /// A click or tap while the screen-capture card is up.
+    fn capture_prompt_press(&mut self, pos: Point<f64, Logical>) {
+        // The card is drawn on every output, centred in that output's usable area.
+        let Some(output) = self.space.output_under(pos).next().cloned() else {
+            return;
+        };
+        let Some(geo) = self.space.output_geometry(&output) else {
+            return;
+        };
+        let zone = layer_map_for_output(&output).non_exclusive_zone();
+        if let Some(allow) = crate::capture::prompt_hit(zone, pos - geo.loc.to_f64()) {
+            self.capture_answer(allow);
+        }
     }
 
     //

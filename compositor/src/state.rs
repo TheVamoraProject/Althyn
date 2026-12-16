@@ -21,6 +21,8 @@ use smithay::{
         cursor_shape::CursorShapeManagerState,
         dmabuf::DmabufState,
         foreign_toplevel_list::ForeignToplevelListState,
+        image_capture_source::{ImageCaptureSourceState, OutputCaptureSourceState},
+        image_copy_capture::ImageCopyCaptureState,
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
         selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
@@ -116,9 +118,20 @@ pub struct State {
     /// wlr-foreign-toplevel-management (Dock / StatusBar window info).
     pub foreign_toplevel: crate::foreign_toplevel::ForeignToplevelState,
     pub navigation: crate::navigation::NavigationState,
+    /// Screenshots and screen recording: wlr-screencopy, ext-image-copy-capture,
+    /// and the queue of frames waiting for the render loop.
+    pub capture: crate::capture::CaptureState,
+    pub image_capture_source: ImageCaptureSourceState,
+    pub output_capture_source: OutputCaptureSourceState,
+    pub image_copy_capture: ImageCopyCaptureState,
     pub blur: crate::blur::BlurState,
     /// Layer surfaces that were already offered keyboard focus once.
     pub layer_focus_offered: Vec<WlSurface>,
+
+    /// libinput keyboards, kept alive so Caps/Num/Scroll Lock LEDs can be
+    /// updated when the xkb state changes (udev backend only).
+    #[cfg(feature = "udev")]
+    pub keyboard_leds: Vec<smithay::reexports::input::Device>,
 
     pub seat: Seat<Self>,
 }
@@ -135,6 +148,23 @@ fn xkb_config(cfg: &KeyboardConfig) -> XkbConfig<'_> {
         },
         ..Default::default()
     }
+}
+
+#[cfg(feature = "udev")]
+fn led_mask(state: smithay::input::keyboard::LedState) -> smithay::reexports::input::Led {
+    use smithay::reexports::input::Led;
+
+    let mut leds = Led::empty();
+    if state.num.unwrap_or(false) {
+        leds |= Led::NUMLOCK;
+    }
+    if state.caps.unwrap_or(false) {
+        leds |= Led::CAPSLOCK;
+    }
+    if state.scroll.unwrap_or(false) {
+        leds |= Led::SCROLLLOCK;
+    }
+    leds
 }
 
 impl State {
@@ -164,6 +194,9 @@ impl State {
         let foreign_toplevel = crate::foreign_toplevel::ForeignToplevelState::new(&dh);
         let navigation = crate::navigation::NavigationState::new(&dh);
         let blur = crate::blur::BlurState::new(&dh);
+        let capture = crate::capture::CaptureState::new(&dh);
+        let (image_capture_source, output_capture_source, image_copy_capture) =
+            crate::capture::install(&dh);
         let popups = PopupManager::default();
 
         // Clipboard + drag and drop, and the middle-click selection.
@@ -274,9 +307,50 @@ impl State {
             foreign_toplevel_list,
             foreign_toplevel,
             navigation,
+            capture,
+            image_capture_source,
+            output_capture_source,
+            image_copy_capture,
             blur,
             layer_focus_offered: Vec::new(),
+            #[cfg(feature = "udev")]
+            keyboard_leds: Vec::new(),
             seat,
+        }
+    }
+
+    /// Keeps a physical keyboard so its LEDs can follow the xkb state. The
+    /// current state is applied immediately: a hot-plugged keyboard then shows
+    /// the correct Caps/Num Lock lights without waiting for the next toggle.
+    #[cfg(feature = "udev")]
+    pub fn track_keyboard_leds(&mut self, mut device: smithay::reexports::input::Device) {
+        use smithay::reexports::input::{DeviceCapability, Led};
+
+        if !device.has_capability(DeviceCapability::Keyboard) {
+            return;
+        }
+        let leds = self
+            .seat
+            .get_keyboard()
+            .map(|keyboard| led_mask(keyboard.led_state()))
+            .unwrap_or_else(Led::empty);
+        device.led_update(leds);
+        self.keyboard_leds.retain(|known| known != &device);
+        self.keyboard_leds.push(device);
+    }
+
+    #[cfg(feature = "udev")]
+    pub fn untrack_keyboard_leds(&mut self, device: &smithay::reexports::input::Device) {
+        self.keyboard_leds.retain(|known| known != device);
+    }
+
+    /// Applies a new xkb LED state to every tracked keyboard. Smithay calls
+    /// this whenever Caps/Num/Scroll Lock changes (and when the keymap does).
+    #[cfg(feature = "udev")]
+    pub fn apply_keyboard_leds(&mut self, state: smithay::input::keyboard::LedState) {
+        let leds = led_mask(state);
+        for device in &mut self.keyboard_leds {
+            device.led_update(leds);
         }
     }
 

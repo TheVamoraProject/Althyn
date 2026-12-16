@@ -279,7 +279,9 @@ impl Server {
             t if t > 0 => Some(Duration::from_millis(t as u64)),
             _ => (!critical).then_some(DEFAULT_TIMEOUT),
         };
-        let icon = notify_icons::resolve_icon(&app_icon);
+        let icon = notify_icons::resolve_icon(&app_icon)
+            .or_else(|| notify_icons::hint_icon(&hints))
+            .or_else(|| notify_icons::icon_for_app(&app_name));
         let image = notify_icons::hint_image(&hints, id);
         let n = Notification { id, app: app_name, summary, body: strip_markup(&body), timeout, icon, image };
         let _ = self.tx.send(Msg::Notify(n));
@@ -366,31 +368,55 @@ pub fn rasterize(key: &TextKey) -> Vec<u8> {
     let fg: [f32; 3] = if key.dark { [0.957, 0.957, 0.965] } else { [0.094, 0.094, 0.106] };
     let muted: [f32; 3] = if key.dark { [0.631, 0.631, 0.667] } else { [0.322, 0.322, 0.357] };
 
-    // app icon, or a coloured initial when there is none
-    let icon_px = (40 * key.scale) as u32;
-    let (ix, iy) = (16 * key.scale, 22 * key.scale);
-    let icon = key.icon.as_deref().and_then(|p| notify_icons::load_square(p, icon_px));
-    match icon {
-        Some(img) => c.blit(&img, ix, iy, (11 * key.scale) as f32),
-        None => c.avatar(&key.app, ix, iy, icon_px as i32, key.dark),
-    }
+    let icon_px = (40 * key.scale).max(1) as u32;
+    let avatar_px = (48 * key.scale).max(1) as u32;
+    let badge_px = (22 * key.scale).max(1) as u32;
+    let image = key.image.as_deref().and_then(|p| notify_icons::load_square(p, avatar_px));
+    let app_icon = key.icon.as_deref().and_then(|p| {
+        notify_icons::load_square(p, if image.is_some() { badge_px } else { icon_px })
+    });
 
-    // picture on the right
-    let mut right = w as f32 - 18.0 * sc;
-    if let Some(path) = key.image.as_deref() {
-        let px = (56 * key.scale) as u32;
-        if let Some(img) = notify_icons::load_square(path, px) {
-            let x = w - 16 * key.scale - px as i32;
-            c.blit(&img, x, 14 * key.scale, (10 * key.scale) as f32);
-            right = x as f32 - 12.0 * sc;
+    // Media on the left: the sender/album picture is the main square (like a
+    // chat avatar) with the app's icon as a small badge on its corner. Without
+    // a picture, the app icon (or coloured initial) takes its place.
+    let pad = if let Some(img) = image {
+        let ix = (16.0 * sc) as i32;
+        let iy = ((TOAST_H as f32 - 48.0) * 0.5 * sc) as i32;
+        c.blit(&img, ix, iy, 24.0 * sc);
+
+        let badge = 22.0 * sc;
+        let bx = 16.0 * sc + 48.0 * sc - badge + 4.0 * sc;
+        let by = ((TOAST_H as f32 - 48.0) * 0.5 + 48.0) * sc - badge + 4.0 * sc;
+        let ring = 3.0 * sc;
+        // The ring matches the card tint so the badge reads as a crisp cutout.
+        let backing = if key.dark { [0.15, 0.15, 0.17] } else { [1.0, 1.0, 1.0] };
+        c.rounded_rect(
+            (bx - ring).round() as i32,
+            (by - ring).round() as i32,
+            (badge + 2.0 * ring).round() as i32,
+            (badge + 2.0 * ring).round() as i32,
+            badge * 0.5 + ring,
+            backing,
+            1.0,
+        );
+        match app_icon {
+            Some(icon) => c.blit(&icon, bx.round() as i32, by.round() as i32, badge * 0.5),
+            None => c.avatar(&key.app, bx.round() as i32, by.round() as i32, badge.round() as i32, key.dark),
         }
-    }
+        16.0 * sc + 48.0 * sc + 12.0 * sc
+    } else {
+        let ix = (16.0 * sc) as i32;
+        let iy = (22.0 * sc) as i32;
+        match app_icon {
+            Some(icon) => c.blit(&icon, ix, iy, 11.0 * sc),
+            None => c.avatar(&key.app, ix, iy, icon_px as i32, key.dark),
+        }
+        68.0 * sc
+    };
 
-    let pad = 68.0 * sc;
-    draw_text(&mut c, &key.app.to_uppercase(), pad, 25.0 * sc, 10.5 * sc, muted, 1.0, right);
-    draw_text(&mut c, &key.summary, pad, 45.0 * sc, 14.5 * sc, fg, 1.0, right);
+    let right = w as f32 - 16.0 * sc;
 
-    // body: up to two lines, wrapped on spaces
+    // Body: up to two lines, wrapped on spaces.
     let px = 12.5 * sc;
     let mut lines: Vec<String> = Vec::new();
     let mut cur = String::new();
@@ -406,10 +432,19 @@ pub fn rasterize(key: &TextKey) -> Vec<u8> {
     if !cur.is_empty() {
         lines.push(cur);
     }
+
+    // Centre the text block vertically based on how many body lines it has.
+    let (app_y, sum_y, body_y) = match lines.len() {
+        0 => (33.0, 53.0, 0.0),
+        1 => (28.0, 48.0, 64.0),
+        _ => (24.0, 44.0, 60.0),
+    };
+    draw_text(&mut c, &key.app.to_uppercase(), pad, app_y * sc, 10.5 * sc, muted, 1.0, right);
+    draw_text(&mut c, &key.summary, pad, sum_y * sc, 14.5 * sc, fg, 1.0, right);
     for (i, line) in lines.iter().take(2).enumerate() {
         let more = i == 1 && lines.len() > 2;
         let text = if more { format!("{line}…") } else { line.clone() };
-        draw_text(&mut c, &text, pad, (62.0 + 15.0 * i as f32) * sc, px, muted, 1.0, right);
+        draw_text(&mut c, &text, pad, (body_y + 15.0 * i as f32) * sc, px, muted, 1.0, right);
     }
     c.into_argb()
 }

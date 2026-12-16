@@ -1,7 +1,24 @@
 #!/bin/sh
-# Placeholder for Althyn's screenshot tool, invoked by the Print Screen key.
-# Real capture will replace this later; log calls so the key can be verified.
-state="${XDG_STATE_HOME:-$HOME/.local/state}/althyn"
-mkdir -p "$state" 2>/dev/null || true
-printf '%s althyn-screenshot called\n' "$(date '+%Y-%m-%d %H:%M:%S')" >> "$state/screenshot.log" 2>/dev/null || true
-exit 0
+# Takes a screenshot into ~/Pictures/Screenshots. Run by the Print Screen key
+# (through althyn-hotkey). On Wayland, grim run from here does not show the
+# compositor's permission card (see compositor/src/capture.rs).
+dir="${XDG_PICTURES_DIR:-$HOME/Pictures}/Screenshots"
+mkdir -p "$dir" || exit 1
+file="$dir/$(date +%F_%H-%M-%S).png"
+
+if [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  grim "$file"
+elif command -v scrot >/dev/null 2>&1; then
+  scrot "$file"
+else
+  import -window root "$file"
+fi
+
+if [ -s "$file" ]; then
+  command -v notify-send >/dev/null 2>&1 &&
+    notify-send -a Althyn "Screenshot saved" "${file##*/}"
+  exit 0
+fi
+command -v notify-send >/dev/null 2>&1 &&
+  notify-send -a Althyn "Screenshot failed" "Is grim (Wayland) or scrot (X11) installed?"
+exit 1

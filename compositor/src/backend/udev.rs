@@ -303,13 +303,20 @@ pub fn init(
     let libinput_backend = LibinputInputBackend::new(libinput.clone());
     handle
         .insert_source(libinput_backend, |mut event, _, state| {
-            if let InputEvent::DeviceAdded { device } = &mut event {
-                // Sensible touchpad defaults; everything else is left to libinput.
-                if device.has_capability(DeviceCapability::Pointer)
-                    && device.config_tap_finger_count() > 0
-                {
-                    let _ = device.config_tap_set_enabled(true);
+            match &mut event {
+                InputEvent::DeviceAdded { device } => {
+                    // Sensible touchpad defaults; everything else is left to libinput.
+                    if device.has_capability(DeviceCapability::Pointer)
+                        && device.config_tap_finger_count() > 0
+                    {
+                        let _ = device.config_tap_set_enabled(true);
+                    }
+                    // Keep keyboards around so Caps/Num Lock LEDs can be driven
+                    // from the xkb state (Smithay reports it via led_state_changed).
+                    state.track_keyboard_leds(device.clone());
                 }
+                InputEvent::DeviceRemoved { device } => state.untrack_keyboard_leds(device),
+                _ => {}
             }
             state.process_input_event(event);
         })
@@ -764,6 +771,8 @@ impl State {
                 config,
                 overview,
                 layout_mode,
+                capture,
+                start_time,
                 ..
             } = self;
             let Backend::Udev(data) = backend else { return };
@@ -861,15 +870,11 @@ impl State {
                 }
             }
 
+            let look = crate::render::WmLook::new(config, overview, *layout_mode);
             elements.extend(
-                crate::render::scene_elements(
-                    renderer,
-                    space,
-                    &output,
-                    &crate::render::WmLook::new(config, overview, *layout_mode),
-                )
-                .into_iter()
-                .map(OutputElement::Scene),
+                crate::render::scene_elements(renderer, space, &output, &look)
+                    .into_iter()
+                    .map(OutputElement::Scene),
             );
 
             let rendered = match surface.compositor.render_frame(
@@ -899,6 +904,18 @@ impl State {
                     None
                 }
             };
+
+            // Screenshots / recordings: fulfil queued copies from this frame's
+            // renderer, after the screen frame was drawn.
+            crate::capture::process(
+                renderer,
+                space,
+                &output,
+                &look,
+                capture,
+                start_time.elapsed(),
+            );
+
             (output, rendered)
         };
 

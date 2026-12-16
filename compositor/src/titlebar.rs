@@ -200,6 +200,23 @@ impl Canvas {
         }
     }
 
+    // Rounded fill, same signed-distance coverage as `blit`.
+    pub fn rounded_rect(&mut self, x: i32, y: i32, w: i32, h: i32, radius: f32, rgb: [f32; 3], alpha: f32) {
+        let r = radius.min(w as f32 / 2.0).min(h as f32 / 2.0);
+        let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+        for py in 0..h {
+            for px in 0..w {
+                let fx = px as f32 + 0.5 - cx;
+                let fy = py as f32 + 0.5 - cy;
+                let qx = fx.abs() - (cx - r);
+                let qy = fy.abs() - (cy - r);
+                let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                self.blend(x + px, y + py, rgb, cov * alpha);
+            }
+        }
+    }
+
     /// Round coloured badge with the app's initial (no icon available).
     pub fn avatar(&mut self, name: &str, x: i32, y: i32, size: i32, dark: bool) {
         let hash = name.chars().fold(7u32, |h, c| (h * 31 + c as u32) % 360);

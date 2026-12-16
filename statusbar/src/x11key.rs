@@ -18,6 +18,8 @@ const SPACE: u32 = 0x20;
 
 /// X11 keycode of the physical P key (evdev KEY_P = 25, X11 adds 8).
 const X11_KEY_P: u32 = 33;
+/// X11 keycode of the Copilot key (evdev KEY_F23 = 193, X11 adds 8).
+const X11_KEY_COPILOT: u32 = 201;
 
 /// Media/function keys handled by the shared `althyn-hotkey` helper.
 fn media_action(sym: u32, code: u32, super_down: bool, ctrl_down: bool, alt_down: bool) -> Option<&'static str> {
@@ -31,6 +33,8 @@ fn media_action(sym: u32, code: u32, super_down: bool, ctrl_down: bool, alt_down
         0xff61 | 0xff15 => "screenshot", // Print / Sys_Req
         0x1008_ff1d => "calculator",
         0x1008_ff59 | 0x1008_11af | 0x1008_10f5 => "screen-cast", // XF86Display / DisplayToggle / DisplayOff
+        // Copilot is a physical key (Super+Shift+F23), so match its keycode.
+        _ if code == X11_KEY_COPILOT => "copilot",
         // Dell Fn+F8 arrives as Super+P (Windows' display-switch shortcut).
         _ if (code == X11_KEY_P || matches!(sym, 0x70 | 0x50)) && super_down && !ctrl_down && !alt_down => "screen-cast",
         _ => return None,
@@ -182,6 +186,7 @@ mod tests {
         assert_eq!(media_action(0xff15, 107, false, false, false), Some("screenshot"));
         assert_eq!(media_action(0x1008_ff1d, 0, false, false, false), Some("calculator"));
         assert_eq!(media_action(0x1008_ff59, 0, false, false, false), Some("screen-cast"));
+        assert_eq!(media_action(0xffd5, X11_KEY_COPILOT, true, false, false), Some("copilot"));
     }
 
     #[test]

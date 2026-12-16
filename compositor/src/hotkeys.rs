@@ -27,6 +27,7 @@ pub enum Action {
     BrightnessDown,
     Screenshot,
     Calculator,
+    Copilot,
     ScreenCast,
 }
 
@@ -41,6 +42,7 @@ impl Action {
             Self::BrightnessDown => "brightness-down",
             Self::Screenshot => "screenshot",
             Self::Calculator => "calculator",
+            Self::Copilot => "copilot",
             Self::ScreenCast => return None,
         })
     }
@@ -59,6 +61,9 @@ impl Action {
 
 /// XKB keycode of the physical P key (evdev KEY_P = 25, xkb adds 8).
 const XKB_KEY_P: u32 = 33;
+/// XKB keycode of the Copilot key. Firmware sends Super+Shift+F23, so the
+/// physical keycode is matched instead of the layout-dependent symbol.
+const XKB_KEY_COPILOT: u32 = 201;
 
 fn is_p_key(sym: u32, code: u32) -> bool {
     code == XKB_KEY_P || matches!(sym, keysyms::KEY_p | keysyms::KEY_P)
@@ -77,6 +82,7 @@ fn action_for(sym: u32, code: u32, ctrl: bool, alt: bool, logo: bool) -> Option<
         keysyms::KEY_XF86Display
         | KEY_XF86_DISPLAY_TOGGLE
         | KEY_XF86_DISPLAY_OFF => Action::ScreenCast,
+        _ if code == XKB_KEY_COPILOT => Action::Copilot,
         _ if is_p_key(sym, code) && logo && !ctrl && !alt => {
             // Dell Fn+F8: the firmware emits Super+P (Windows' "Project" shortcut).
             Action::ScreenCast
@@ -112,11 +118,12 @@ static HELD: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// reach the focused client.
 pub fn on_key(sym: u32, code: u32, pressed: bool, ctrl: bool, alt: bool, logo: bool) -> bool {
     let chord = is_p_key(sym, code);
+    let copilot = code == XKB_KEY_COPILOT;
     if !pressed {
         if chord {
             return CAST_CHORD_DOWN.swap(false, Ordering::Relaxed);
         }
-        if is_standalone_key(sym) {
+        if copilot || is_standalone_key(sym) {
             HELD.lock().unwrap().retain(|k| *k != sym);
             return true;
         }
@@ -148,6 +155,10 @@ pub fn on_key(sym: u32, code: u32, pressed: bool, ctrl: bool, alt: bool, logo: b
 }
 
 fn dispatch(action: Action) {
+    if let Some((summary, body)) = missing_message(action) {
+        crate::notify::toast(summary, body);
+        return;
+    }
     if let Some(arg) = action.helper_arg() {
         std::thread::spawn(move || {
             let result = Command::new("althyn-hotkey")
@@ -167,6 +178,41 @@ fn dispatch(action: Action) {
     }
 }
 
+fn command_available(name: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(path) = std::env::var_os("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path).any(|dir| {
+        let candidate = dir.join(name);
+        candidate.is_file()
+            && candidate
+                .metadata()
+                .map(|meta| meta.permissions().mode() & 0o111 != 0)
+                .unwrap_or(false)
+    })
+}
+
+/// Toast shown instead of launching a key's program when that program is not
+/// installed. The helper repeats the check for the X11 session.
+fn missing_message(action: Action) -> Option<(&'static str, &'static str)> {
+    match action {
+        Action::Screenshot if !command_available("althyn-screenshot") => {
+            Some(("Screenshot", "Screenshot tool is not installed"))
+        }
+        Action::Calculator
+            if !command_available("althyn-calc") && !command_available("vamora-calculator") =>
+        {
+            Some(("Calculator", "Calculator is not installed"))
+        }
+        Action::Copilot if !command_available("vamora-ai") => {
+            Some(("Vamora AI", "Vamora AI is not installed yet"))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +229,10 @@ mod tests {
         assert_eq!(action_for(keysyms::KEY_XF86Calculator, 0, false, false, false), Some(Action::Calculator));
         assert_eq!(action_for(keysyms::KEY_XF86Display, 0, false, false, false), Some(Action::ScreenCast));
         assert_eq!(action_for(KEY_XF86_DISPLAY_TOGGLE, 0, false, false, false), Some(Action::ScreenCast));
+        // The Copilot key is recognised by physical keycode, whatever the layout
+        // calls that key (firmware sends Super+Shift+F23).
+        assert_eq!(action_for(keysyms::KEY_F23, XKB_KEY_COPILOT, false, false, true), Some(Action::Copilot));
+        assert_eq!(action_for(0, XKB_KEY_COPILOT, false, false, false), Some(Action::Copilot));
     }
 
     #[test]
