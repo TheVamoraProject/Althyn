@@ -181,6 +181,8 @@ impl State {
         let start_time = Instant::now();
         let dh = display.handle();
         let config = Config::load_initial();
+        let [min, max, close] = config.buttons;
+        crate::titlebar::set_buttons(min, max, close);
         let config_mode = config.wm_mode;
 
         // Protocols needed for displaying windows.
@@ -383,6 +385,8 @@ impl State {
             info!(mode = ?new.focus_mode, "focus mode updated");
         }
         let old_mode = self.config.wm_mode;
+        let [min, max, close] = new.buttons;
+        crate::titlebar::set_buttons(min, max, close);
         self.config = new;
         if self.config.wm_mode != old_mode {
             info!(mode = ?self.config.wm_mode, "window mode updated");

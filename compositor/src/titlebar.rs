@@ -9,7 +9,7 @@
 //! the maximize / close glyphs) and cached per window until something it shows
 //! changes.
 
-use std::sync::{OnceLock, atomic::{AtomicBool, Ordering}};
+use std::sync::{OnceLock, atomic::{AtomicBool, AtomicU8, Ordering}};
 
 use ab_glyph::{Font, FontVec, PxScale, ScaleFont};
 use smithay::{
@@ -102,6 +102,7 @@ pub fn strip_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<i32, L
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Bar,
+    Minimize,
     Maximize,
     Close,
 }
@@ -109,10 +110,33 @@ pub enum Part {
 const BUTTON_W: i32 = 34;
 const RIGHT_PAD: i32 = 10;
 
-/// Centres of the (maximize, close) buttons, relative to the strip.
-fn button_centers(strip_w: i32) -> (i32, i32) {
-    let close = strip_w - RIGHT_PAD - BUTTON_W / 2;
-    (close - BUTTON_W, close)
+/// Which buttons are shown (`wm.button_*`), as bits.
+pub const MINIMIZE: u8 = 1;
+pub const MAXIMIZE: u8 = 2;
+pub const CLOSE: u8 = 4;
+static BUTTONS: AtomicU8 = AtomicU8::new(MINIMIZE | MAXIMIZE | CLOSE);
+
+pub fn set_buttons(minimize: bool, maximize: bool, close: bool) {
+    let mask = (minimize as u8 * MINIMIZE) | (maximize as u8 * MAXIMIZE) | (close as u8 * CLOSE);
+    BUTTONS.store(mask, Ordering::Relaxed);
+}
+
+pub fn buttons() -> u8 {
+    BUTTONS.load(Ordering::Relaxed)
+}
+
+/// The visible buttons and their centres relative to the strip, right to left.
+/// A hidden button leaves no gap.
+fn button_centers(strip_w: i32, mask: u8) -> Vec<(Part, i32)> {
+    let mut x = strip_w - RIGHT_PAD - BUTTON_W / 2;
+    let mut out = Vec::new();
+    for (bit, part) in [(CLOSE, Part::Close), (MAXIMIZE, Part::Maximize), (MINIMIZE, Part::Minimize)] {
+        if mask & bit != 0 {
+            out.push((part, x));
+            x -= BUTTON_W;
+        }
+    }
+    out
 }
 
 pub fn part_at(window: &Window, loc: Point<i32, Logical>, pos: Point<f64, Logical>) -> Option<Part> {
@@ -122,14 +146,10 @@ pub fn part_at(window: &Window, loc: Point<i32, Logical>, pos: Point<f64, Logica
         return None;
     }
     let x = p.x - strip.loc.x;
-    let (max_c, close_c) = button_centers(strip.size.w);
-    Some(if (x - close_c).abs() <= BUTTON_W / 2 {
-        Part::Close
-    } else if (x - max_c).abs() <= BUTTON_W / 2 {
-        Part::Maximize
-    } else {
-        Part::Bar
-    })
+    let hit = button_centers(strip.size.w, buttons())
+        .into_iter()
+        .find(|(_, c)| (x - c).abs() <= BUTTON_W / 2);
+    Some(hit.map_or(Part::Bar, |(part, _)| part))
 }
 
 //
@@ -144,6 +164,7 @@ pub struct Key {
     pub dark: bool,
     pub active: bool,
     pub maximized: bool,
+    pub buttons: u8,
 }
 
 fn font() -> Option<&'static FontVec> {
@@ -291,31 +312,36 @@ pub fn rasterize(key: &Key) -> Vec<u8> {
     let fg: [f32; 3] = if key.dark { [0.894, 0.894, 0.906] } else { [0.094, 0.094, 0.106] };
     let alpha = if key.active { 1.0 } else { 0.55 };
 
-    // Title
-    let (max_c, _) = button_centers(key.width);
-    let limit = ((max_c - BUTTON_W / 2 - 12) as f32) * s;
-    let baseline = h as f32 / 2.0 + 13.5 * s * 0.36;
-    draw_text(&mut c, &key.title, 16.0 * s, baseline, 13.5 * s, fg, alpha, limit);
+    let buttons = button_centers(key.width, key.buttons);
 
-    // Buttons
-    let (max_c, close_c) = button_centers(key.width);
+    // Title
+    let right = buttons.last().map_or(key.width - 16, |(_, c)| c - BUTTON_W / 2 - 12);
+    let baseline = h as f32 / 2.0 + 13.5 * s * 0.36;
+    draw_text(&mut c, &key.title, 16.0 * s, baseline, 13.5 * s, fg, alpha, right as f32 * s);
+
     let cy = h as f32 / 2.0;
     let t = 1.6 * s;
     let r = 5.0 * s;
-    let cx = close_c as f32 * s;
-    c.line((cx - r, cy - r), (cx + r, cy + r), t, fg, alpha);
-    c.line((cx - r, cy + r), (cx + r, cy - r), t, fg, alpha);
-    let mx = max_c as f32 * s;
-    if key.maximized {
-        // restore: two overlapping squares
-        let q = 4.0 * s;
-        let o = 1.8 * s;
-        rect_outline(&mut c, mx - q - o * 0.0, cy - q + o, mx + q - o * 2.0 + o, cy + q + o, t, fg, alpha);
-        c.line((mx - q + o, cy - q + o), (mx - q + o, cy - q - o * 0.2), t, fg, alpha);
-        c.line((mx - q + o, cy - q - o * 0.2), (mx + q + o, cy - q - o * 0.2), t, fg, alpha);
-        c.line((mx + q + o, cy - q - o * 0.2), (mx + q + o, cy + q - o), t, fg, alpha);
-    } else {
-        rect_outline(&mut c, mx - r, cy - r, mx + r, cy + r, t, fg, alpha);
+    for (part, center) in buttons {
+        let x = center as f32 * s;
+        match part {
+            Part::Close => {
+                c.line((x - r, cy - r), (x + r, cy + r), t, fg, alpha);
+                c.line((x - r, cy + r), (x + r, cy - r), t, fg, alpha);
+            }
+            Part::Minimize => c.line((x - r, cy), (x + r, cy), t, fg, alpha),
+            Part::Maximize if key.maximized => {
+                // restore: two overlapping squares
+                let q = 4.0 * s;
+                let o = 1.8 * s;
+                rect_outline(&mut c, x - q, cy - q + o, x + q - o, cy + q + o, t, fg, alpha);
+                c.line((x - q + o, cy - q + o), (x - q + o, cy - q - o * 0.2), t, fg, alpha);
+                c.line((x - q + o, cy - q - o * 0.2), (x + q + o, cy - q - o * 0.2), t, fg, alpha);
+                c.line((x + q + o, cy - q - o * 0.2), (x + q + o, cy + q - o), t, fg, alpha);
+            }
+            Part::Maximize => rect_outline(&mut c, x - r, cy - r, x + r, cy + r, t, fg, alpha),
+            Part::Bar => {}
+        }
     }
 
     c.into_argb()
@@ -384,4 +410,18 @@ fn hsl(h: f32, s: f32, l: f32) -> [f32; 3] {
         _ => (c, 0.0, x),
     };
     [r + m, g + m, b + m]
+}
+
+#[cfg(test)]
+mod button_tests {
+    use super::*;
+
+    #[test]
+    fn hidden_buttons_leave_no_gap() {
+        let all = button_centers(400, MINIMIZE | MAXIMIZE | CLOSE);
+        assert_eq!(all, [(Part::Close, 373), (Part::Maximize, 339), (Part::Minimize, 305)]);
+        assert_eq!(button_centers(400, MINIMIZE | CLOSE), [(Part::Close, 373), (Part::Minimize, 339)]);
+        assert_eq!(button_centers(400, MINIMIZE), [(Part::Minimize, 373)]);
+        assert!(button_centers(400, 0).is_empty());
+    }
 }

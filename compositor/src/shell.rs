@@ -704,6 +704,7 @@ impl State {
         };
         match part {
             Part::Close => toplevel.send_close(),
+            Part::Minimize => self.minimize_to_icon(&window),
             Part::Maximize => toggle_max(self),
             Part::Bar => {
                 let now = Instant::now();

@@ -13,6 +13,7 @@
 //! | `wm.window_effects`  | `true` / `false`  | true    |
 //! | `wm.mode`            | `monocle` / `master-stack` / `stacking` / `tiling` / `overview` | stacking |
 //! | `wm.corner_radius_top_left` / `_top_right` / `_bottom_left` / `_bottom_right` | px, >= 0 | 12 |
+//! | `wm.button_minimize` / `_maximize` / `_close` | `true` / `false` | true |
 //! | `wm.stroke`          | `0` / `1`         | 0       |
 //! | `wm.stroke_color`    | `#RRGGBB[AA]` (also `#RGB[A]`) | #7dd3fc |
 //! | `wm.stroke_size`     | px, >= 0          | 1       |
@@ -139,6 +140,8 @@ pub struct Config {
     pub icon_radius: u32,
     /// `wm.stroke` / `wm.stroke_color` / `wm.stroke_size`: window outline.
     pub stroke: bool,
+    /// `wm.button_*`: minimize, maximize, close shown in the titlebar.
+    pub buttons: [bool; 3],
     pub stroke_color: [u8; 4],
     pub stroke_size: u32,
     /// `appearance.theme == "dark"`: the window frame turns dark.
@@ -157,6 +160,7 @@ impl Default for Config {
             corner_radii: [12; 4],
             icon_radius: 25,
             stroke: false,
+            buttons: [true; 3],
             stroke_color: [0x7d, 0xd3, 0xfc, 0xff],
             stroke_size: 1,
             dark_theme: false,
@@ -252,6 +256,8 @@ impl Config {
                     radius("wm.corner_radius_bottom_right", d.corner_radii[3]),
                 ]
             },
+            buttons: ["minimize", "maximize", "close"]
+                .map(|b| parse_bool(get_setting(&format!("wm.button_{b}")), true)),
             stroke: get_setting("wm.stroke").as_deref() == Some("1"),
             stroke_color: get_setting("wm.stroke_color")
                 .and_then(|v| parse_hex_color(&v))

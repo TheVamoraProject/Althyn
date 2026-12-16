@@ -147,6 +147,9 @@ Item {
     property bool wmWindowEffects: true
     property string wmMode: "stacking"
     property bool wmStroke: false
+    property bool wmButtonMinimize: true
+    property bool wmButtonMaximize: true
+    property bool wmButtonClose: true
     property string wmStrokeColor: "#7dd3fc"
     property string wmStrokeSize: "1"
     property string wmRadiusTL: "12"
@@ -222,6 +225,9 @@ Item {
             wmWindowEffects = toBool(readSetting("wm.window_effects", ""), wmWindowEffects)
             wmMode = readSetting("wm.mode", wmMode)
             wmStroke = readSetting("wm.stroke", "0") === "1"
+            wmButtonMinimize = toBool(readSetting("wm.button_minimize", ""), wmButtonMinimize)
+            wmButtonMaximize = toBool(readSetting("wm.button_maximize", ""), wmButtonMaximize)
+            wmButtonClose = toBool(readSetting("wm.button_close", ""), wmButtonClose)
             wmStrokeColor = readSetting("wm.stroke_color", wmStrokeColor)
             wmStrokeSize = readSetting("wm.stroke_size", wmStrokeSize)
             wmRadiusTL = readSetting("wm.corner_radius_top_left", wmRadiusTL)
@@ -1582,6 +1588,27 @@ Item {
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: vamifyPage.setStringSetting("wm.mode", "wmMode", modeTile.modelData.id)
                                 }
+                            }
+                        }
+                    }
+
+                    Text { text: "Window buttons"; color: pageText; font { pixelSize: 13; weight: Font.DemiBold } }
+                    Card {
+                        implicitHeight: wmButtons.implicitHeight
+                        content: Column {
+                            id: wmButtons
+                            Layout.fillWidth: true
+                            ToggleRow {
+                                width: parent.width; rowLabel: "Minimize"; on_: vamifyPage.wmButtonMinimize; isFirst: true
+                                onToggled: function(v) { vamifyPage.setBoolSetting("wm.button_minimize", "wmButtonMinimize", v) }
+                            }
+                            ToggleRow {
+                                width: parent.width; rowLabel: "Maximize"; on_: vamifyPage.wmButtonMaximize
+                                onToggled: function(v) { vamifyPage.setBoolSetting("wm.button_maximize", "wmButtonMaximize", v) }
+                            }
+                            ToggleRow {
+                                width: parent.width; rowLabel: "Close"; on_: vamifyPage.wmButtonClose; isLast: true
+                                onToggled: function(v) { vamifyPage.setBoolSetting("wm.button_close", "wmButtonClose", v) }
                             }
                         }
                     }

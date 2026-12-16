@@ -1026,6 +1026,7 @@ pub fn scene_elements(
                 dark,
                 active: titlebar::is_active(window),
                 maximized,
+                buttons: titlebar::buttons(),
             };
             {
                 let mut data = window_data(window).borrow_mut();
