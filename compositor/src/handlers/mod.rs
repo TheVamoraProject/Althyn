@@ -98,6 +98,14 @@ impl PrimarySelectionHandler for State {
     }
 }
 
+impl smithay::wayland::selection::wlr_data_control::DataControlHandler for State {
+    fn data_control_state(
+        &mut self,
+    ) -> &mut smithay::wayland::selection::wlr_data_control::DataControlState {
+        &mut self.data_control_state
+    }
+}
+
 impl DndGrabHandler for State {
     fn dropped(
         &mut self,

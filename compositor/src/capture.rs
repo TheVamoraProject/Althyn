@@ -100,6 +100,7 @@ enum Target {
 pub struct Job {
     /// Application name shown in the permission card and remembered after it.
     app: String,
+    icon: Option<std::path::PathBuf>,
     /// One of Althyn's own captures: no card.
     trusted: bool,
     output: Output,
@@ -138,6 +139,7 @@ pub struct CaptureState {
 
 impl CaptureState {
     pub fn new(dh: &DisplayHandle) -> Self {
+        crate::appid::watch_portal();
         let global = dh.create_global::<State, ZwlrScreencopyManagerV1, ()>(3, ());
         Self {
             jobs: Vec::new(),
@@ -161,19 +163,6 @@ pub struct FrameData {
 // ---------------------------------------------------------------------------
 // Permission
 // ---------------------------------------------------------------------------
-
-fn app_name(client: Option<Client>, dh: &DisplayHandle) -> String {
-    let Some(client) = client else {
-        return "An application".into();
-    };
-    let comm = client
-        .get_credentials(dh)
-        .ok()
-        .and_then(|creds| std::fs::read_to_string(format!("/proc/{}/comm", creds.pid)).ok())
-        .map(|s| s.trim().to_string())
-        .unwrap_or_default();
-    pretty_app(&comm)
-}
 
 /// Althyn's own two uses of grim never ask: the Print Screen key (grim run by
 /// althyn-screenshot, which this compositor spawned) and the power menu's
@@ -201,7 +190,7 @@ fn trusted(client: Option<&Client>, dh: &DisplayHandle) -> bool {
 }
 
 /// Turns a `comm` value into something worth reading in a sentence.
-fn pretty_app(comm: &str) -> String {
+pub(crate) fn pretty_app(comm: &str) -> String {
     match comm {
         "" => return "An application".into(),
         "xdg-desktop-portal-wlr" | "xdg-desktop-portal" | "xdg-desktop-portal-gnome" => {
@@ -230,8 +219,8 @@ fn pretty_app(comm: &str) -> String {
 }
 
 /// The permission card sits in the middle of the usable area.
-pub const PROMPT_W: i32 = 420;
-pub const PROMPT_H: i32 = 168;
+pub const PROMPT_W: i32 = 340;
+pub const PROMPT_H: i32 = 280;
 
 /// Where the card and its buttons are. Pure so the renderer and the input code
 /// can never disagree about it.
@@ -242,23 +231,25 @@ pub struct PromptLayout {
 }
 
 pub fn prompt_layout(zone: Rectangle<i32, Logical>) -> PromptLayout {
-    const BUTTON_W: i32 = 96;
-    const BUTTON_H: i32 = 34;
     const PAD: i32 = 20;
+    const GAP: i32 = 10;
+    const BUTTON_H: i32 = 42;
 
     let w = PROMPT_W.min(zone.size.w);
     let h = PROMPT_H.min(zone.size.h);
     let x = zone.loc.x + (zone.size.w - w) / 2;
     let y = zone.loc.y + (zone.size.h - h) / 2;
     let card = Rectangle::new((x, y).into(), (w, h).into());
+    let bw = (w - 2 * PAD - GAP) / 2;
     let by = y + h - PAD - BUTTON_H;
-    let allow = Rectangle::new((x + w - PAD - BUTTON_W, by).into(), (BUTTON_W, BUTTON_H).into());
-    let deny = Rectangle::new((allow.loc.x - 10 - BUTTON_W, by).into(), (BUTTON_W, BUTTON_H).into());
+    let deny = Rectangle::new((x + PAD, by).into(), (bw, BUTTON_H).into());
+    let allow = Rectangle::new((x + PAD + bw + GAP, by).into(), (bw, BUTTON_H).into());
     PromptLayout { card, allow, deny }
 }
 
 struct Prompt {
     app: String,
+    icon: Option<std::path::PathBuf>,
     /// `(scale, dark)`: the raster is only rebuilt when one of these changes.
     key: Option<(i32, bool)>,
     buf: Option<MemoryRenderBuffer>,
@@ -267,12 +258,12 @@ struct Prompt {
 static PROMPT: Mutex<Option<Prompt>> = Mutex::new(None);
 
 /// Shows the card for `app`, unless one is already up.
-fn show_prompt(app: &str) {
+fn show_prompt(app: &str, icon: Option<std::path::PathBuf>) {
     let mut guard = PROMPT.lock().unwrap();
     if guard.is_some() {
         return;
     }
-    *guard = Some(Prompt { app: app.to_string(), key: None, buf: None });
+    *guard = Some(Prompt { app: app.to_string(), icon, key: None, buf: None });
 }
 
 fn close_prompt() {
@@ -304,53 +295,44 @@ pub fn prompt_hit(zone: Rectangle<i32, Logical>, pos: Point<f64, Logical>) -> Op
 }
 
 /// The card's pixels. Drawn in logical-pixel coordinates, scaled by `sc`.
-fn rasterize_prompt(app: &str, sc: i32, dark: bool) -> Vec<u8> {
+/// VamoraUI: zinc surfaces, pill buttons, the primary button stays neutral.
+fn rasterize_prompt(app: &str, icon: Option<&std::path::Path>, sc: i32, dark: bool) -> Vec<u8> {
     let f = sc as f32;
     let mut c = Canvas::new(PROMPT_W * sc, PROMPT_H * sc);
-    let fg: [f32; 3] = if dark { [0.957, 0.957, 0.965] } else { [0.094, 0.094, 0.106] };
-    let muted: [f32; 3] = if dark { [0.631, 0.631, 0.667] } else { [0.322, 0.322, 0.357] };
-    let label: [f32; 3] = if dark { [0.0, 0.0, 0.0] } else { [0.98, 0.98, 1.0] };
-
-    let layout = prompt_layout(Rectangle::new((0, 0).into(), (PROMPT_W, PROMPT_H).into()));
-    let left = 22.0 * f;
-    let right = (PROMPT_W - 22) as f32 * f;
-
-    draw_text(&mut c, "Screen capture", left, 38.0 * f, 15.5 * f, fg, 1.0, right);
-    let line1 = format!("“{app}” wants to capture your screen.");
-    draw_text(&mut c, &line1, left, 64.0 * f, 12.5 * f, muted, 1.0, right);
-    draw_text(
-        &mut c,
-        "Allow only if you trust this application.",
-        left,
-        84.0 * f,
-        12.5 * f,
-        muted,
-        1.0,
-        right,
-    );
-
-    // Buttons: a quiet Deny and a filled Allow, both centred.
-    let button = |c: &mut Canvas, r: Rectangle<i32, Logical>, text: &str, fill: [f32; 3], alpha: f32, color: [f32; 3]| {
-        c.rounded_rect(
-            (r.loc.x as f32 * f).round() as i32,
-            (r.loc.y as f32 * f).round() as i32,
-            (r.size.w as f32 * f).round() as i32,
-            (r.size.h as f32 * f).round() as i32,
-            10.0 * f,
-            fill,
-            alpha,
-        );
-        let px = 12.5 * f;
-        let tw = text_width(text, px);
-        let tx = r.loc.x as f32 * f + (r.size.w as f32 * f - tw) / 2.0;
-        let ty = r.loc.y as f32 * f + r.size.h as f32 * f / 2.0 + px * 0.36;
-        draw_text(c, text, tx, ty, px, color, 1.0, (r.loc.x + r.size.w) as f32 * f);
+    let zinc = |v: u32| [((v >> 16) & 255) as f32 / 255.0, ((v >> 8) & 255) as f32 / 255.0, (v & 255) as f32 / 255.0];
+    let (fg, muted, quiet, primary, on_primary) = if dark {
+        (zinc(0xf4f4f5), zinc(0xa1a1aa), zinc(0x27272a), zinc(0xf4f4f5), zinc(0x18181b))
+    } else {
+        (zinc(0x18181b), zinc(0x71717a), zinc(0xf4f4f5), zinc(0x18181b), zinc(0xfafafa))
     };
 
-    let quiet = if dark { [1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0] };
-    let quiet_alpha = if dark { 0.10 } else { 0.06 };
-    button(&mut c, layout.deny, "Deny", quiet, quiet_alpha, fg);
-    button(&mut c, layout.allow, "Allow", [0.49, 0.42, 0.95], 1.0, label);
+    let size = 64 * sc;
+    let ix = (PROMPT_W * sc - size) / 2;
+    match icon.and_then(|p| crate::notify_icons::load_square(p, size as u32)) {
+        Some(img) => c.blit(&img, ix, 28 * sc, 16.0 * f),
+        None => c.avatar(app, ix, 28 * sc, size, dark),
+    }
+
+    let (w, side) = (PROMPT_W as f32 * f, 24.0 * f);
+    let centred = |c: &mut Canvas, text: &str, baseline: f32, px: f32, color: [f32; 3]| {
+        let x = ((w - text_width(text, px * f)) / 2.0).max(side);
+        draw_text(c, text, x, baseline * f, px * f, color, 1.0, w - side);
+    };
+    centred(&mut c, app, 126.0, 19.0, fg);
+    centred(&mut c, "wants to see your screen", 151.0, 14.0, fg);
+    centred(&mut c, "Everything on it will be visible, including", 178.0, 12.0, muted);
+    centred(&mut c, "messages and notifications.", 194.0, 12.0, muted);
+
+    let layout = prompt_layout(Rectangle::new((0, 0).into(), (PROMPT_W, PROMPT_H).into()));
+    let button = |c: &mut Canvas, r: Rectangle<i32, Logical>, text: &str, fill: [f32; 3], color: [f32; 3]| {
+        let (x, y, bw, bh) = (r.loc.x * sc, r.loc.y * sc, r.size.w * sc, r.size.h * sc);
+        c.rounded_rect(x, y, bw, bh, bh as f32 / 2.0, fill, 1.0);
+        let px = 13.5 * f;
+        let tx = x as f32 + (bw as f32 - text_width(text, px)) / 2.0;
+        draw_text(c, text, tx, y as f32 + bh as f32 / 2.0 + px * 0.36, px, color, 1.0, (x + bw) as f32);
+    };
+    button(&mut c, layout.deny, "Don\u{2019}t allow", quiet, fg);
+    button(&mut c, layout.allow, "Allow", primary, on_primary);
 
     c.into_argb()
 }
@@ -371,7 +353,7 @@ pub fn prompt_layers(
 
     let sc = scale.x.ceil().max(1.0) as i32;
     if prompt.key != Some((sc, dark)) || prompt.buf.is_none() {
-        let bytes = rasterize_prompt(&prompt.app, sc, dark);
+        let bytes = rasterize_prompt(&prompt.app, prompt.icon.as_deref(), sc, dark);
         let buf = MemoryRenderBuffer::from_slice(
             &bytes,
             Fourcc::Argb8888,
@@ -401,7 +383,7 @@ pub fn prompt_layers(
 
     if let Some(fp) = frame_prog {
         let (tint, border) = if dark {
-            ((0.15f32, 0.15f32, 0.17f32), [1.0f32, 1.0, 1.0, 0.10])
+            ((0.094f32, 0.094f32, 0.106f32), [1.0f32, 1.0, 1.0, 0.10])
         } else {
             ((1.0f32, 1.0f32, 1.0f32), [0.0f32, 0.0, 0.0, 0.09])
         };
@@ -411,7 +393,7 @@ pub fn prompt_layers(
             None,
             1.0,
             frame_uniforms_full(
-                18.0 * scale.x as f32,
+                28.0 * scale.x as f32,
                 tint,
                 [0.0; 4],
                 scale.x as f32,
@@ -436,9 +418,9 @@ impl State {
         } else if self.capture.denied.contains(&job.app) {
             job.fail("the application was not allowed to capture");
         } else {
-            let app = job.app.clone();
+            let (app, icon) = (job.app.clone(), job.icon.clone());
             self.capture.waiting.push(job);
-            show_prompt(&app);
+            show_prompt(&app, icon);
         }
     }
 
@@ -450,7 +432,7 @@ impl State {
         }
         close_prompt();
         if let Some(next) = self.capture.waiting.first() {
-            show_prompt(&next.app.clone());
+            show_prompt(&next.app.clone(), next.icon.clone());
         }
     }
 
@@ -480,8 +462,7 @@ impl State {
         }
 
         if let Some(next) = self.capture.waiting.first() {
-            let app = next.app.clone();
-            show_prompt(&app);
+            show_prompt(&next.app.clone(), next.icon.clone());
         }
     }
 }
@@ -859,8 +840,10 @@ impl Dispatch<ZwlrScreencopyFrameV1, FrameData, State> for State {
             return;
         }
 
+        let who = crate::appid::of_client(Some(client), dh);
         let job = Job {
-            app: app_name(Some(client.clone()), dh),
+            app: who.name,
+            icon: who.icon,
             trusted: trusted(Some(client), dh),
             output,
             src: data.src,
@@ -945,8 +928,10 @@ impl ImageCopyCaptureHandler for State {
             return;
         }
 
+        let who = crate::appid::of_client(session.client().as_ref(), &self.display_handle);
         let job = Job {
-            app: app_name(session.client(), &self.display_handle),
+            app: who.name,
+            icon: who.icon,
             trusted: trusted(session.client().as_ref(), &self.display_handle),
             output,
             src: Rectangle::from_size(dimensions),

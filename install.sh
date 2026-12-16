@@ -448,8 +448,8 @@ put "runner/althyn-screenshot" "/usr/local/bin/althyn-screenshot" 755
 put "runner/althyn-screenrecord" "/usr/local/bin/althyn-screenrecord" 755
 put "runner/wayland/portal/vamora-portals.conf" "/usr/share/xdg-desktop-portal/vamora-portals.conf" 644
 put "runner/wayland/portal/xdg-desktop-portal-wlr.conf" "/etc/xdg/xdg-desktop-portal-wlr/Vamora" 644
-for tool in grim wf-recorder; do
-  command -v "$tool" >/dev/null 2>&1 || note "$tool is not installed: screenshots / recording need it (sudo apt install grim wf-recorder xdg-desktop-portal-wlr xdg-desktop-portal-gtk pipewire wireplumber)"
+for tool in grim wf-recorder wl-copy; do
+  command -v "$tool" >/dev/null 2>&1 || note "$tool is not installed: screenshots / recording need it (sudo apt install grim wf-recorder wl-clipboard xdg-desktop-portal-wlr xdg-desktop-portal-gtk pipewire wireplumber)"
 done
 
 info "installing session files"

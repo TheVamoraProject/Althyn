@@ -25,7 +25,10 @@ use smithay::{
         image_copy_capture::ImageCopyCaptureState,
         fractional_scale::FractionalScaleManagerState,
         output::OutputManagerState,
-        selection::{data_device::DataDeviceState, primary_selection::PrimarySelectionState},
+        selection::{
+            data_device::DataDeviceState, primary_selection::PrimarySelectionState,
+            wlr_data_control::DataControlState,
+        },
         shell::{
             wlr_layer::WlrLayerShellState,
             xdg::{XdgShellState, decoration::XdgDecorationState},
@@ -110,6 +113,7 @@ pub struct State {
     pub seat_state: SeatState<State>,
     pub data_device_state: DataDeviceState,
     pub primary_selection_state: PrimarySelectionState,
+    pub data_control_state: DataControlState,
     pub viewporter_state: ViewporterState,
     pub fractional_scale_state: FractionalScaleManagerState,
     pub cursor_shape_state: CursorShapeManagerState,
@@ -202,6 +206,14 @@ impl State {
         // Clipboard + drag and drop, and the middle-click selection.
         let data_device_state = DataDeviceState::new::<Self>(&dh);
         let primary_selection_state = PrimarySelectionState::new::<Self>(&dh);
+        // wlr-data-control lets a client set the clipboard without having a
+        // window (Print Screen -> wl-copy). It can also read the clipboard, so
+        // only wl-clipboard gets to see it.
+        let data_control_state = DataControlState::new::<Self, _>(&dh, None, |client| {
+            client
+                .get_data::<ClientState>()
+                .is_some_and(|c| c.data_control.load(std::sync::atomic::Ordering::Relaxed))
+        });
 
         // One seat with a keyboard and a pointer. Hot-plugged devices are all
         // multiplexed onto this seat by the backends.
@@ -300,6 +312,7 @@ impl State {
             seat_state,
             data_device_state,
             primary_selection_state,
+            data_control_state,
             viewporter_state,
             fractional_scale_state,
             cursor_shape_state,
@@ -423,11 +436,16 @@ impl State {
 
         loop_handle
             .insert_source(listening_socket, move |client_stream, _, state| {
-                if let Err(err) = state
-                    .display_handle
-                    .insert_client(client_stream, Arc::new(ClientState::default()))
-                {
-                    warn!("failed to accept a client: {err}");
+                let data = Arc::new(ClientState::default());
+                match state.display_handle.insert_client(client_stream, data.clone()) {
+                    Ok(client) => {
+                        let exe = crate::appid::exe_of(&client, &state.display_handle);
+                        data.data_control.store(
+                            matches!(exe.as_deref(), Some("wl-copy" | "wl-paste")),
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
+                    }
+                    Err(err) => warn!("failed to accept a client: {err}"),
                 }
             })
             .expect("failed to init the wayland listener");
@@ -462,6 +480,8 @@ impl State {
 #[derive(Default)]
 pub struct ClientState {
     pub compositor_state: CompositorClientState,
+    /// This client may bind wlr-data-control.
+    pub data_control: std::sync::atomic::AtomicBool,
 }
 
 impl ClientData for ClientState {
