@@ -148,6 +148,71 @@ pub fn layout_windows(space: &smithay::desktop::Space<Window>) -> Vec<Window> {
 /// Where minimized windows wait: far outside every output.
 const PARKED: (i32, i32) = (-30000, -30000);
 
+/// A desktop switch being drawn: the windows of two desktops slide side by side,
+/// following the fingers of a 4-finger swipe, then settle.
+#[derive(Clone, Copy)]
+pub struct WsSwipe {
+    /// Offset of the current desktop's windows, logical px (negative = left).
+    pub off: f64,
+    /// +1: the other desktop waits on the right (next), -1: on the left (previous).
+    pub dir: i32,
+    /// The desktop sliding in (or, after a committed switch, out).
+    pub other: usize,
+    /// Output width, logical px.
+    pub width: i32,
+    /// After release: when it started, the offset it started from, and whether the switch happened.
+    pub settle: Option<(Instant, f64, bool)>,
+}
+
+static WS_SWIPE: std::sync::Mutex<Option<WsSwipe>> = std::sync::Mutex::new(None);
+/// Swipe distance (touchpad units) to logical px: a comfortable swipe crosses the screen.
+const WS_GAIN: f64 = 2.5;
+const WS_SETTLE: f64 = 0.26;
+
+/// Where both desktops' windows are drawn right now: (current desktop, its
+/// offset, other desktop, its offset), logical px. `None` when nothing slides.
+pub type WsFrame = Option<(usize, f64, usize, f64)>;
+
+pub fn ws_swipe_frame() -> WsFrame {
+    let mut guard = WS_SWIPE.lock().ok()?;
+    let s = (*guard)?;
+    let dirw = s.dir as f64 * s.width as f64;
+    let (cur, other) = match s.settle {
+        None => (s.off, s.off + dirw),
+        Some((t0, off0, committed)) => {
+            let t = (t0.elapsed().as_secs_f64() / WS_SETTLE).min(1.0);
+            if t >= 1.0 {
+                *guard = None;
+                return None;
+            }
+            let e = 1.0 - (1.0 - t).powi(3);
+            if committed {
+                ((off0 + dirw) * (1.0 - e), off0 + (-dirw - off0) * e)
+            } else {
+                let cur = off0 * (1.0 - e);
+                (cur, cur + dirw)
+            }
+        }
+    };
+    Some((current_workspace(), cur, s.other, other))
+}
+
+/// Horizontal shift of this window while desktops slide (windows of other desktops are not shown).
+pub fn ws_shift(window: &Window, frame: &WsFrame) -> Option<i32> {
+    let (cur, cur_off, other, other_off) = (*frame)?;
+    let d = window_data(window).borrow();
+    if d.minimized || window.toplevel().is_none() {
+        return None;
+    }
+    if d.workspace == cur {
+        Some(cur_off.round() as i32)
+    } else if d.workspace == other {
+        Some(other_off.round() as i32)
+    } else {
+        None
+    }
+}
+
 /// Number of desktops, and the one on screen.
 pub const WORKSPACES: usize = 4;
 static WORKSPACE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -550,9 +615,48 @@ impl State {
         self.focus_top_window();
     }
 
+    /// A 4-finger swipe moved by `dx` in total: the desktops follow the fingers.
+    pub fn ws_swipe_update(&mut self, dx: f64) {
+        let Some(width) = self.active_output().and_then(|o| self.space.output_geometry(&o)).map(|g| g.size.w) else {
+            return;
+        };
+        let off = (dx * WS_GAIN).clamp(-(width as f64), width as f64);
+        if off == 0.0 {
+            return;
+        }
+        let dir = if off < 0.0 { 1 } else { -1 };
+        let other = (current_workspace() as isize + dir as isize).rem_euclid(WORKSPACES as isize) as usize;
+        if other == current_workspace() {
+            return;
+        }
+        *WS_SWIPE.lock().unwrap() = Some(WsSwipe { off, dir, other, width, settle: None });
+    }
+
+    /// The fingers lifted: switch if the swipe went far enough, else spring back.
+    pub fn ws_swipe_end(&mut self, dx: f64, cancelled: bool) {
+        let Some(mut s) = *WS_SWIPE.lock().unwrap() else { return };
+        let commit = !cancelled && dx.abs() > 60.0;
+        if commit {
+            let old = current_workspace();
+            self.switch_workspace(s.other);
+            s.other = old;
+        }
+        s.settle = Some((Instant::now(), s.off, commit));
+        *WS_SWIPE.lock().unwrap() = Some(s);
+    }
+
     /// `delta` desktops further (wraps); with `carry` the focused window comes along.
     pub fn step_workspace(&mut self, delta: isize, carry: bool) {
         let n = (current_workspace() as isize + delta).rem_euclid(WORKSPACES as isize) as usize;
+        // Shortcut / dock switch: slide like a finished swipe (unless one is running).
+        if n != current_workspace() && self.config.animations && WS_SWIPE.lock().unwrap().is_none() {
+            let width = self.active_output().and_then(|o| self.space.output_geometry(&o)).map_or(0, |g| g.size.w);
+            if width > 0 {
+                let dir = if delta > 0 { 1 } else { -1 };
+                let old = current_workspace();
+                *WS_SWIPE.lock().unwrap() = Some(WsSwipe { off: 0.0, dir, other: old, width, settle: Some((Instant::now(), 0.0, true)) });
+            }
+        }
         if carry {
             let focused = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|s| self.window_for_surface(&s));
             if let Some(w) = focused {
@@ -637,7 +741,7 @@ impl State {
             WindowHit::Surface(s, p) => return Some((s, p)),
             // A compositor titlebar is not a client surface, and it hides
             // whatever is behind it.
-            WindowHit::Titlebar(..) => return None,
+            WindowHit::Titlebar(..) | WindowHit::Edge(..) => return None,
             WindowHit::None => {}
         }
         layer_hit(&[Layer::Bottom, Layer::Background])
@@ -652,6 +756,13 @@ impl State {
                 continue;
             }
             let Some(loc) = self.space.element_location(window) else { continue };
+            // Frame edges of a floating, compositor-decorated window: resize.
+            if crate::titlebar::is_ssd(window)
+                && self.layout_floats()
+                && let Some(edge) = crate::titlebar::resize_edge_at(window, loc, pos)
+            {
+                return WindowHit::Edge(window.clone(), edge);
+            }
             if crate::titlebar::is_ssd(window)
                 && let Some(part) = crate::titlebar::part_at(window, loc, pos)
             {
@@ -680,6 +791,39 @@ impl State {
                     || w.surface_under(pos - (loc - w.geometry().loc).to_f64(), WindowSurfaceType::ALL).is_some()
             })
             .cloned()
+    }
+
+    /// A press on the frame of a compositor-decorated window: resize from that edge.
+    pub fn edge_press(
+        &mut self,
+        window: Window,
+        edge: crate::grabs::resize_grab::ResizeEdge,
+        pos: Point<f64, Logical>,
+        serial: smithay::utils::Serial,
+    ) {
+        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+
+        self.focus_window(Some(&window));
+        if !self.layout_floats() || crate::titlebar::is_maximized(&window) {
+            return;
+        }
+        let (Some(pointer), Some(loc), Some(toplevel)) =
+            (self.seat.get_pointer(), self.space.element_location(&window), window.toplevel().cloned())
+        else {
+            return;
+        };
+        let size = window.geometry().size;
+        toplevel.with_pending_state(|s| {
+            s.states.set(xdg_toplevel::State::Resizing);
+        });
+        toplevel.send_pending_configure();
+        let grab = crate::grabs::ResizeSurfaceGrab::start(
+            smithay::input::pointer::GrabStartData { focus: None, button: 0x110, location: pos },
+            window,
+            edge,
+            Rectangle::new(loc, size),
+        );
+        pointer.set_grab(self, grab, serial, smithay::input::pointer::Focus::Clear);
     }
 
     /// A press on a compositor titlebar: buttons, move, double-click maximize.
@@ -743,5 +887,7 @@ impl State {
 pub enum WindowHit {
     Surface(WlSurface, Point<f64, Logical>),
     Titlebar(Window, crate::titlebar::Part),
+    /// Frame edge or corner of a compositor-decorated window (resize).
+    Edge(Window, crate::grabs::resize_grab::ResizeEdge),
     None,
 }

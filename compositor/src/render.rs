@@ -772,8 +772,19 @@ pub fn scene_elements(
         .then(|| crate::shell::layout_windows(space).into_iter().max_by_key(|w| window_data(w).borrow().focus_seq))
         .flatten();
 
+    // desktop switch in progress: both desktops' windows slide
+    let ws_frame = crate::shell::ws_swipe_frame();
     for window in space.elements().rev() {
-        let Some(loc) = space.element_location(window) else { continue };
+        let Some(mut loc) = space.element_location(window) else { continue };
+        if let Some(dx) = crate::shell::ws_shift(window, &ws_frame) {
+            if loc.x < -20000 {
+                // parked on another desktop: it is drawn where it will come back
+                if let Some(base) = window_data(window).borrow().ws_loc {
+                    loc = base;
+                }
+            }
+            loc.x += dx;
+        }
         if look.only_top && top.as_ref().is_some_and(|t| t != window && !is_expanded(window)) && window.toplevel().is_some() {
             continue;
         }

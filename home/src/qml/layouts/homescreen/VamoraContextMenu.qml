@@ -160,7 +160,7 @@ Item {
                 Text {
                     text: itemData.label
                     color: itemData.destructive === true ? "#f87171" : "#f4f4f5"
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: 13
                     font.weight: Font.Normal
                     anchors.verticalCenter: parent.verticalCenter

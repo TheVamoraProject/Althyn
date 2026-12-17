@@ -12,10 +12,10 @@ Window {
     color: "transparent"
 
     // Fonts
-    FontLoader { id: interRegular;  source: "assets/fonts/inter/Inter-Regular.ttf"  }
-    FontLoader { id: interMedium;   source: "assets/fonts/inter/Inter-Medium.ttf"   }
-    FontLoader { id: interSemiBold; source: "assets/fonts/inter/Inter-SemiBold.ttf" }
-    FontLoader { id: interBold;     source: "assets/fonts/inter/Inter-Bold.ttf"     }
+    FontLoader { id: fontRegular;  source: "assets/fonts/instrument-sans/InstrumentSans-Regular.ttf"  }
+    FontLoader { id: fontMedium;   source: "assets/fonts/instrument-sans/InstrumentSans-Medium.ttf"   }
+    FontLoader { id: fontSemiBold; source: "assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf" }
+    FontLoader { id: fontBold;     source: "assets/fonts/instrument-sans/InstrumentSans-Bold.ttf"     }
 
     // Rust
     WelcomeController { id: controller }
@@ -427,7 +427,7 @@ Window {
                     text: root.introAnimDone
                           ? root.greetings[root.langIndex].hello
                           : root.greetings[0].hello.substring(0, root.helloCharCount)
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.105, 64)
                     font.weight: Font.Bold
                     color: "#111111"
@@ -437,7 +437,7 @@ Window {
                 Text {
                     id: readyText
                     text: root.greetings[root.langIndex].ready
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.037, 22)
                     font.weight: Font.Normal
                     color: "#555555"
@@ -476,7 +476,7 @@ Window {
 
                 Text {
                     text: "Vamora"
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.078, 48)
                     font.weight: Font.Bold
                     color: "#111111"
@@ -485,7 +485,7 @@ Window {
 
                 Text {
                     text: root.i18n.welcome
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.026, 16)
                     font.weight: Font.Medium
                     font.letterSpacing: 1.6
@@ -500,14 +500,14 @@ Window {
 
                     Text {
                         text: root.i18n.tosPrefix
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                         font.pixelSize: Math.min(frostedCard.width * 0.024, 14)
                         color: "#555555"
                     }
 
                     Text {
                         text: root.i18n.tosLink
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                         font.pixelSize: Math.min(frostedCard.width * 0.024, 14)
                         color: "#4477DD"
                         font.underline: true
@@ -540,7 +540,7 @@ Window {
                 anchors.topMargin: 26
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.i18n.langTitle
-                font.family: "Inter"
+                font.family: "Instrument Sans"
                 font.pixelSize: Math.min(frostedCard.width * 0.038, 24)
                 font.weight: Font.SemiBold
                 color: "#111111"
@@ -591,7 +591,7 @@ Window {
 
                         Text {
                             text: modelData.native
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                             font.pixelSize: 15
                             font.weight: langRow.sel ? Font.SemiBold : Font.Normal
                             color: langRow.sel ? "#2C6FEA" : "#111111"
@@ -600,7 +600,7 @@ Window {
                         }
                         Text {
                             text: modelData.english
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                             font.pixelSize: 13
                             color: "#888888"
                             visible: modelData.english !== ""
@@ -643,7 +643,7 @@ Window {
                 anchors.topMargin: 28
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: root.i18n.tosTitle
-                font.family: "Inter"
+                font.family: "Instrument Sans"
                 font.pixelSize: Math.min(frostedCard.width * 0.045, 24)
                 font.weight: Font.Bold
                 color: "#111111"
@@ -668,7 +668,7 @@ Window {
                     id: tosBody
                     width: tosFlick.width
                     wrapMode: Text.WordWrap
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.0215, 13)
                     lineHeight: 1.4
                     color: "#333333"
@@ -716,7 +716,7 @@ Window {
 
                 Text {
                     text: root.i18n.chooser
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.050, 30)
                     font.weight: Font.Bold
                     color: "#111111"
@@ -781,7 +781,7 @@ Window {
                             }
                             Text {
                                 text: root.i18n.install
-                                font.family: "Inter"
+                                font.family: "Instrument Sans"
                                 font.pixelSize: Math.min(frostedCard.width * 0.030, 17)
                                 font.weight: Font.SemiBold
                                 color: "#111111"
@@ -789,7 +789,7 @@ Window {
                             }
                             Text {
                                 text: root.osName
-                                font.family: "Inter"
+                                font.family: "Instrument Sans"
                                 font.pixelSize: Math.min(frostedCard.width * 0.023, 13)
                                 color: "#555555"
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -851,7 +851,7 @@ Window {
                             }
                             Text {
                                 text: root.i18n.tryBtn
-                                font.family: "Inter"
+                                font.family: "Instrument Sans"
                                 font.pixelSize: Math.min(frostedCard.width * 0.030, 17)
                                 font.weight: Font.SemiBold
                                 color: "#111111"
@@ -859,7 +859,7 @@ Window {
                             }
                             Text {
                                 text: root.osName
-                                font.family: "Inter"
+                                font.family: "Instrument Sans"
                                 font.pixelSize: Math.min(frostedCard.width * 0.023, 13)
                                 color: "#555555"
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -904,7 +904,7 @@ Window {
 
                 Text {
                     text: root.i18n.allSetTitle
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.075, 44)
                     font.weight: Font.Bold
                     color: "#111111"
@@ -913,7 +913,7 @@ Window {
 
                 Text {
                     text: root.osName + " " + root.i18n.allSetSub
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.pixelSize: Math.min(frostedCard.width * 0.032, 19)
                     font.weight: Font.Normal
                     color: "#555555"
@@ -1106,7 +1106,7 @@ Window {
             text: root.i18n.setup
             anchors.left: parent.left;  anchors.leftMargin: 20
             anchors.verticalCenter: parent.verticalCenter
-            font.family: "Inter"
+            font.family: "Instrument Sans"
             font.pixelSize: 13
             font.weight: Font.Bold
             font.letterSpacing: 2.0
@@ -1177,7 +1177,7 @@ Window {
 
             Text {
                 text: root.batteryPercent + "%"
-                font.family: "Inter"
+                font.family: "Instrument Sans"
                 font.pixelSize: 13
                 font.weight: Font.Medium
                 color: "#1a1a1a"

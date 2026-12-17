@@ -589,7 +589,12 @@ impl State {
         let position = (x, 0).into();
         let global = output.create_global::<State>(&self.display_handle);
         output.set_preferred(wl_mode);
-        output.change_current_state(Some(wl_mode), Some(Transform::Normal), None, Some(position));
+        output.change_current_state(
+            Some(wl_mode),
+            Some(Transform::Normal),
+            Some(smithay::output::Scale::Fractional(self.display_scale())),
+            Some(position),
+        );
         self.space.map_output(&output, position);
         layer_map_for_output(&output).arrange();
 

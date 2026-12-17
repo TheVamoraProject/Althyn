@@ -27,15 +27,43 @@ ApplicationWindow {
     readonly property bool windowIsMaximized: visibility === Window.Maximized
         || visibility === Window.FullScreen
         || (Screen.width > 0 && width >= Screen.width - 2 && height >= Screen.height * 0.9)
-    // Window corner radius follows VamoraSys `wm.corner_radius` (0-32); square
-    // when maximized.
-    property int wmCornerRadius: {
-        var value = parseInt(SysInfo.getSetting("wm.corner_radius"))
-        return isNaN(value) ? 12 : Math.max(0, Math.min(32, value))
+    // The window follows the same VamoraSys `wm.*` keys the compositor reads:
+    // per-corner radii, titlebar buttons and animations. Corners are square
+    // when maximized. (`wm.corner_radius` is a legacy single value the
+    // compositor ignores; the property stays only because VamifyPage still
+    // assigns it.)
+    property int wmCornerRadius: 12
+    property int wmRadiusTL: wmRadiusFrom("wm.corner_radius_top_left")
+    property int wmRadiusTR: wmRadiusFrom("wm.corner_radius_top_right")
+    property int wmRadiusBL: wmRadiusFrom("wm.corner_radius_bottom_left")
+    property int wmRadiusBR: wmRadiusFrom("wm.corner_radius_bottom_right")
+    property bool wmButtonMinimize: wmBoolFrom("wm.button_minimize", true)
+    property bool wmButtonMaximize: wmBoolFrom("wm.button_maximize", true)
+    property bool wmButtonClose: wmBoolFrom("wm.button_close", true)
+    property bool wmAnimations: wmBoolFrom("wm.animations", true)
+    readonly property int rTL: windowIsMaximized ? 0 : wmRadiusTL
+    readonly property int rTR: windowIsMaximized ? 0 : wmRadiusTR
+    readonly property int rBL: windowIsMaximized ? 0 : wmRadiusBL
+    readonly property int rBR: windowIsMaximized ? 0 : wmRadiusBR
+    // Theme fade length; 0 when wm.animations is off.
+    readonly property int fadeMs: wmAnimations ? 220 : 0
+
+    function wmRadiusFrom(key) {
+        var v = parseInt(SysInfo.getSetting(key))
+        return isNaN(v) ? 12 : Math.max(0, Math.min(64, v))
     }
-    readonly property int windowRadius: windowIsMaximized ? 0 : wmCornerRadius
+    function wmBoolFrom(key, fallback) {
+        var v = SysInfo.getSetting(key)
+        return v === "true" ? true : (v === "false" ? false : fallback)
+    }
     readonly property int resizeMargin: 7
-    font.family: "Inter, Segoe UI, system-ui, sans-serif"
+    font.family: "Instrument Sans, Inter, system-ui, sans-serif"
+
+    // Instrument Sans ships inside the app (and the system), so Settings looks the same everywhere.
+    FontLoader { source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-Regular.ttf" }
+    FontLoader { source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-Medium.ttf" }
+    FontLoader { source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf" }
+    FontLoader { source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-Bold.ttf" }
 
     // Path to icon svgs, relative to this file. The overlay recolors the same
     // SVG assets so they remain legible in both light and dark mode.
@@ -58,14 +86,14 @@ ApplicationWindow {
     property color txtSecondary: darkTheme ? "#a1a1aa" : "#71717a"
     property color txtMuted:     darkTheme ? "#71717a" : "#a1a1aa"
     // Palette colors fade instead of jumping when the theme changes.
-    Behavior on bgPrimary { ColorAnimation { duration: 220 } }
-    Behavior on bgSurface { ColorAnimation { duration: 220 } }
-    Behavior on bgCard { ColorAnimation { duration: 220 } }
-    Behavior on bgCardHover { ColorAnimation { duration: 220 } }
-    Behavior on borderColor { ColorAnimation { duration: 220 } }
-    Behavior on txtPrimary { ColorAnimation { duration: 220 } }
-    Behavior on txtSecondary { ColorAnimation { duration: 220 } }
-    Behavior on txtMuted { ColorAnimation { duration: 220 } }
+    Behavior on bgPrimary { ColorAnimation { duration: root.fadeMs } }
+    Behavior on bgSurface { ColorAnimation { duration: root.fadeMs } }
+    Behavior on bgCard { ColorAnimation { duration: root.fadeMs } }
+    Behavior on bgCardHover { ColorAnimation { duration: root.fadeMs } }
+    Behavior on borderColor { ColorAnimation { duration: root.fadeMs } }
+    Behavior on txtPrimary { ColorAnimation { duration: root.fadeMs } }
+    Behavior on txtSecondary { ColorAnimation { duration: root.fadeMs } }
+    Behavior on txtMuted { ColorAnimation { duration: root.fadeMs } }
     // Loaded once at startup via `vamorasys settings get appearance.accent_color`.
     // VamifyPage pushes new values in here (same pattern as appearanceTheme)
     // after a successful `vamorasys settings set`, so every page that reads
@@ -76,7 +104,10 @@ ApplicationWindow {
     }
 
     background: Rectangle {
-        radius: root.windowRadius
+        topLeftRadius: root.rTL
+        topRightRadius: root.rTR
+        bottomLeftRadius: root.rBL
+        bottomRightRadius: root.rBR
         color: root.bgPrimary
         border.color: root.borderColor
         border.width: root.windowIsMaximized ? 0 : 1
@@ -84,17 +115,21 @@ ApplicationWindow {
 
     component WindowControl: Rectangle {
         property string symbol: ""
+        property bool danger: false
         signal activated()
 
         width: 28
         height: 28
         radius: 14
-        color: hoverArea.containsMouse ? root.bgCardHover : "transparent"
+        color: hoverArea.containsMouse ? (danger ? "#e81123" : root.bgCardHover) : "transparent"
+        scale: hoverArea.pressed ? 0.88 : 1
+        Behavior on color { ColorAnimation { duration: root.wmAnimations ? 120 : 0 } }
+        Behavior on scale { NumberAnimation { duration: root.wmAnimations ? 90 : 0; easing.type: Easing.OutCubic } }
 
         Text {
             anchors.centerIn: parent
             text: parent.symbol
-            color: root.txtPrimary
+            color: parent.danger && hoverArea.containsMouse ? "#ffffff" : root.txtPrimary
             font.pixelSize: parent.symbol === "×" ? 17 : 14
             font.weight: Font.Medium
         }
@@ -113,16 +148,13 @@ ApplicationWindow {
         z: 100
         anchors { top: parent.top; left: parent.left; right: parent.right }
         height: root.chromeHeight
-        radius: root.windowRadius
+        topLeftRadius: root.rTL
+        topRightRadius: root.rTR
+        bottomLeftRadius: 0
+        bottomRightRadius: 0
         color: root.bgPrimary
         border.color: root.bgPrimary
         border.width: 0
-
-        Rectangle {
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-            height: Math.max(root.wmCornerRadius, 1)
-            color: parent.color
-        }
 
         // Back button — only shown on mobile, only in the detail view, and
         // only takes the place of the chrome title's usual left margin.
@@ -170,10 +202,12 @@ ApplicationWindow {
             spacing: 4
 
             WindowControl {
+                visible: root.wmButtonMinimize
                 symbol: "−"
                 onActivated: root.showMinimized()
             }
             WindowControl {
+                visible: root.wmButtonMaximize
                 symbol: root.windowIsMaximized ? "❐" : "□"
                 onActivated: {
                     if (root.windowIsMaximized)
@@ -183,7 +217,9 @@ ApplicationWindow {
                 }
             }
             WindowControl {
+                visible: root.wmButtonClose
                 symbol: "×"
+                danger: true
                 onActivated: root.close()
             }
         }
@@ -315,9 +351,14 @@ ApplicationWindow {
         var ir = parseFloat(SysInfo.getSetting("icons.corner_radius"))
         if (!isNaN(ir))
             iconCornerPct = Math.max(1, Math.min(100, ir))
-        var radius = parseInt(SysInfo.getSetting("wm.corner_radius"))
-        if (!isNaN(radius))
-            wmCornerRadius = Math.max(0, Math.min(32, radius))
+        wmRadiusTL = wmRadiusFrom("wm.corner_radius_top_left")
+        wmRadiusTR = wmRadiusFrom("wm.corner_radius_top_right")
+        wmRadiusBL = wmRadiusFrom("wm.corner_radius_bottom_left")
+        wmRadiusBR = wmRadiusFrom("wm.corner_radius_bottom_right")
+        wmButtonMinimize = wmBoolFrom("wm.button_minimize", true)
+        wmButtonMaximize = wmBoolFrom("wm.button_maximize", true)
+        wmButtonClose = wmBoolFrom("wm.button_close", true)
+        wmAnimations = wmBoolFrom("wm.animations", true)
     }
 
     function setAppearanceTheme(value) {
@@ -348,7 +389,18 @@ ApplicationWindow {
         }
     }
 
-    Component.onCompleted: { refreshAppearanceTheme(); SysInfo.startNavigation() }
+    // Window open: quick fade with a small settle (no scale when maximized).
+    ParallelAnimation {
+        id: openAnim
+        NumberAnimation { target: root.contentItem; property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
+        NumberAnimation { target: root.contentItem; property: "scale"; from: root.windowIsMaximized ? 1 : 0.965; to: 1; duration: 260; easing.type: Easing.OutCubic }
+    }
+
+    Component.onCompleted: {
+        refreshAppearanceTheme()
+        SysInfo.startNavigation()
+        if (root.wmAnimations) openAnim.start()
+    }
 
     // ── Categories ────────────────────────────────────────────────────────
     // Each maps to a real page under pages/. "About Device" is the only one
@@ -361,12 +413,13 @@ ApplicationWindow {
         ListElement { settingId: "network";        title: "Network & Connections"; subtitle: "Wi-Fi, Bluetooth, VPN";         icon: "wifi";         page: "pages/ConnectionsPage.qml" }
         ListElement { settingId: "devices";        title: "Connected Devices";  subtitle: "Peripherals & Althyn Share";        icon: "usb";          page: "pages/ConnectedDevicesPage.qml" }
         ListElement { settingId: "sound";        title: "Sound and vibration";  subtitle: "Sound mode & Volume";        icon: "volume/high";          page: "pages/SoundPage.qml" }
-        ListElement { settingId: "display";        title: "Display";  subtitle: "Brightness & Eye comfort";        icon: "settings";          page: "pages/DisplayPage.qml" }
+        ListElement { settingId: "display";        title: "Display";  subtitle: "Scale & layout";        icon: "settings";          page: "pages/DisplayPage.qml" }
         ListElement { settingId: "personalization"; title: "Vamify";   subtitle: "Theme, accent, wallpaper";          icon: "palette";      page: "pages/VamifyPage.qml" }
         ListElement { settingId: "security";       title: "Security & Privacy"; subtitle: "Lock screen, permissions, firewall"; icon: "shield-check"; page: "pages/SecurityPage.qml" }
         ListElement { settingId: "advanced";        title: "Advanced Features";  subtitle: "advanced";        icon: "settings";          page: "pages/AdvancedPage.qml" }
         ListElement { settingId: "apps";           title: "Apps";               subtitle: "Installed apps & permissions";      icon: "apps";         page: "pages/AppsPage.qml" }
         ListElement { settingId: "accessibility";  title: "Accessibility";      subtitle: "Vision, hearing, dexterity";        icon: "accessibility"; page: "pages/AccessibilityPage.qml" }
+        ListElement { settingId: "licenses";       title: "Open source licenses"; subtitle: "Software VamoraOS is built on"; icon: "code";      page: "pages/LicensesPage.qml" }
         ListElement { settingId: "support";        title: "Help & Support";     subtitle: "Docs, diagnostics, updates";        icon: "help-circle";  page: "pages/HelpPage.qml" }
         ListElement { settingId: "appsettings";           title: "Application Settings";               subtitle: "All settings in one place";      icon: "settings";         page: "pages/AppSettingsPage.qml" }
     }
@@ -429,8 +482,10 @@ ApplicationWindow {
 
         Layout.fillWidth: true
         height: 60
+        scale: mouse.pressed ? 0.985 : 1
+        Behavior on scale { NumberAnimation { duration: root.wmAnimations ? 90 : 0; easing.type: Easing.OutCubic } }
         color: active ? root.bgCard : (mouse.containsMouse ? root.bgCardHover : "transparent")
-        Behavior on color { ColorAnimation { duration: 100 } }
+        Behavior on color { ColorAnimation { duration: root.wmAnimations ? 100 : 0 } }
 
         // Match SettingsListPane's radius: 20 so hover/active fill follows
         // the container's rounded top/bottom corners instead of cutting square.
@@ -518,6 +573,15 @@ ApplicationWindow {
             id: pageLoader
             anchors.fill: parent
             source: root.pageFor(root.selected)
+            transform: Translate { id: pageShift }
+            // Each page eases in (fade + short rise) when picked.
+            onLoaded: if (root.wmAnimations) pageEnter.restart()
+
+            ParallelAnimation {
+                id: pageEnter
+                NumberAnimation { target: pageLoader; property: "opacity"; from: 0; to: 1; duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { target: pageShift; property: "y"; from: 14; to: 0; duration: 240; easing.type: Easing.OutCubic }
+            }
         }
     }
 
@@ -621,7 +685,7 @@ ApplicationWindow {
                 radius: 21
                 color: root.bgCard
                 border { color: desktopSearch.activeFocus ? root.txtSecondary : root.borderColor; width: 1 }
-                Behavior on border.color { ColorAnimation { duration: 120 } }
+                Behavior on border.color { ColorAnimation { duration: root.wmAnimations ? 120 : 0 } }
 
                 RowLayout {
                     anchors { fill: parent; leftMargin: 16; rightMargin: 16 }

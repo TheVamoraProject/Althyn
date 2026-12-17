@@ -35,16 +35,16 @@ Window {
     property bool isClosing: false
 
     FontLoader {
-        id: interRegular
-        source: "../../assets/fonts/inter/Inter-Regular.ttf"
+        id: fontRegular
+        source: "../../assets/fonts/instrument-sans/InstrumentSans-Regular.ttf"
     }
     FontLoader {
-        id: interMedium
-        source: "../../assets/fonts/inter/Inter-Medium.ttf"
+        id: fontMedium
+        source: "../../assets/fonts/instrument-sans/InstrumentSans-Medium.ttf"
     }
     FontLoader {
-        id: interSemibold
-        source: "../../assets/fonts/inter/Inter-SemiBold.ttf"
+        id: fontSemibold
+        source: "../../assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf"
     }
 
     property bool isDark: true
@@ -336,7 +336,7 @@ Window {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: userInfo.username || "Vamora user"
                         color: window.cText
-                        font.family: interSemibold.name
+                        font.family: fontSemibold.name
                         font.pixelSize: 18
                     }
                 }
@@ -355,14 +355,14 @@ Window {
                 Text {
                     text: "Power menu"
                     color: window.cText
-                    font.family: interSemibold.name
+                    font.family: fontSemibold.name
                     font.pixelSize: 16
                 }
 
                 Text {
                     text: "Choose what you want to do with this session."
                     color: window.cTextMuted
-                    font.family: interRegular.name
+                    font.family: fontRegular.name
                     font.pixelSize: 12
                 }
 
@@ -418,13 +418,13 @@ Window {
                                     Text {
                                         text: modelData.title
                                         color: window.cText
-                                        font.family: interMedium.name
+                                        font.family: fontMedium.name
                                         font.pixelSize: 13
                                     }
                                     Text {
                                         text: modelData.detail
                                         color: window.cTextMuted
-                                        font.family: interRegular.name
+                                        font.family: fontRegular.name
                                         font.pixelSize: 10
                                     }
                                 }
@@ -462,7 +462,7 @@ Window {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "Confirm action"
                         color: window.cText
-                        font.family: interSemibold.name
+                        font.family: fontSemibold.name
                         font.pixelSize: 20
                     }
 
@@ -471,7 +471,7 @@ Window {
                         horizontalAlignment: Text.AlignHCenter
                         text: "Run “" + window.confirmTitle + "”?"
                         color: window.cText
-                        font.family: interMedium.name
+                        font.family: fontMedium.name
                         font.pixelSize: 15
                     }
 
@@ -481,7 +481,7 @@ Window {
                         wrapMode: Text.WordWrap
                         text: window.confirmDetail
                         color: window.cTextMuted
-                        font.family: interRegular.name
+                        font.family: fontRegular.name
                         font.pixelSize: 12
                     }
 
@@ -501,7 +501,7 @@ Window {
                                 anchors.centerIn: parent
                                 text: "Cancel"
                                 color: window.cText
-                                font.family: interMedium.name
+                                font.family: fontMedium.name
                                 font.pixelSize: 13
                             }
 
@@ -521,7 +521,7 @@ Window {
                                 anchors.centerIn: parent
                                 text: "Continue"
                                 color: window.cOnAccent
-                                font.family: interMedium.name
+                                font.family: fontMedium.name
                                 font.pixelSize: 13
                             }
 

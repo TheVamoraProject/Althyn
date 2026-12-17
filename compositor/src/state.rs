@@ -385,13 +385,47 @@ impl State {
             info!(mode = ?new.focus_mode, "focus mode updated");
         }
         let old_mode = self.config.wm_mode;
+        let old_scale = self.config.display_scale_120;
         let [min, max, close] = new.buttons;
         crate::titlebar::set_buttons(min, max, close);
         self.config = new;
+        if self.config.display_scale_120 != old_scale {
+            self.apply_display_scale();
+        }
         if self.config.wm_mode != old_mode {
             info!(mode = ?self.config.wm_mode, "window mode updated");
             self.apply_wm_mode();
         }
+    }
+
+    /// The scale every output is drawn at (`display.scale`).
+    pub fn display_scale(&self) -> f64 {
+        self.config.display_scale_120 as f64 / 120.0
+    }
+
+    /// `display.scale` changed: rescale every output, tell the clients, re-arrange.
+    fn apply_display_scale(&mut self) {
+        use smithay::{
+            desktop::layer_map_for_output,
+            wayland::{compositor::with_states, fractional_scale::with_fractional_scale},
+        };
+        let scale = self.display_scale();
+        info!(scale, "display scale updated");
+        let outputs: Vec<_> = self.space.outputs().cloned().collect();
+        for output in &outputs {
+            output.change_current_state(None, None, Some(smithay::output::Scale::Fractional(scale)), None);
+            let mut map = layer_map_for_output(output);
+            map.arrange();
+            for layer in map.layers() {
+                with_states(layer.wl_surface(), |s| with_fractional_scale(s, |fs| fs.set_preferred_scale(scale)));
+            }
+        }
+        for window in self.space.elements() {
+            if let Some(t) = window.toplevel() {
+                with_states(t.wl_surface(), |s| with_fractional_scale(s, |fs| fs.set_preferred_scale(scale)));
+            }
+        }
+        self.relayout();
     }
 
     /// `wm.mode` changed: the overview opens or closes, any other mode re-arranges the windows.

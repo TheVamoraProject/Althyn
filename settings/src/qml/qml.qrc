@@ -17,6 +17,8 @@
         <file>pages/ConnectedDevicesPage.qml</file>
         <file>pages/VamifyPage.qml</file>
         <file>pages/SecurityPage.qml</file>
+        <file>pages/DisplayPage.qml</file>
+        <file>pages/LicensesPage.qml</file>
         <file>pages/AccessibilityPage.qml</file>
         <file>pages/HelpPage.qml</file>
         <file>pages/HelpWebView.qml</file>

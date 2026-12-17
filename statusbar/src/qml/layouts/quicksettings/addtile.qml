@@ -111,14 +111,14 @@ Window {
                         font.pixelSize: 12
                         font.weight: Font.DemiBold
                         font.letterSpacing: 1
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
 
                     Text {
                         text: "Choose a tile and preview its shape"
                         color: dialog.cMuted
                         font.pixelSize: 10
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
                 }
 
@@ -134,7 +134,7 @@ Window {
                         text: "×"
                         color: dialog.cText
                         font.pixelSize: 18
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
 
                     MouseArea {
@@ -152,7 +152,7 @@ Window {
                 font.pixelSize: 10
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1
-                font.family: "Inter"
+                font.family: "Instrument Sans"
             }
 
             ListView {
@@ -211,7 +211,7 @@ Window {
                                 ? dialog.cOnAccent : dialog.cText
                             font.pixelSize: 11
                             font.weight: Font.Medium
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                         }
 
                         Text {
@@ -220,7 +220,7 @@ Window {
                                 ? dialog.cOnAccent : dialog.cMuted
                             opacity: index === dialog.selectedIndex ? 0.7 : 1
                             font.pixelSize: 9
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                         }
                     }
 
@@ -248,7 +248,7 @@ Window {
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     anchors.verticalCenter: parent.verticalCenter
                 }
 
@@ -283,7 +283,7 @@ Window {
                                      dialog.previewRows === 2))
                                 ? dialog.cOnAccent : dialog.cMuted
                             font.pixelSize: 9
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                         }
 
                         MouseArea {
@@ -410,7 +410,7 @@ Window {
                             color: dialog.cText
                             font.pixelSize: 11
                             font.weight: Font.Medium
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                         }
                     }
                 }
@@ -429,7 +429,7 @@ Window {
                     text: "Tile catalog coming soon"
                     color: dialog.cMuted
                     font.pixelSize: 10
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                 }
             }
         }

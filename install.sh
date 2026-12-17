@@ -456,6 +456,14 @@ info "installing session files"
 put "runner/x11/vamora.desktop" "/usr/share/xsessions/vamora.desktop" 644
 put "runner/wayland/session.vamora.althyn.desktop" "/usr/share/wayland-sessions/session.vamora.althyn.desktop" 644
 
+info "installing fonts (Instrument Sans)"
+for w in Regular Medium SemiBold Bold; do
+  put "branding/fonts/instrument-sans/InstrumentSans-$w.ttf" "/usr/share/fonts/truetype/instrument-sans/InstrumentSans-$w.ttf" 644
+done
+put "branding/fonts/instrument-sans/OFL.txt" "/usr/share/fonts/truetype/instrument-sans/OFL.txt" 644
+put "runner/fonts/10-vamora-instrument-sans.conf" "/etc/fonts/conf.d/10-vamora-instrument-sans.conf" 644
+command -v fc-cache >/dev/null 2>&1 && run $SUDO fc-cache -f >/dev/null 2>&1 || note "fc-cache not found: run it once so Instrument Sans is picked up"
+
 info "installing X11 compositor config"
 put "runner/x11/picom.conf" "/etc/VamoraSys/althyn/picom.conf" 644
 

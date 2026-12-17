@@ -1,35 +1,54 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
+import dev.vamoraos.SysInfo 1.0
 import "../components"
 
 Item {
+    id: displayPage
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
-    readonly property color pageCard: dark ? "#1e1e1e" : "#ffffff"
-    readonly property color pageText: dark ? "#f0f0f0" : "#18181b"
+    readonly property color pageCard: dark ? "#18181b" : "#ffffff"
+    readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
+    readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
+    readonly property color pageMuted: dark ? "#a1a1aa" : "#71717a"
+    readonly property color accentColor: settingsWindow && settingsWindow.accentColor !== undefined ? settingsWindow.accentColor : "#7dd3fc"
 
-    property bool screenLock:  true
-    property bool biometric:   false
-    property bool location:    false
-    property bool camera:      false
-    property bool microphone:  false
-    property bool firewall:    true
-    property bool sudoNotify:  true
-    property string lockTimeout: "5 minutes"
-    property string passwordStatus: "Change"
-    property string permissionsStatus: "Manage per-app"
-    property string firewallMode: "Standard"
-    property string rulesStatus: "Manage"
-    property string auditStatus: "View"
+    // `display.scale`: 1.0 = 100%. The compositor applies it live.
+    property real scaleValue: readScale()
+    property string status: ""
+
+    // What the screen itself reports (from its EDID). Some panels report a wrong
+    // physical size, which is why scaling is a setting and not automatic.
+    readonly property real reportedDpi: Screen.pixelDensity * 25.4
+    readonly property real suggestedScale: Math.max(1, Math.min(3, Math.round(reportedDpi / 96 * 4) / 4))
+
+    function readScale() {
+        var v = parseFloat(SysInfo.getSetting("display.scale"))
+        return isNaN(v) ? 1.0 : Math.max(0.75, Math.min(3.0, v))
+    }
+    function pct(v) { return Math.round(v * 100) + "%" }
+    function setScale(v) {
+        var result = SysInfo.setSetting("display.scale", String(v))
+        if (result.indexOf("error:") === 0) {
+            status = "Could not change the scale: " + result.substring(6).trim()
+        } else {
+            scaleValue = v
+            status = ""
+        }
+    }
+
+    ChoiceDialog {
+        id: scaleDialog
+        card: displayPage.pageCard; text: displayPage.pageText; muted: displayPage.pageMuted
+        border: displayPage.pageBorder; accent: displayPage.accentColor
+        dark: displayPage.dark
+    }
 
     ScrollView {
-
-        // Kinetic/touch scrolling: rubber-band overshoot + tuned flick
-        // feel so dragging with a finger (VamoraFold, touch panels) works
-        // like a native scroller, not just mouse-wheel/scrollbar drag.
         Component.onCompleted: {
             contentItem.boundsBehavior = Flickable.DragAndOvershootBounds
             contentItem.bottomMargin = Qt.binding(function() { return Window.window ? Window.window.navInset : 0 })
@@ -43,11 +62,9 @@ Item {
             Item { height: 28 }
 
             Text {
-                Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
-                text: "Security & Privacy"
-                color: pageText
+                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28
+                text: "Display"
+                color: displayPage.pageText
                 font.pixelSize: 26
                 font.bold: true
             }
@@ -57,98 +74,54 @@ Item {
             ColumnLayout {
                 Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; spacing: 14
 
-                SectionHeader { label: "Screen Security" }
+                SectionHeader { label: "Scale & layout" }
 
                 Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: screenGroup.implicitHeight
+                    Layout.fillWidth: true; radius: 14; color: displayPage.pageCard; clip: true
+                    border.color: displayPage.pageBorder; border.width: 1
+                    implicitHeight: scaleGroup.implicitHeight
                     Column {
-                        id: screenGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Screen Lock"; rowSub: "Require authentication to unlock"; on_: screenLock; isFirst: true; onToggled: function(v) { screenLock = v } }
+                        id: scaleGroup; anchors { left: parent.left; right: parent.right }
                         SettingsRow {
                             width: parent.width
-                            rowLabel: "Auto-Lock Timeout"
-                            rowValue: lockTimeout
+                            rowLabel: "Display scale"
+                            rowValue: displayPage.pct(displayPage.scaleValue)
                             tappable: true
-                            onTapped: lockTimeout = lockTimeout === "5 minutes" ? "15 minutes" : "5 minutes"
+                            isFirst: true
+                            onTapped: scaleDialog.openFor("Display scale", [
+                                {"value": "0.75", "label": "75%  (smaller)"},
+                                {"value": "1", "label": "100%"},
+                                {"value": "1.25", "label": "125%"},
+                                {"value": "1.5", "label": "150%"},
+                                {"value": "1.75", "label": "175%"},
+                                {"value": "2", "label": "200%"},
+                                {"value": "2.5", "label": "250%"},
+                                {"value": "3", "label": "300%  (larger)"}
+                            ], String(displayPage.scaleValue), function(v) { displayPage.setScale(parseFloat(v)) })
                         }
-                        ToggleRow { width: parent.width; rowLabel: "Biometric Unlock"; rowSub: "Fingerprint or face recognition"; on_: biometric; onToggled: function(v) { biometric = v } }
                         SettingsRow {
                             width: parent.width
-                            rowLabel: "Change Password"
-                            rowValue: passwordStatus
-                            tappable: true
+                            rowLabel: "Screen density"
+                            rowValue: isFinite(displayPage.reportedDpi) ? Math.round(displayPage.reportedDpi) + " DPI" : "Unknown"
+                        }
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Use suggested scale"
+                            rowValue: displayPage.pct(displayPage.suggestedScale)
+                            tappable: displayPage.suggestedScale !== displayPage.scaleValue
                             isLast: true
-                            onTapped: passwordStatus = "Updated"
+                            onTapped: displayPage.setScale(displayPage.suggestedScale)
                         }
                     }
                 }
 
-                SectionHeader { label: "Privacy" }
-
-                Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: privacyGroup.implicitHeight
-                    Column {
-                        id: privacyGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Location Services"; rowSub: "Allow apps to access your location"; on_: location; isFirst: true; onToggled: function(v) { location = v } }
-                        ToggleRow { width: parent.width; rowLabel: "Camera Access"; rowSub: "Allow apps to use the camera"; on_: camera; onToggled: function(v) { camera = v } }
-                        ToggleRow { width: parent.width; rowLabel: "Microphone Access"; rowSub: "Allow apps to record audio"; on_: microphone; onToggled: function(v) { microphone = v } }
-                        SettingsRow {
-                            width: parent.width
-                            rowLabel: "Permission Manager"
-                            rowValue: permissionsStatus
-                            tappable: true
-                            isLast: true
-                            onTapped: permissionsStatus = "Opened"
-                        }
-                    }
-                }
-
-                SectionHeader { label: "Firewall" }
-
-                Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: fwGroup.implicitHeight
-                    Column {
-                        id: fwGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Firewall"; rowSub: "Block unauthorised incoming connections"; on_: firewall; isFirst: true; onToggled: function(v) { firewall = v } }
-                        SettingsRow {
-                            width: parent.width
-                            rowLabel: "Mode"
-                            rowValue: firewallMode
-                            tappable: true
-                            onTapped: firewallMode = firewallMode === "Standard" ? "Strict" : "Standard"
-                        }
-                        SettingsRow {
-                            width: parent.width
-                            rowLabel: "Manage Rules"
-                            rowValue: rulesStatus
-                            tappable: true
-                            isLast: true
-                            onTapped: rulesStatus = "Opened"
-                        }
-                    }
-                }
-
-                SectionHeader { label: "System" }
-
-                Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: sysSecGroup.implicitHeight
-                    Column {
-                        id: sysSecGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Sudo Notifications"; rowSub: "Alert when elevated permissions are used"; on_: sudoNotify; isFirst: true; onToggled: function(v) { sudoNotify = v } }
-                        SettingsRow { width: parent.width; rowLabel: "App Permissions"; rowValue: "34 apps"; tappable: true; onTapped: permissionsStatus = "Opened" }
-                        SettingsRow {
-                            width: parent.width
-                            rowLabel: "Security Audit Log"
-                            rowValue: auditStatus
-                            tappable: true
-                            isLast: true
-                            onTapped: auditStatus = "Opened"
-                        }
-                    }
+                Text {
+                    Layout.fillWidth: true
+                    text: displayPage.status !== "" ? displayPage.status
+                        : "Makes text, windows and icons larger or smaller. It applies right away; an app that looks blurry may need a restart."
+                    color: displayPage.status !== "" ? "#ef4444" : displayPage.pageMuted
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
                 }
 
                 Item { height: 28 }

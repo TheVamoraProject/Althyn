@@ -127,7 +127,7 @@ Window {
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                         font.letterSpacing: 0.6
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
                     Text {
                         text: notificationWindow.items.length === 0
@@ -135,7 +135,7 @@ Window {
                             : notificationWindow.items.length + (notificationWindow.items.length === 1 ? " notification" : " notifications")
                         color: notificationWindow.cMuted
                         font.pixelSize: 10
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
                 }
 
@@ -153,7 +153,7 @@ Window {
                         text: "Clear all"
                         color: notificationWindow.cText
                         font.pixelSize: 10
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
 
                     MouseArea {
@@ -182,7 +182,7 @@ Window {
                     text: "No new notifications"
                     color: notificationWindow.cMuted
                     font.pixelSize: 11
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                 }
             }
 
@@ -266,7 +266,7 @@ Window {
                                         color: "white"
                                         font.pixelSize: 18
                                         font.weight: Font.DemiBold
-                                        font.family: "Inter"
+                                        font.family: "Instrument Sans"
                                     }
                                 }
 
@@ -309,7 +309,7 @@ Window {
                                             color: "white"
                                             font.pixelSize: 9
                                             font.weight: Font.DemiBold
-                                            font.family: "Inter"
+                                            font.family: "Instrument Sans"
                                         }
                                     }
                                 }
@@ -331,7 +331,7 @@ Window {
                                     font.pixelSize: 9
                                     font.weight: Font.Medium
                                     font.capitalization: Font.AllUppercase
-                                    font.family: "Inter"
+                                    font.family: "Instrument Sans"
                                     elide: Text.ElideRight
                                 }
                                 Text {
@@ -340,7 +340,7 @@ Window {
                                     color: notificationWindow.cText
                                     font.pixelSize: 12
                                     font.weight: Font.Medium
-                                    font.family: "Inter"
+                                    font.family: "Instrument Sans"
                                     elide: Text.ElideRight
                                 }
                                 Text {
@@ -349,7 +349,7 @@ Window {
                                     text: card.modelData.body
                                     color: notificationWindow.cMuted
                                     font.pixelSize: 10
-                                    font.family: "Inter"
+                                    font.family: "Instrument Sans"
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: 3
                                     elide: Text.ElideRight

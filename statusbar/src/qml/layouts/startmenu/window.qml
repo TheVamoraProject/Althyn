@@ -124,7 +124,7 @@ Window {
         id: enterAnim
         target: window; property: "openProgress"
         to: 1; duration: window.anim === 7 ? 420 : 340
-        easing.type: window.anim === 7 ? Easing.OutBack : Easing.OutCubic
+        easing.type: window.anim === 7 ? Easing.OutBack : Easing.OutQuint
         easing.overshoot: 1.5
     }
     NumberAnimation {
@@ -155,7 +155,7 @@ Window {
     // click outside ==> close
     onActiveChanged: {
         if (!active && !ignoreDeactivate) {
-            window.close()
+            window.closeAnimated()
         }
     }
 
@@ -238,7 +238,7 @@ Window {
         height: window.panelH
         // phone: top corners round while rising and flatten to 0 as the panel reaches the bar
         radius: window.mobileMax ? 24 * (1 - window.openProgress) : (isMaximized ? 0 : 24)
-        y: window.padT + (window.anim === 1 ? (1 - window.p) * (isMaximized ? window.height : 28)
+        y: window.padT + (window.anim === 1 ? (1 - window.p) * (isMaximized ? window.height : 44)
          : window.anim === 4 ? -(1 - window.p) * (isMaximized ? window.height : 36)
          : 0)
         x: window.padL + (window.anim === 6 ? -(1 - window.p) * 70 : 0)
@@ -420,7 +420,7 @@ Window {
                     text: userInfo.full_name
                     color: cText
                     font.pixelSize: 12
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     font.weight: Font.Medium
                 }
 
@@ -732,7 +732,7 @@ Window {
                             text: "Add to Dock"
                             color: cText
                             font.pixelSize: 13
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -777,7 +777,7 @@ Window {
                             text: "Add to Homescreen"
                             color: cText
                             font.pixelSize: 13
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -831,7 +831,7 @@ Window {
                             text: "Add to Favorite"
                             color: cText
                             font.pixelSize: 13
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }
@@ -885,7 +885,7 @@ Window {
                             text: "App Info"
                             color: cText
                             font.pixelSize: 13
-                            font.family: "Inter"
+                            font.family: "Instrument Sans"
                             anchors.verticalCenter: parent.verticalCenter
                         }
                     }

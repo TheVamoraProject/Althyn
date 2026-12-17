@@ -23,8 +23,8 @@ Window {
     // Scale everything from the short side so it reads on a TV and on a watch.
     readonly property real u: Math.max(0.5, Math.min(width, height) / 600)
 
-    FontLoader { id: interRegular; source: "assets/fonts/inter/Inter-Regular.ttf" }
-    FontLoader { id: interSemibold; source: "assets/fonts/inter/Inter-SemiBold.ttf" }
+    FontLoader { id: fontRegular; source: "assets/fonts/instrument-sans/InstrumentSans-Regular.ttf" }
+    FontLoader { id: fontSemibold; source: "assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf" }
 
     ErrorActions { id: actions }
 
@@ -79,7 +79,7 @@ Window {
                     anchors.centerIn: parent
                     text: "!"
                     color: window.cDanger
-                    font.family: interSemibold.name
+                    font.family: fontSemibold.name
                     font.pixelSize: 52 * window.u
                     font.weight: Font.DemiBold
                 }
@@ -91,7 +91,7 @@ Window {
                 wrapMode: Text.WordWrap
                 text: actions.title()
                 color: window.cText
-                font.family: interSemibold.name
+                font.family: fontSemibold.name
                 font.pixelSize: 34 * window.u
                 font.weight: Font.DemiBold
             }
@@ -102,7 +102,7 @@ Window {
                 wrapMode: Text.WordWrap
                 text: actions.message()
                 color: window.cTextMuted
-                font.family: interRegular.name
+                font.family: fontRegular.name
                 font.pixelSize: 18 * window.u
                 lineHeight: 1.25
             }
@@ -130,7 +130,7 @@ Window {
                         anchors.centerIn: parent
                         text: "Open settings"
                         color: window.cOnAccent
-                        font.family: interSemibold.name
+                        font.family: fontSemibold.name
                         font.pixelSize: 18 * window.u
                         font.weight: Font.DemiBold
                     }
@@ -158,7 +158,7 @@ Window {
                         anchors.centerIn: parent
                         text: "Log out"
                         color: window.cText
-                        font.family: interSemibold.name
+                        font.family: fontSemibold.name
                         font.pixelSize: 18 * window.u
                         font.weight: Font.DemiBold
                     }

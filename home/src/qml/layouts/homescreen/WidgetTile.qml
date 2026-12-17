@@ -105,7 +105,7 @@ Item {
             text: tile.widgetName
             color: tile.labelColor
             Behavior on color { ColorAnimation { duration: 160 } }
-            font.family: "Inter"
+            font.family: "Instrument Sans"
             font.pixelSize: 12
             font.weight: Font.Medium
             width: tile.width

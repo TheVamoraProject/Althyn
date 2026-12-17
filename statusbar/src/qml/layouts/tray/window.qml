@@ -87,14 +87,14 @@ Window {
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1
-                font.family: "Inter"
+                font.family: "Instrument Sans"
             }
 
             Text {
                 text: "Quick access to background tools"
                 color: trayWindow.cMuted
                 font.pixelSize: 10
-                font.family: "Inter"
+                font.family: "Instrument Sans"
             }
 
             Repeater {
@@ -134,7 +134,7 @@ Window {
                         text: modelData.label
                         color: trayWindow.cText
                         font.pixelSize: 11
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
 
                     Text {

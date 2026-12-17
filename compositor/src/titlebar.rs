@@ -139,6 +139,57 @@ fn button_centers(strip_w: i32, mask: u8) -> Vec<(Part, i32)> {
     out
 }
 
+/// Grab zone of a floating window's frame: this far outside its outer rectangle,
+/// the frame margin inside it, and `CORNER` px along each edge for the corners.
+const EDGE_OUT: i32 = 5;
+const EDGE_TOP: i32 = 3;
+const CORNER: i32 = 14;
+
+/// Which edges a press at `pos` would resize, if it is on the frame of this
+/// compositor-decorated window (none when maximized).
+pub fn resize_edge_at(
+    window: &Window,
+    loc: Point<i32, Logical>,
+    pos: Point<f64, Logical>,
+) -> Option<crate::grabs::resize_grab::ResizeEdge> {
+    use crate::grabs::resize_grab::ResizeEdge;
+    if is_maximized(window) {
+        return None;
+    }
+    let outer = crate::shell::outer_rect(window, loc);
+    let p = pos.to_i32_floor();
+    let zone = Rectangle::new(
+        (outer.loc.x - EDGE_OUT, outer.loc.y - EDGE_OUT).into(),
+        (outer.size.w + 2 * EDGE_OUT, outer.size.h + 2 * EDGE_OUT).into(),
+    );
+    if !zone.contains(p) {
+        return None;
+    }
+    let (l, t) = (outer.loc.x, outer.loc.y);
+    let (r, b) = (l + outer.size.w, t + outer.size.h);
+    let band_l = p.x < l + MARGIN;
+    let band_r = p.x >= r - MARGIN;
+    let band_t = p.y < t + EDGE_TOP;
+    let band_b = p.y >= b - MARGIN;
+    if !(band_l || band_r || band_t || band_b) {
+        return None;
+    }
+    let (near_l, near_r) = (p.x < l + CORNER, p.x >= r - CORNER);
+    let (near_t, near_b) = (p.y < t + CORNER, p.y >= b - CORNER);
+    let mut e = ResizeEdge::empty();
+    if band_l || (!band_r && (band_t || band_b) && near_l) {
+        e |= ResizeEdge::LEFT;
+    } else if band_r || ((band_t || band_b) && near_r) {
+        e |= ResizeEdge::RIGHT;
+    }
+    if band_t || (!band_b && (band_l || band_r) && near_t) {
+        e |= ResizeEdge::TOP;
+    } else if band_b || ((band_l || band_r) && near_b) {
+        e |= ResizeEdge::BOTTOM;
+    }
+    (!e.is_empty()).then_some(e)
+}
+
 pub fn part_at(window: &Window, loc: Point<i32, Logical>, pos: Point<f64, Logical>) -> Option<Part> {
     let strip = strip_rect(window, loc);
     let p = pos.to_i32_floor();
@@ -179,6 +230,7 @@ fn font() -> Option<&'static FontVec> {
             paths.push(String::from_utf8_lossy(&out.stdout).trim().to_string());
         }
         for p in [
+            "/usr/share/fonts/truetype/instrument-sans/InstrumentSans-Medium.ttf",
             "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
             "/usr/share/fonts/truetype/inter/Inter-Medium.ttf",
             "/usr/share/fonts/truetype/noto/NotoSans-Medium.ttf",

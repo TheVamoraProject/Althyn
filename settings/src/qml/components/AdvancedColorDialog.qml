@@ -40,6 +40,18 @@ Dialog {
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 230; easing.type: Easing.OutCubic }
+        }
+    }
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; to: 0; duration: 110; easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; to: 0.97; duration: 110; easing.type: Easing.InCubic }
+        }
+    }
     width: 340
     height: 54 + 232 + 62
     padding: 0

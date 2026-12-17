@@ -62,8 +62,20 @@ Window {
     }
 
     // mode: "popup" (under the Vamora button), "center" or "maximized".
+    // True while the menu window is up and not already on its way out. A menu
+    // that closed itself leaves the Loader active with a hidden window, so
+    // `startMenu.active` alone can not tell open from closed.
+    readonly property bool startMenuShown: startMenu.active && startMenu.item !== null
+        && startMenu.item.visible && !startMenu.item.closing
+
+    function toggleStartMenu() {
+        if (startMenuShown) startMenu.item.closeAnimated()
+        else openStartMenu("popup")
+    }
+
     function openStartMenu(mode) {
         closePanels()
+        startMenu.active = false   // always a fresh instance, so it plays its open animation
         startMenu.active = true
         var m = startMenu.item
         if (mode === "center")
@@ -103,10 +115,11 @@ Window {
             if (request === "")
                 return
             var parts = request.split(" ")
-            if (parts[0] === "close")
-                startMenu.active = false
-            else if (parts[0] === "toggle" && startMenu.active)
-                startMenu.active = false
+            if (parts[0] === "close") {
+                if (startMenuShown) startMenu.item.closeAnimated()
+                else startMenu.active = false
+            } else if (parts[0] === "toggle" && startMenuShown)
+                startMenu.item.closeAnimated()
             else
                 openStartMenu(parts[1])
         }
@@ -321,6 +334,8 @@ Window {
             accent: panelStyle === "accent" ? accentColor : "transparent"
             dark: isDark
             source: "file://" + deviceInfo.wallpaperPath()
+            blurApi: themeManager
+            blurActive: window.menuMax ? startMenu.item.openProgress >= 0.999 : true
         }
         // Panel open (maximized start menu / full-screen control centre): the bar wears the
         // panel's own top colour. Phone: the panel is one flat colour, so the bar is that colour.
@@ -369,34 +384,35 @@ Window {
                 spacing: 6
 
                 Button { // start button (hidden on phones and tablets)
+                    id: startBtn
                     visible: !window.phoneOrTablet
                     width: trayBtnSize
                     height: trayBtnSize
                     padding: 0
+                    hoverEnabled: true
+
+                    // Press dips the logo, release springs it back.
+                    scale: down ? 0.84 : 1
+                    Behavior on scale { NumberAnimation { duration: 130; easing.type: Easing.OutBack; easing.overshoot: 2 } }
 
                     background: Rectangle {
-                        color: "#00000000"
                         radius: 8
-                        MouseArea {
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onEntered: parent.color = cHover
-                            onExited: parent.color = "#00000000"
-                        }
+                        color: (startBtn.down || startBtn.hovered || window.startMenuShown) ? cHover : "#00000000"
+                        Behavior on color { ColorAnimation { duration: 140 } }
                     }
 
-                    onClicked: { 
-                        if ( startMenu.active ) {
-                        startMenu.active = false;
-                        } else {
-                        openStartMenu("popup")
-                        }
-                    }
+                    onClicked: window.toggleStartMenu()
+
                     Image {
                         anchors.centerIn: parent
                         width: parent.width - 8
                         height: parent.height - 8
                         source: "../../assets/Vamora.svg"
+                        // Logo lifts a little while the menu is open.
+                        opacity: startBtn.down ? 0.75 : 1
+                        scale: window.startMenuShown ? 1.08 : 1
+                        Behavior on opacity { NumberAnimation { duration: 100 } }
+                        Behavior on scale { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                     }
                 }
 
@@ -442,7 +458,7 @@ Window {
                         color: cText
                         font.weight: Font.Medium
                         font.pixelSize: 13
-                        font.family: "Inter"
+                        font.family: "Instrument Sans"
                     }
                 }
 
@@ -711,6 +727,19 @@ Window {
         id: startMenu
         source: "../startmenu/window.qml"
         active: false
+    }
+
+    // Once the menu window has closed (exit animation done, click-outside,
+    // Escape...), unload it so the next click opens it instead of "closing" it.
+    Connections {
+        target: startMenu.item
+        ignoreUnknownSignals: true
+        function onVisibleChanged() {
+            Qt.callLater(function() {
+                if (startMenu.item && !startMenu.item.visible)
+                    startMenu.active = false
+            })
+        }
     }
 
     Loader {

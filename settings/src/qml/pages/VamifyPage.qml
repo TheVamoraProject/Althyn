@@ -10,6 +10,12 @@ Item {
     anchors.fill: parent
 
     property string activeSection: "overview"
+    // Subpages ease in (fade + short rise) unless wm.animations is off.
+    onActiveSectionChanged: {
+        var w = vamifyPage.settingsWindow
+        if (!(w && w.wmAnimations === false))
+            sectionAnim.restart()
+    }
     property string currentTheme: {
         var value = SysInfo.getAppearanceTheme()
         return value === "light" || value === "dark" ? value : "dark"
@@ -686,6 +692,18 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: 320; modal: true
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 230; easing.type: Easing.OutCubic }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; to: 0; duration: 110; easing.type: Easing.InCubic }
+                NumberAnimation { property: "scale"; to: 0.97; duration: 110; easing.type: Easing.InCubic }
+            }
+        }
         background: Rectangle {
             color: vamifyPage.pageCard; radius: 16
             border { color: vamifyPage.pageBorder; width: 1 }
@@ -800,6 +818,18 @@ Item {
         parent: Overlay.overlay
         anchors.centerIn: parent
         width: 320; modal: true
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 230; easing.type: Easing.OutCubic }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; to: 0; duration: 110; easing.type: Easing.InCubic }
+                NumberAnimation { property: "scale"; to: 0.97; duration: 110; easing.type: Easing.InCubic }
+            }
+        }
         background: Rectangle {
             color: vamifyPage.pageCard; radius: 16
             border { color: vamifyPage.pageBorder; width: 1 }
@@ -912,6 +942,12 @@ Item {
 
             ColumnLayout {
                 id: pageContent
+                transform: Translate { id: sectionShift }
+                ParallelAnimation {
+                    id: sectionAnim
+                    NumberAnimation { target: pageContent; property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: sectionShift; property: "y"; from: 14; to: 0; duration: 260; easing.type: Easing.OutCubic }
+                }
                 Layout.fillWidth: true
                 Layout.leftMargin: 28
                 Layout.rightMargin: 28
@@ -1607,7 +1643,7 @@ Item {
                                 onToggled: function(v) { vamifyPage.setBoolSetting("wm.button_maximize", "wmButtonMaximize", v) }
                             }
                             ToggleRow {
-                                width: parent.width; rowLabel: "Close"; on_: vamifyPage.wmButtonClose; isLast: true
+                                width: parent.width; rowLabel: "Close"; on_: vamifyPage.wmButtonClose
                                 onToggled: function(v) { vamifyPage.setBoolSetting("wm.button_close", "wmButtonClose", v) }
                             }
                         }

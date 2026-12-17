@@ -8,15 +8,18 @@
         <file>assets/text-branding/vamoraostext.png</file>
         <file>assets/text-branding/vamoratext.png</file>
         <file>assets/text-branding/vamoratextWhiteBlue.png</file>
-        <file>assets/fonts/inter/Inter-Regular.ttf</file>
-        <file>assets/fonts/inter/Inter-Medium.ttf</file>
-        <file>assets/fonts/inter/Inter-SemiBold.ttf</file>
-        <file>assets/fonts/inter/Inter-Bold.ttf</file>
-        <file>assets/fonts/inter/Inter-Light.ttf</file>
-        <file>assets/fonts/inter/Inter-ExtraLight.ttf</file>
-        <file>assets/fonts/inter/Inter-Thin.ttf</file>
-        <file>assets/fonts/inter/Inter-ExtraBold.ttf</file>
-        <file>assets/fonts/inter/Inter-Black.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Regular.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Medium.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Bold.ttf</file>
+        <file>assets/licenses/MIT.txt</file>
+        <file>assets/licenses/Apache-2.0.txt</file>
+        <file>assets/licenses/MPL-2.0.txt</file>
+        <file>assets/licenses/LGPL-2.1-only.txt</file>
+        <file>assets/licenses/LGPL-3.0-only.txt</file>
+        <file>assets/licenses/GPL-2.0-only.txt</file>
+        <file>assets/licenses/GPL-3.0-only.txt</file>
+        <file>assets/licenses/OFL-1.1.txt</file>
         <file>assets/icons/accessibility.svg</file>
         <file>assets/icons/account.svg</file>
         <file>assets/icons/apps.svg</file>

@@ -107,7 +107,7 @@ Button {
         Text {
             text: appName
             color: textColor
-            font.family: "Inter"
+            font.family: "Instrument Sans"
             font.pixelSize: 12
             font.weight: Font.Medium
             horizontalAlignment: Text.AlignHCenter

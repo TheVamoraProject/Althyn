@@ -21,6 +21,18 @@ Dialog {
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.94; to: 1; duration: 230; easing.type: Easing.OutCubic }
+        }
+    }
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; to: 0; duration: 110; easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; to: 0.97; duration: 110; easing.type: Easing.InCubic }
+        }
+    }
     width: kind.length > 0 ? Math.min(560, parent ? parent.width - 40 : 560) : 340
     padding: 0
     height: 54 + Math.min(420, body.implicitHeight + 20) + 14

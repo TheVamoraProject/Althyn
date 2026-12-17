@@ -12,9 +12,9 @@
         <file>assets/icons/check.svg</file>
         <file>assets/icons/battery.svg</file>
         <file>assets/icons/zap.svg</file>
-        <file>assets/fonts/inter/Inter-Regular.ttf</file>
-        <file>assets/fonts/inter/Inter-Medium.ttf</file>
-        <file>assets/fonts/inter/Inter-SemiBold.ttf</file>
-        <file>assets/fonts/inter/Inter-Bold.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Regular.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Medium.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Bold.ttf</file>
     </qresource>
 </RCC>

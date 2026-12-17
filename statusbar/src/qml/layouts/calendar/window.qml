@@ -168,7 +168,7 @@ Window {
                 color: cText
                 font.pixelSize: 15
                 font.weight: Font.Medium
-                font.family: "Inter"
+                font.family: "Instrument Sans"
             }
 
             Button {

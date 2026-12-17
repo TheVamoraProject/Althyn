@@ -1042,7 +1042,7 @@ Window {
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1.1
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     leftPadding: 2
                 }
 
@@ -1350,7 +1350,7 @@ Window {
                     color: tile.active ? cOnAccent : cText
                     font.pixelSize: window.fullscreen ? 14 : 10
                     font.weight: Font.Medium
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     width: parent.width
                     elide: Text.ElideRight
                 }
@@ -1361,7 +1361,7 @@ Window {
                     color: tile.active ? cOnAccent : cTextMuted
                     opacity: tile.active ? 0.7 : 1
                     font.pixelSize: window.fullscreen ? 12 : 9
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     width: parent.width
                     elide: Text.ElideRight
                 }
@@ -1371,7 +1371,7 @@ Window {
                     text: Math.round(tile.sliderValue * 100) + "%"
                     color: cTextMuted
                     font.pixelSize: 10
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                     width: parent.width
                     elide: Text.ElideRight
                 }
@@ -1583,7 +1583,7 @@ Window {
                     color: cText
                     font.pixelSize: window.fullscreen ? 14 : 11
                     font.weight: Font.Medium
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                 }
                 Text {
                     visible: tile.tileSub !== ""
@@ -1592,7 +1592,7 @@ Window {
                     elide: Text.ElideRight
                     color: cTextMuted
                     font.pixelSize: window.fullscreen ? 12 : 9
-                    font.family: "Inter"
+                    font.family: "Instrument Sans"
                 }
             }
 

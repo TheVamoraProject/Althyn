@@ -49,9 +49,9 @@ Window {
     readonly property color accentColor: darkTheme ? "#ffffff" : "#18181b"
     readonly property color accentTextColor: darkTheme ? "#18181b" : "#ffffff"
 
-    FontLoader { id: interRegular; source: "qrc:/assets/fonts/inter/Inter-Regular.ttf" }
-    FontLoader { id: interMedium; source: "qrc:/assets/fonts/inter/Inter-Medium.ttf" }
-    FontLoader { id: interSemiBold; source: "qrc:/assets/fonts/inter/Inter-SemiBold.ttf" }
+    FontLoader { id: fontRegular; source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-Regular.ttf" }
+    FontLoader { id: fontMedium; source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-Medium.ttf" }
+    FontLoader { id: fontSemiBold; source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf" }
 
     AppList { id: appList }
 
@@ -184,7 +184,7 @@ Window {
             color: textColor
             placeholderText: "Search applications or commands..."
             placeholderTextColor: mutedTextColor
-            font.family: interRegular.name
+            font.family: fontRegular.name
             font.pixelSize: 16
             selectByMouse: true
 
@@ -331,7 +331,7 @@ Window {
                         elide: Text.ElideRight
                         text: modelData.appName
                         color: textColor
-                        font.family: interMedium.name
+                        font.family: fontMedium.name
                         font.pixelSize: 12
                         maximumLineCount: 1
                     }
@@ -368,7 +368,7 @@ Window {
                 visible: launcher.results.length === 0
                 text: searchField.text.length === 0 ? "No applications found" : "No matching applications or commands"
                 color: mutedTextColor
-                font.family: interRegular.name
+                font.family: fontRegular.name
                 font.pixelSize: 13
             }
         }
@@ -400,7 +400,7 @@ Window {
             horizontalAlignment: Text.AlignHCenter
             text: "Command does not exist"
             color: textColor
-            font.family: interSemiBold.name
+            font.family: fontSemiBold.name
             font.pixelSize: 16
         }
 
@@ -413,7 +413,7 @@ Window {
             elide: Text.ElideMiddle
             text: launcher.failedCommand.length > 0 ? "“" + launcher.failedCommand + "”" : "Enter a command to run"
             color: mutedTextColor
-            font.family: interRegular.name
+            font.family: fontRegular.name
             font.pixelSize: 13
         }
 
@@ -434,7 +434,7 @@ Window {
                 color: accentTextColor
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
-                font.family: interMedium.name
+                font.family: fontMedium.name
                 font.pixelSize: 13
             }
 

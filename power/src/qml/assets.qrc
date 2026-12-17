@@ -8,8 +8,8 @@
         <file>assets/icons/logout.svg</file>
         <file>assets/icons/restart.svg</file>
         <file>assets/icons/shutdown.svg</file>
-        <file>assets/fonts/inter/Inter-Regular.ttf</file>
-        <file>assets/fonts/inter/Inter-Medium.ttf</file>
-        <file>assets/fonts/inter/Inter-SemiBold.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Regular.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-Medium.ttf</file>
+        <file>assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf</file>
     </qresource>
 </RCC>

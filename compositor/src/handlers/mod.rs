@@ -216,7 +216,14 @@ impl XdgDecorationHandler for State {
 // Misc protocols
 //
 
-impl FractionalScaleHandler for State {}
+impl FractionalScaleHandler for State {
+    fn new_fractional_scale(&mut self, surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface) {
+        let scale = self.display_scale();
+        smithay::wayland::compositor::with_states(&surface, |states| {
+            smithay::wayland::fractional_scale::with_fractional_scale(states, |fs| fs.set_preferred_scale(scale));
+        });
+    }
+}
 
 impl ForeignToplevelListHandler for State {
     fn foreign_toplevel_list_state(&mut self) -> &mut ForeignToplevelListState {

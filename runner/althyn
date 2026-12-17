@@ -225,6 +225,13 @@ else
   } > "$STARTUP_SCRIPT"
   chmod +x "$STARTUP_SCRIPT"
 
+  # Some GPU drivers (notably Intel i915/xe here) corrupt the screen during
+  # animated compositing when Smithay assigns overlay/direct-scanout planes.
+  # Default to GPU-compositing everything on the primary plane; override
+  # with VAMORA_NO_PLANES=0 when testing hardware plane scanout.
+  : "${VAMORA_NO_PLANES:=1}"
+  export VAMORA_NO_PLANES
+
   "$COMPOSITOR" -s "$STARTUP_SCRIPT" &
   WM_PID=$!
   sleep 1

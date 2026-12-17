@@ -43,11 +43,13 @@ impl State {
             InputEvent::GestureSwipeUpdate { event } => {
                 if let Some(dx) = self.swipe.as_mut() {
                     *dx += event.delta_x();
+                    let total = *dx;
+                    self.ws_swipe_update(total);
                 }
             }
             InputEvent::GestureSwipeEnd { event } => {
-                if let Some(dx) = self.swipe.take().filter(|dx| dx.abs() > 60.0 && !event.cancelled()) {
-                    self.step_workspace(if dx < 0.0 { 1 } else { -1 }, false);
+                if let Some(dx) = self.swipe.take() {
+                    self.ws_swipe_end(dx, event.cancelled());
                 }
             }
             InputEvent::TouchFrame { .. } => {
@@ -326,11 +328,16 @@ impl State {
             && !self.focus_exclusive_layer()
         {
             let pos = pointer.current_location();
-            if let crate::shell::WindowHit::Titlebar(window, part) = self.window_hit(pos)
-                && self.surface_under(pos).is_none()
-            {
-                self.titlebar_press(window, part, pos, serial);
-                return;
+            match self.window_hit(pos) {
+                crate::shell::WindowHit::Titlebar(window, part) if self.surface_under(pos).is_none() => {
+                    self.titlebar_press(window, part, pos, serial);
+                    return;
+                }
+                crate::shell::WindowHit::Edge(window, edge) if self.surface_under(pos).is_none() => {
+                    self.edge_press(window, edge, pos, serial);
+                    return;
+                }
+                _ => {}
             }
         }
 

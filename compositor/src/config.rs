@@ -128,6 +128,8 @@ pub struct Config {
     pub focus_mode: FocusMode,
     /// Window open animation.
     pub animations: bool,
+    /// `display.scale` in 120ths (the unit of fractional-scale-v1): 120 = 100%, 180 = 150%.
+    pub display_scale_120: u32,
     /// Stored for the render path; no transparency effects in the base yet.
     pub transparency: bool,
     /// Stored for the render path; no window effects in the base yet.
@@ -154,6 +156,7 @@ impl Default for Config {
         Self {
             focus_mode: FocusMode::Click,
             animations: true,
+            display_scale_120: 120,
             transparency: false,
             window_effects: true,
             wm_mode: WmMode::Stacking,
@@ -233,6 +236,10 @@ impl Config {
         Config {
             focus_mode,
             animations: parse_bool(get_setting("wm.animations"), d.animations),
+            display_scale_120: get_setting("display.scale")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+                .map_or(d.display_scale_120, |v| (v.clamp(0.75, 3.0) * 120.0).round() as u32),
             transparency: parse_bool(get_setting("wm.transparency"), d.transparency),
             window_effects: parse_bool(get_setting("wm.window_effects"), d.window_effects),
             wm_mode: match get_setting("wm.mode") {
