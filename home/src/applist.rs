@@ -74,6 +74,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getIconCornerRadius"]
         fn get_icon_corner_radius(self: &AppList) -> QString;
+        /// `appearance.theme` is dark (the default when unset).
+        #[qinvokable]
+        #[cxx_name = "isDarkTheme"]
+        fn is_dark_theme(self: &AppList) -> bool;
         /// Scans ~/Desktop for `.widget` manifests (the widget equivalent
         /// of `.desktop` files) and resolves each one's actual QML file
         /// under ~/.VamoraSys/althyn/homescreen/widgets/<Package>/<Source>.
@@ -126,6 +130,9 @@ impl qobject::AppList {
     }
     pub fn remove_app(&self, desktop_path: &QString) { let path = format!("{}", desktop_path); if !path.is_empty() { let _ = std::fs::remove_file(path); } }
     pub fn shutdown(&self) { if Command::new("systemctl").arg("poweroff").spawn().is_err() { let _ = Command::new("shutdown").args(["-h", "now"]).spawn(); } }
+    pub fn is_dark_theme(&self) -> bool {
+        althyn_common::sys::get("appearance.theme").is_none_or(|t| !t.trim().eq_ignore_ascii_case("light"))
+    }
     pub fn get_icon_corner_radius(&self) -> QString {
         let radius = althyn_common::sys::get("icons.corner_radius")
             .and_then(|v| v.trim().parse::<f64>().ok())

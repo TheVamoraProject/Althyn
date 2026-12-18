@@ -75,7 +75,8 @@ Item {
             "overview": "About Device",
             "hardware": "Hardware Info",
             "about-vamora": "About Vamora",
-            "about-althyn": "About Althyn"
+            "about-althyn": "About Althyn",
+            "licenses": "Open source licenses"
         }
         return titles[activeSection] || "About Device"
     }
@@ -181,7 +182,30 @@ Item {
         return links
     }
 
+    // Open source licenses: opened from the row at the bottom of the overview.
+    Item {
+        anchors.fill: parent
+        visible: aboutPage.activeSection === "licenses"
+        ToolButton {
+            id: licBack
+            visible: !aboutPage.settingsWindow || !aboutPage.settingsWindow.isMobile
+            x: 20; y: 12; z: 2
+            text: "‹"
+            font.pixelSize: 32
+            implicitWidth: 42; implicitHeight: 42
+            contentItem: Text { text: licBack.text; color: aboutPage.pageText; font: licBack.font; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            background: Rectangle { color: licBack.hovered ? aboutPage.pageHover : "transparent"; radius: 10 }
+            onClicked: aboutPage.goBack()
+        }
+        Loader {
+            anchors { fill: parent; topMargin: licBack.visible ? 52 : 0 }
+            active: aboutPage.activeSection === "licenses"
+            source: "LicensesPage.qml"
+        }
+    }
+
     ScrollView {
+        visible: aboutPage.activeSection !== "licenses"
 
         // Kinetic/touch scrolling: rubber-band overshoot + tuned flick
         // feel so dragging with a finger (VamoraFold, touch panels) works
@@ -357,6 +381,26 @@ Item {
                                 onTapped: aboutPage.activeSection = modelData.section
                             }
                         }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: aboutPage.pageCard
+                    border.color: aboutPage.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: 52
+                    SettingsRow {
+                        width: parent.width
+                        rowLabel: "Open source licenses"
+                        rowValue: "Software VamoraOS is built on"
+                        rowIcon: "code"
+                        tappable: true
+                        isFirst: true
+                        isLast: true
+                        onTapped: aboutPage.activeSection = "licenses"
                     }
                 }
 

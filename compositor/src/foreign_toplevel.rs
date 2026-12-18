@@ -281,6 +281,13 @@ impl Dispatch<ZwlrForeignToplevelManagerV1, (), State> for State {
     }
 }
 
+/// The dock writes where its icon is before it asks to minimize or restore.
+fn take_icon_hint(window: &Window) {
+    if let Some(hint) = crate::launch::take_hint() {
+        crate::shell::window_data(window).borrow_mut().open_from = Some(hint);
+    }
+}
+
 impl Dispatch<ZwlrForeignToplevelHandleV1, u64, State> for State {
     fn request(
         state: &mut State,
@@ -314,11 +321,18 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, u64, State> for State {
             }
             R::UnsetFullscreen => state.restore_window(&toplevel, xdg_toplevel::State::Fullscreen),
             R::Activate { .. } => {
-                state.unminimize_window(&window);
+                take_icon_hint(&window);
+                state.unminimize_from_icon(&window);
                 state.focus_window(Some(&window));
             }
-            R::SetMinimized => state.minimize_window(&window),
-            R::UnsetMinimized => state.unminimize_window(&window),
+            R::SetMinimized => {
+                take_icon_hint(&window);
+                state.minimize_to_icon(&window);
+            }
+            R::UnsetMinimized => {
+                take_icon_hint(&window);
+                state.unminimize_from_icon(&window);
+            }
             R::Close => toplevel.send_close(),
             // The rectangle is only a hint for minimize animations.
             R::SetRectangle { .. } | R::Destroy => {}

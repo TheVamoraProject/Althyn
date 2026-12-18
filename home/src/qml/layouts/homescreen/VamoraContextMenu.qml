@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import Qt5Compat.GraphicalEffects
 
 // VamoraUI-styled right-click context menu — matches statusbar / startmenu style.
 //
@@ -26,6 +27,12 @@ Item {
     // Array of { label, icon (qrc path), action (function|null), destructive (bool, opt) }
     // Use label === "---" for a separator row.
     property var model: []
+    // Theme (appearance.theme), set by window.qml.
+    property bool dark: true
+    readonly property color cCard: dark ? "#27272a" : "#ffffff"
+    readonly property color cLine: dark ? "#3f3f46" : "#d4d4d8"
+    readonly property color cHoverRow: dark ? "#3f3f46" : "#f4f4f5"
+    readonly property color cLabel: dark ? "#f4f4f5" : "#18181b"
 
     // Show the menu at the given window-coordinate position.
     function popup(px, py) {
@@ -81,8 +88,8 @@ Item {
         width: 210
         // height set dynamically in popup()
         radius: 10
-        color: "#27272a"          // zinc-800  (cSurface)
-        border.color: "#3f3f46"   // zinc-700  (cBorder)
+        color: root.cCard
+        border.color: root.cLine
         border.width: 1
 
         transformOrigin: Item.TopLeft
@@ -132,7 +139,7 @@ Item {
             width: parent.width
             height: 34
             radius: 6
-            color: rowHover.containsMouse ? "#3f3f46" : "transparent"   // cSurfaceHover on hover
+            color: rowHover.containsMouse ? root.cHoverRow : "transparent"
 
             Behavior on color { ColorAnimation { duration: 80 } }
 
@@ -154,12 +161,20 @@ Item {
                         source: itemData.icon !== undefined ? itemData.icon : ""
                         smooth: true
                         fillMode: Image.PreserveAspectFit
+                        sourceSize.width: 56
+                        sourceSize.height: 56
+                        visible: false
+                    }
+                    ColorOverlay {
+                        anchors.fill: itemIcon
+                        source: itemIcon
+                        color: itemData.destructive === true ? "#f87171" : root.cLabel
                     }
                 }
 
                 Text {
                     text: itemData.label
-                    color: itemData.destructive === true ? "#f87171" : "#f4f4f5"
+                    color: itemData.destructive === true ? "#f87171" : root.cLabel
                     font.family: "Instrument Sans"
                     font.pixelSize: 13
                     font.weight: Font.Normal
@@ -197,7 +212,7 @@ Item {
                 anchors.leftMargin: 4
                 anchors.rightMargin: 4
                 height: 1
-                color: "#3f3f46"
+                color: root.cLine
                 opacity: 0.6
             }
         }

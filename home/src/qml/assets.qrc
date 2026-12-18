@@ -12,5 +12,7 @@
         <file>assets/icons/apps.svg</file>
         <file>assets/icons/monitor.svg</file>
         <file>assets/icons/pin-off.svg</file>
+        <file>assets/icons/refresh.svg</file>
+        <file>assets/icons/settings.svg</file>
     </qresource>
 </RCC>

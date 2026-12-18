@@ -86,7 +86,7 @@ Window {
     // Only as wide as the dock plus a little hover margin, centred. Everything
     // to the left/right of it (even the 3px edge strip) belongs to the windows
     // and desktop underneath; the window grows with the dock as apps are added.
-    width: dockBarWidth + 120
+    width: Math.max(dockBarWidth + 120, menuApp !== null ? 260 : 0)
     // No Behavior here on purpose — resizing the actual OS window every
     // animation frame is what caused the lag. The window snaps instantly;
     // only the bar inside it animates. See windowExpanded below.
@@ -153,7 +153,7 @@ Window {
         running: true
         onTriggered: {
             window.width = window.dockBarWidth + 120
-            window.width = Qt.binding(function() { return window.dockBarWidth + 120 })
+            window.width = Qt.binding(function() { return Math.max(window.dockBarWidth + 120, window.menuApp !== null ? 260 : 0) })
         }
     }
 
@@ -222,7 +222,7 @@ Window {
     }
 
     // Whether the dock SHOULD be visible right now.
-    readonly property bool wantVisible: !systemWantsHide || hovered
+    readonly property bool wantVisible: !systemWantsHide || hovered || menuApp !== null
     // Whether the OS window is currently full-sized. Kept separate from
     // wantVisible so the window only shrinks once the bar has finished
     // sliding out of view — never mid-animation.
@@ -459,21 +459,22 @@ Window {
                         window.menuApp = null
                         // Running, unpinned: bring the window back (or minimize it
                         // when it is the focused one); never starts a second copy.
-                        if (modelData.running) {
-                            dockModel.activateRunning(modelData.runId)
-                            return
-                        }
+                        // The hint is written for an open app too: the compositor minimizes it
+                        // into this icon and restores it out of it.
                         var lr = dockIconItem.launchRect()
                         var ex = modelData.execStr
+                        var runId = modelData.running ? modelData.runId : ""
                         var bg = dockIconItem.effectiveBgColor
-                        // Already open: launchApp raises / restores / minimizes it; no new window, no hint.
-                        if (window.windowStateFor(ex).windowCount > 0) { dockModel.launchApp(ex); return }
                         // lr is in window coordinates; the window is centred horizontally and
                         // sits on the bottom edge. (Without the x offset the window opened from
                         // a spot far left of the icon.)
                         var ox = (window.screen.width - window.width) / 2 + lr.x
                         var oy = window.screen.height - window.height + lr.y
-                        var go = function(ok) { dockModel.noteLaunchOrigin(ox, oy, lr.w, lr.h, lr.r, ok, bg); dockModel.launchApp(ex) }
+                        var go = function(ok) {
+                            dockModel.noteLaunchOrigin(ox, oy, lr.w, lr.h, lr.r, ok, bg)
+                            if (runId !== "") dockModel.activateRunning(runId)
+                            else dockModel.launchApp(ex)
+                        }
                         if (!dockIconItem.iconItem.grabToImage(function(res) { go(res.saveToFile(dockModel.launchIconFile())) })) go(false)
                     }
                 }
@@ -486,7 +487,8 @@ Window {
         id: menuPill
         visible: window.menuApp !== null && window.windowExpanded
         property bool open: window.menuApp !== null && (window.menuApp.running || window.windowStateFor(window.menuApp.execStr).windowCount > 0)
-        property bool pinned: window.menuApp !== null && !window.menuApp.running && (window.menuApp.desktopPath || "") !== ""
+        property bool pinned: window.menuApp !== null && !window.menuApp.running
+        property int overItems: 0
         height: 32
         width: menuRow.implicitWidth + 12
         radius: height / 2
@@ -503,9 +505,9 @@ Window {
             spacing: 2
             Repeater {
                 model: {
-                    var m = [{ t: menuPill.open ? "Show / Hide" : "Open", a: "open" }]
-                    if (menuPill.open) m.push({ t: "Close", a: "close" })
+                    var m = []
                     if (menuPill.pinned) m.push({ t: "Remove from Dock", a: "unpin" })
+                    if (menuPill.open) m.push({ t: "Exit", a: "exit" })
                     return m
                 }
                 delegate: Rectangle {
@@ -517,24 +519,26 @@ Window {
                         id: label
                         anchors.centerIn: parent
                         text: modelData.t
-                        color: modelData.a === "unpin" || modelData.a === "close" ? "#f87171" : window.cTipText
+                        color: "#f87171"
                         font.pixelSize: 12
                     }
                     MouseArea {
                         id: itemMouse
                         anchors.fill: parent
                         hoverEnabled: true
+                        onContainsMouseChanged: menuPill.overItems += containsMouse ? 1 : -1
+                        Component.onDestruction: if (containsMouse) menuPill.overItems -= 1
                         onClicked: {
                             var app = window.menuApp
-                            window.menuApp = null
-                            if (modelData.a === "open") {
-                                dockModel.launchApp(app.execStr)
-                            } else if (modelData.a === "close") {
-                                dockModel.closeApp(app.execStr)
+                            var act = modelData.a
+                            // act first: clearing menuApp destroys this delegate and its context
+                            if (act === "exit") {
+                                dockModel.exitApp(app.execStr, app.running ? app.runId : "")
                             } else {
                                 dockModel.removePinned(app.desktopPath || "")
                                 window.load()
                             }
+                            window.menuApp = null
                         }
                     }
                 }
@@ -544,7 +548,7 @@ Window {
     // pointer left both the pill and the bar: the menu goes away
     Timer {
         interval: 1200
-        running: window.menuApp !== null && !pillHover.hovered && !window.hovered
+        running: window.menuApp !== null && !pillHover.hovered && menuPill.overItems <= 0 && !window.hoverRaw
         onTriggered: window.menuApp = null
     }
 }

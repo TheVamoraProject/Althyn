@@ -419,7 +419,6 @@ ApplicationWindow {
         ListElement { settingId: "advanced";        title: "Advanced Features";  subtitle: "advanced";        icon: "settings";          page: "pages/AdvancedPage.qml" }
         ListElement { settingId: "apps";           title: "Apps";               subtitle: "Installed apps & permissions";      icon: "apps";         page: "pages/AppsPage.qml" }
         ListElement { settingId: "accessibility";  title: "Accessibility";      subtitle: "Vision, hearing, dexterity";        icon: "accessibility"; page: "pages/AccessibilityPage.qml" }
-        ListElement { settingId: "licenses";       title: "Open source licenses"; subtitle: "Software VamoraOS is built on"; icon: "code";      page: "pages/LicensesPage.qml" }
         ListElement { settingId: "support";        title: "Help & Support";     subtitle: "Docs, diagnostics, updates";        icon: "help-circle";  page: "pages/HelpPage.qml" }
         ListElement { settingId: "appsettings";           title: "Application Settings";               subtitle: "All settings in one place";      icon: "settings";         page: "pages/AppSettingsPage.qml" }
     }

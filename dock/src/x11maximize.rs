@@ -236,25 +236,45 @@ pub fn activate_window_for_exec(exec: &str) -> bool {
     })
 }
 
-/// Right-click menu "Close": asks the topmost matching window to close. Wayland only
-/// (returns false on X11 or when nothing matches).
-pub fn close_window_for_exec(exec: &str) -> bool {
-    if althyn_common::session::use_x11() {
-        return false;
-    }
-    let app = WindowMatch {
-        key: exec.to_string(),
-        app_name: String::new(),
-        startup_wm_class: String::new(),
-        exec_binary: command_binary(exec),
+/// Right-click menu "Exit": asks every window of the app to close (an app may
+/// still ask to save). `exec` picks a pinned entry, otherwise `group` is the id
+/// of a running, unpinned one. Matched exactly like the dock's window dots.
+pub fn close_windows(pinned: &[WindowMatch], exec: Option<&str>, group: &str) -> bool {
+    let mine = |info: &WindowInfo| match exec {
+        Some(e) => best_match(info, pinned).is_some_and(|i| pinned[i].key == e),
+        None => best_match(info, pinned).is_none() && group_id(info) == group,
     };
-    let windows = crate::wltoplevel::toplevels();
-    windows
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, info)| match_score(&wayland_window_info(info), &app) > 0)
-        .is_some_and(|(index, _)| crate::wltoplevel::close(index))
+    let mut any = false;
+    if !althyn_common::session::use_x11() {
+        let needle = EXCLUDED_WINDOW.to_lowercase();
+        for (index, i) in crate::wltoplevel::toplevels().iter().enumerate() {
+            if i.app_id.to_lowercase().contains(&needle) || i.title.to_lowercase().contains(&needle) {
+                continue;
+            }
+            if mine(&wayland_window_info(i)) {
+                any |= crate::wltoplevel::close(index);
+            }
+        }
+        return any;
+    }
+    let Ok((conn, screen_num)) = x11rb::connect(None) else { return false };
+    let root = conn.setup().roots[screen_num].root;
+    let Ok(atoms) = Atoms::intern(&conn) else { return false };
+    let Ok(close) = intern(&conn, b"_NET_CLOSE_WINDOW") else { return false };
+    let Ok(windows) = client_windows(&conn, root, atoms.net_client_list_stacking, atoms.net_client_list) else {
+        return false;
+    };
+    for window in windows {
+        let Ok(Some(info)) = inspect_window(&conn, window, &atoms) else { continue };
+        if window_matches_excluded(&conn, window, &atoms, EXCLUDED_WINDOW).unwrap_or(false) || !mine(&info) {
+            continue;
+        }
+        let event = ClientMessageEvent::new(32, window, close, [0, NET_ACTIVE_WINDOW_SOURCE, 0, 0, 0]);
+        any |= conn
+            .send_event(false, root, EventMask::SUBSTRUCTURE_NOTIFY | EventMask::SUBSTRUCTURE_REDIRECT, event)
+            .is_ok();
+    }
+    any && conn.flush().is_ok()
 }
 
 fn activate_window(app: WindowMatch) -> bool {

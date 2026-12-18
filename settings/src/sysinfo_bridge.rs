@@ -842,15 +842,11 @@ impl OsInfo {
             &["ARCHITECTURE", "ARCH", "UNAME_M"],
             &uname("-m", std::env::consts::ARCH),
         );
-        let kernel_fallback = {
+        // The running kernel, not whatever the release file was written with.
+        let kernel = {
             let value = uname("-r", "Linux");
-            if value == "Linux" {
-                value
-            } else {
-                format!("Linux {value}")
-            }
+            if value == "Linux" { value } else { format!("Linux {value}") }
         };
-        let kernel = get(&["KERNEL"], &kernel_fallback);
 
         Self {
             vmf_version: get(&["VMF_VERSION"], ""),

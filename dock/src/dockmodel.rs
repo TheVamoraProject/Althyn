@@ -70,10 +70,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "launchApp"]
         fn launch_app(self: &DockModel, exec: &QString);
-        /// Right-click menu: closes the app's topmost window.
+        /// Right-click menu "Exit": closes every window of the app (`run_id` is
+        /// set for running, unpinned entries).
         #[qinvokable]
-        #[cxx_name = "closeApp"]
-        fn close_app(self: &DockModel, exec: &QString) -> bool;
+        #[cxx_name = "exitApp"]
+        fn exit_app(self: &DockModel, exec: &QString, run_id: &QString) -> bool;
         /// Right-click menu: unpins a dock entry (deletes its file from the dock folder).
         #[qinvokable]
         #[cxx_name = "removePinned"]
@@ -142,7 +143,7 @@ impl qobject::DockModel {
 
     pub fn get_apps_json(&self) -> QString {
         let mut apps = scan_dock_contents();
-        if apps.is_empty() {
+        if apps.is_empty() && fallback_enabled() {
             apps.push(fallback_settings_app());
         }
         QString::from(apps_to_json(&apps).as_str())
@@ -207,12 +208,24 @@ impl qobject::DockModel {
         }
     }
 
-    pub fn close_app(&self, exec: &QString) -> bool {
-        x11maximize::close_window_for_exec(&clean_exec(&exec.to_string()))
+    pub fn exit_app(&self, exec: &QString, run_id: &QString) -> bool {
+        let run_id = run_id.to_string();
+        let pinned = pinned_matches();
+        if run_id.is_empty() {
+            x11maximize::close_windows(&pinned, Some(&clean_exec(&exec.to_string())), "")
+        } else {
+            x11maximize::close_windows(&pinned, None, &run_id)
+        }
     }
 
     pub fn remove_pinned(&self, desktop_path: &QString) -> bool {
         let path = PathBuf::from(desktop_path.to_string());
+        if path.as_os_str().is_empty() {
+            // the built-in Settings fallback has no file: remember that it was removed
+            return dock_contents_dir().is_some_and(|d| {
+                std::fs::create_dir_all(&d).is_ok() && std::fs::write(d.join(".no-fallback"), "").is_ok()
+            });
+        }
         // only ever delete inside the dock's own folder
         dock_contents_dir().is_some_and(|d| path.parent() == Some(d.as_path())) && std::fs::remove_file(path).is_ok()
     }
@@ -314,10 +327,14 @@ fn dock_contents_dir() -> Option<PathBuf> {
         .map(|h| PathBuf::from(h).join(".VamoraSys/althyn/dock/contents"))
 }
 
+fn fallback_enabled() -> bool {
+    !dock_contents_dir().is_some_and(|d| d.join(".no-fallback").exists())
+}
+
 /// Matching info for every pinned dock entry (or the Settings fallback).
 fn pinned_matches() -> Vec<x11maximize::WindowMatch> {
     let mut apps = scan_dock_contents();
-    if apps.is_empty() {
+    if apps.is_empty() && fallback_enabled() {
         apps.push(fallback_settings_app());
     }
     apps.iter()

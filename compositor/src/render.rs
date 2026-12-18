@@ -220,6 +220,7 @@ pub struct WmLook {
     pub dark: bool,
     /// Monocle: only the top window is drawn.
     pub only_top: bool,
+    pub monocle: bool,
     /// Master-stack and overview: windows cast a soft shadow.
     pub shadows: bool,
     /// 0 = windows where they are, 1 = overview thumbnails.
@@ -236,6 +237,7 @@ impl WmLook {
         let overview_t = overview.progress(crate::launch::clock(), config.animations);
         Self {
             only_top: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
+            monocle: layout_mode == crate::config::WmMode::Monocle,
             shadows: layout_mode == crate::config::WmMode::MasterStack || overview_t > 0.0,
             radii: config.corner_radii,
             icon_radius: config.icon_radius,
@@ -592,17 +594,20 @@ pub fn scene_elements(
     // The screen behind an app that is opening or closing reacts: the home
     // screen zooms towards you, fades and dims, like iOS. 1.0 = fully "under"
     // an app; a floating window only pulses it.
-    let react = if animations {
+    // Monocle only, and only for apps that are on screen: a minimized one (or one
+    // on another desktop) gives the home screen back just like a closed one.
+    let react = if animations && look.monocle {
         let mut r = 0.0f32;
         for w in space.elements() {
+            if crate::shell::is_minimized(w) {
+                continue;
+            }
             let d = window_data(w).borrow();
             if d.open_from.is_none() {
                 continue;
             }
             let p = launch_progress(d.opened_at, now).min(1.0);
-            // Only a maximized app sits "over" the home screen; a floating
-            // window leaves it alone.
-            r = r.max(if is_expanded(w) { p } else { 0.0 });
+            r = r.max(if d.monocle || is_expanded(w) { p } else { 0.0 });
         }
         crate::launch::CLOSING.with(|c| {
             for cl in c.borrow().iter() {
@@ -811,7 +816,7 @@ pub fn scene_elements(
         let alpha = if hint.is_some() { 1.0 } else { progress };
         let ssd = titlebar::is_ssd(window);
         let maximized = titlebar::is_maximized(window);
-        if hint.is_some() {
+        if window.toplevel().is_some() && !crate::shell::is_minimized(window) {
             let mut r = Rectangle::new(loc, window.geometry().size);
             if ssd {
                 r.loc.y -= titlebar::HEIGHT;

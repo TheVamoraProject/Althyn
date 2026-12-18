@@ -561,24 +561,66 @@ impl State {
         if crate::render::fullscreen_on_top(&self.space) { &[Layer::Overlay] } else { &[Layer::Overlay, Layer::Top] }
     }
 
-    /// Minimize with the closing animation back into the icon the app was opened from
-    /// (plain minimize when it has none).
-    pub fn minimize_to_icon(&mut self, window: &Window) {
-        let (hint, last) = {
+    /// Where a window without a usable icon animates to and from: the dock's spot.
+    fn dock_hint(&self) -> Option<crate::launch::Hint> {
+        let geo = self.space.output_geometry(&self.active_output()?)?;
+        Some(crate::launch::Hint {
+            rect: Rectangle::new((geo.loc.x + geo.size.w / 2 - 26, geo.loc.y + geo.size.h - 72).into(), (52, 52).into()),
+            radius: 13.0,
+            fade: false,
+            page: None,
+            icon: None,
+            icon_px: (0.0, 0.0),
+            bg: [0.15, 0.15, 0.17],
+        })
+    }
+
+    /// Plays the fold-into-the-icon animation for a window that is leaving the
+    /// screen (exit or minimize).
+    pub fn animate_away(&self, window: &Window) {
+        if is_minimized(window) {
+            return;
+        }
+        let id = crate::render::app_id(window);
+        if crate::render::hides_dock(&id) || window.toplevel().is_some_and(|t| t.parent().is_some()) {
+            return;
+        }
+        let (hint, rect) = {
             let d = window_data(window).borrow();
+            if !d.placed {
+                return;
+            }
             (d.open_from.clone(), d.last_rect)
         };
-        if let Some(hint) = hint
-            && !hint.fade
-            && hint.page.is_none_or(|p| crate::launch::home_page() == Some(p))
-            && let Some(rect) = last
-        {
-            let corner = if crate::render::is_self_decorated(&crate::render::app_id(window)) { 0.0 } else { 12.0 };
-            crate::launch::CLOSING.with(|c| {
-                c.borrow_mut().push(crate::launch::Closing { rect, corner, expanded: crate::render::is_expanded(window), hint, at: crate::launch::clock() })
-            });
-        }
+        let hint = hint
+            .filter(|h| !h.fade && h.page.is_none_or(|p| crate::launch::home_page() == Some(p)))
+            .or_else(|| self.dock_hint());
+        let (Some(hint), Some(rect)) = (hint, rect) else { return };
+        let (expanded, monocle) = (crate::render::is_expanded(window), window_data(window).borrow().monocle);
+        let corner = if crate::render::is_self_decorated(&id) { 0.0 } else { 12.0 };
+        crate::launch::CLOSING.with(|c| {
+            c.borrow_mut().push(crate::launch::Closing { rect, corner, expanded: expanded || monocle, hint, at: crate::launch::clock() })
+        });
+    }
+
+    pub fn minimize_to_icon(&mut self, window: &Window) {
+        self.animate_away(window);
         self.minimize_window(window);
+    }
+
+    /// Un-minimize with the open animation, growing out of the icon.
+    pub fn unminimize_from_icon(&mut self, window: &Window) {
+        let was = window_data(window).borrow().minimized;
+        self.unminimize_window(window);
+        if !was {
+            return;
+        }
+        let fallback = self.dock_hint();
+        let mut d = window_data(window).borrow_mut();
+        if d.open_from.as_ref().is_none_or(|h| h.fade || h.page.is_some_and(|p| crate::launch::home_page() != Some(p))) {
+            d.open_from = fallback;
+        }
+        d.opened_at = Some(crate::launch::clock());
     }
 
     /// Shows desktop `n`: windows of the others are parked off-screen, its own come back.
