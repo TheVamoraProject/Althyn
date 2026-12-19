@@ -510,6 +510,8 @@ const MAX_CLIENT_RADIUS: u32 = 18;
 /// Window starts at this fraction of its size and grows to 1.
 /// Corner radius of shrunken window previews, in on-screen logical px.
 const PREVIEW_RADIUS: f32 = 10.0;
+/// Largest on-screen corner radius of a recents card / a lifted app, logical px.
+const CARD_RADIUS: f32 = 22.0;
 /// Soft shadow under windows in master-stack and overview: spread (on-screen logical px).
 const SHADOW_SPREAD: f32 = 26.0;
 
@@ -537,6 +539,10 @@ pub fn fullscreen_on_top(space: &Space<Window>) -> bool {
         .find(|w| w.toplevel().is_some() && !crate::shell::is_minimized(w))
         .and_then(|w| w.toplevel())
         .is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)))
+}
+
+pub fn is_fullscreen(window: &Window) -> bool {
+    window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)))
 }
 
 pub fn is_expanded(window: &Window) -> bool {
@@ -845,7 +851,7 @@ pub fn scene_elements(
         let mut capped: [f32; 4] = look.radii.map(|r| r.min(MAX_CLIENT_RADIUS) as f32);
         let self_decorated = is_self_decorated(&app_id(window));
         // monocle windows are the screen: square, no stroke, no shadow
-        let monocle = crate::shell::window_data(window).borrow().monocle;
+        let monocle = crate::shell::window_data(window).borrow().monocle || look.monocle;
         // recents cards (and an app being swiped up) take the Vamora icon shape
         let card = (look.view_state.0 && look.overview_t > 0.0) || look.view_state.2.is_some();
         let rounded = card || (!monocle && capped.iter().any(|r| *r > 0.0) && !is_expanded(window) && !self_decorated);
@@ -938,7 +944,9 @@ pub fn scene_elements(
         let preview_scale = transformed.map(|(_, ps)| ps).filter(|ps| progress >= 1.0 && *ps < 0.95);
         if let Some(ps) = preview_scale {
             let side = window.geometry().size.w.min(window.geometry().size.h) as f32;
-            let r = if card { look.icon_radius as f32 / 100.0 * side / 2.0 } else { PREVIEW_RADIUS / ps as f32 };
+            // recents cards: the Vamify icon shape, but never rounder than a card should be
+            // (the cap is on screen, so it is divided by the scale like the others)
+            let r = if card { (look.icon_radius as f32 / 100.0 * side / 2.0).min(CARD_RADIUS / ps as f32) } else { PREVIEW_RADIUS / ps as f32 };
             capped = [r; 4];
             corner_px = if ssd && !maximized {
                 [0.0, 0.0, (r - m).max(0.0) * px, (r - m).max(0.0) * px]
@@ -1100,42 +1108,6 @@ pub fn scene_elements(
                     }
                 }
             }
-            // VamoraUI handle outside the bottom-right corner (floating, not maximized)
-            if look.floating && !maximized && !window_data(window).borrow().preview {
-                let hk = titlebar::HandleKey {
-                    // concentric with the window's outer corner, and outside its outline
-                    radius: look.radii[3].min(MAX_CLIENT_RADIUS) as i32 + look.stroke.map_or(0, |(size, _)| size as i32),
-                    scale: scale.x.ceil().max(1.0) as i32,
-                    dark,
-                };
-                let (hs, ho) = titlebar::handle_geometry(hk.radius);
-                let outer = crate::shell::outer_rect(window, loc);
-                let at = Point::<i32, Logical>::from((outer.loc.x + outer.size.w + ho.x, outer.loc.y + outer.size.h + ho.y)) - output_geo.loc;
-                let mut data = window_data(window).borrow_mut();
-                if data.handle.as_ref().is_none_or(|(k, _)| *k != hk) {
-                    let bytes = titlebar::rasterize_handle(&hk);
-                    let px = (hs * hk.scale) as i32;
-                    let buf = MemoryRenderBuffer::from_slice(&bytes, Fourcc::Argb8888, (px, px), hk.scale, Transform::Normal, None);
-                    data.handle = Some((hk, buf));
-                }
-                if let Some((_, buf)) = data.handle.as_ref()
-                    && let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
-                        renderer,
-                        at.to_f64().to_physical(scale),
-                        buf,
-                        Some(alpha * reveal),
-                        None,
-                        None,
-                        Kind::Unspecified,
-                    )
-                {
-                    if animating {
-                        out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, anim_origin, s)));
-                    } else {
-                        out.insert(window_start, SceneElement::Title(el));
-                    }
-                }
-            }
             // the colour behind it: titlebar, and the margin around the client
             if let Some(fp) = frame_prog.clone() {
                 let gs = window.geometry().size;
@@ -1163,6 +1135,43 @@ pub fn scene_elements(
                     out.push(SceneElement::AnimatedFrame(RescaleRenderElement::from_element(el, anim_origin, s)));
                 } else {
                     out.push(SceneElement::Frame(el));
+                }
+            }
+        }
+        // VamoraUI handle outside the bottom-right corner of every floating window (with the
+        // compositor's titlebar or without it), not maximized
+        if look.floating && !maximized && !is_expanded(window) && !window_data(window).borrow().preview {
+            let hk = titlebar::HandleKey {
+                // concentric with the window's outer corner, and outside its outline
+                radius: look.radii[3].min(MAX_CLIENT_RADIUS) as i32 + look.stroke.map_or(0, |(size, _)| size as i32),
+                scale: scale.x.ceil().max(1.0) as i32,
+                dark,
+            };
+            let (hs, ho) = titlebar::handle_geometry(hk.radius);
+            let outer = crate::shell::outer_rect(window, loc);
+            let at = Point::<i32, Logical>::from((outer.loc.x + outer.size.w + ho.x, outer.loc.y + outer.size.h + ho.y)) - output_geo.loc;
+            let mut data = window_data(window).borrow_mut();
+            if data.handle.as_ref().is_none_or(|(k, _)| *k != hk) {
+                let bytes = titlebar::rasterize_handle(&hk);
+                let px = (hs * hk.scale) as i32;
+                let buf = MemoryRenderBuffer::from_slice(&bytes, Fourcc::Argb8888, (px, px), hk.scale, Transform::Normal, None);
+                data.handle = Some((hk, buf));
+            }
+            if let Some((_, buf)) = data.handle.as_ref()
+                && let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
+                    renderer,
+                    at.to_f64().to_physical(scale),
+                    buf,
+                    Some(alpha * reveal),
+                    None,
+                    None,
+                    Kind::Unspecified,
+                )
+            {
+                if animating {
+                    out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, anim_origin, s)));
+                } else {
+                    out.insert(window_start, SceneElement::Title(el));
                 }
             }
         }
@@ -1502,7 +1511,8 @@ fn nav_bar_elements(
     let render_loc: Point<i32, Logical> = loc - window.geometry().loc - output_geo.loc;
     let mut elements = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc.to_physical_precise_round(scale), scale, 1.0);
     let Some(root) = elements.pop() else { return };
-    let strip: Rectangle<i32, Logical> = Rectangle::new((loc.x, bar.loc.y).into(), (window.geometry().size.w, BAR_H).into());
+    // side to side: the whole width of the output, coloured by the app's last row
+    let strip: Rectangle<i32, Logical> = Rectangle::new((output_geo.loc.x, bar.loc.y).into(), (output_geo.size.w, BAR_H).into());
     // front to back: the handle, then the strip behind it
     let pill = pill_program(renderer);
     let mut again = window.render_elements::<WaylandSurfaceRenderElement<GlesRenderer>>(renderer, render_loc.to_physical_precise_round(scale), scale, 1.0);

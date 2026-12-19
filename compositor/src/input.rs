@@ -168,6 +168,18 @@ impl State {
         best.unwrap_or(pos)
     }
 
+    /// Windows changed under a resting pointer (an app was picked, a window raised): its focus
+    /// has to follow, or its next click still lands on the window that was there before.
+    pub fn refresh_pointer_focus(&mut self) {
+        let Some(pointer) = self.seat.get_pointer() else { return };
+        let pos = pointer.current_location();
+        let under = self.surface_under(pos);
+        let serial = SERIAL_COUNTER.next_serial();
+        let time = InputTime::now();
+        pointer.motion(self, under, &MotionEvent { location: pos, serial, time });
+        pointer.frame(self);
+    }
+
     /// Moves the pointer to `pos` and handles focus-follows-mouse.
     fn pointer_moved_to(&mut self, pos: Point<f64, Logical>, time: InputTime) {
         let Some(pointer) = self.seat.get_pointer() else {

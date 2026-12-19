@@ -87,7 +87,8 @@ fn snapshot(window: &Window) -> Option<Snapshot> {
     Some(Snapshot {
         title,
         app_id,
-        maximized: states.contains(xdg_toplevel::State::Maximized),
+        // in monocle every window fills the area: the shell treats it as maximized
+        maximized: states.contains(xdg_toplevel::State::Maximized) || crate::shell::window_data(window).borrow().monocle,
         activated: states.contains(xdg_toplevel::State::Activated),
         fullscreen: states.contains(xdg_toplevel::State::Fullscreen),
         minimized: crate::shell::is_minimized(window),

@@ -60,7 +60,8 @@ fn toplevel_state(window: &Window) -> (bool, bool, bool) {
 /// The compositor draws this window's titlebar.
 pub fn is_ssd(window: &Window) -> bool {
     let (decorated, _, full) = toplevel_state(window);
-    decorated && !full && !crate::render::is_self_decorated(&crate::render::app_id(window))
+    // monocle: no titlebar, no frame around the window
+    decorated && !full && !crate::shell::MONOCLE.load(std::sync::atomic::Ordering::Relaxed) && !crate::render::is_self_decorated(&crate::render::app_id(window))
 }
 
 pub fn is_maximized(window: &Window) -> bool {
@@ -214,6 +215,20 @@ pub fn rasterize_handle(key: &HandleKey) -> Vec<u8> {
     c.into_argb()
 }
 
+/// The VamoraUI handle, drawn outside the bottom-right corner: grabbing it resizes.
+pub fn handle_edge_at(
+    window: &Window,
+    loc: Point<i32, Logical>,
+    pos: Point<f64, Logical>,
+) -> Option<crate::grabs::resize_grab::ResizeEdge> {
+    use crate::grabs::resize_grab::ResizeEdge;
+    let outer = crate::shell::outer_rect(window, loc);
+    let p: Point<i32, Logical> = pos.to_i32_floor();
+    let (br_x, br_y) = (outer.loc.x + outer.size.w, outer.loc.y + outer.size.h);
+    (p.x >= br_x - CORNER && p.x < br_x + HANDLE_OUT && p.y >= br_y - CORNER && p.y < br_y + HANDLE_OUT)
+        .then_some(ResizeEdge::RIGHT | ResizeEdge::BOTTOM)
+}
+
 /// Which edges a press at `pos` would resize, if it is on the frame of this
 /// compositor-decorated window (none when maximized).
 pub fn resize_edge_at(
@@ -227,10 +242,8 @@ pub fn resize_edge_at(
     }
     let outer = crate::shell::outer_rect(window, loc);
     let p = pos.to_i32_floor();
-    // VamoraUI handle, drawn outside the bottom-right corner: grabbing it resizes.
-    let (br_x, br_y) = (outer.loc.x + outer.size.w, outer.loc.y + outer.size.h);
-    if p.x >= br_x - CORNER && p.x < br_x + HANDLE_OUT && p.y >= br_y - CORNER && p.y < br_y + HANDLE_OUT {
-        return Some(ResizeEdge::RIGHT | ResizeEdge::BOTTOM);
+    if let Some(edge) = handle_edge_at(window, loc, pos) {
+        return Some(edge);
     }
     let zone = Rectangle::new(
         (outer.loc.x - EDGE_OUT, outer.loc.y - EDGE_OUT).into(),

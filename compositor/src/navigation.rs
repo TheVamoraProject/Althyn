@@ -269,7 +269,7 @@ impl State {
 
     /// Timer tick of a drag; false once there is nothing left to watch.
     fn nav_hold(&mut self) -> bool {
-        let (Some((from, _)), Some((_, since))) = (self.navigation.drag, self.navigation.rest) else { return false };
+        let (Some((from, drag_slot)), Some((_, since))) = (self.navigation.drag, self.navigation.rest) else { return false };
         if from.y - self.navigation.last.y < HOLD_LIFT || since.elapsed() < HOLD {
             return true;
         }
@@ -284,6 +284,11 @@ impl State {
         self.overview.pan = 0.0;
         self.overview.pan_anim = None;
         self.overview.card = None;
+        // the finger is still down: the view shows, but nothing reacts until it lifts
+        self.navigation.card = Some(RecentsTouch {
+            from: self.navigation.last, slot: drag_slot, hit: None, on_bar: false, mode: TouchMode::Idle,
+            base_pan: 0.0, prev: self.navigation.last, prev_t: std::time::Instant::now(), vx: 0.0, vy: 0.0,
+        });
         // apps sent home are part of recents too: bring them back, oldest first
         self.overview.from_home = self.nav_top().is_none();
         for w in self.by_focus(true) {
@@ -387,6 +392,7 @@ impl State {
                         let _ = self.loop_handle.insert_source(
                             smithay::reexports::calloop::timer::Timer::from_duration(crate::shell::CARD_ANIMATION),
                             move |_, _, state| {
+                                crate::shell::window_data(&early).borrow_mut().skip_close_anim = true;
                                 if let Some(t) = early.toplevel() {
                                     t.send_close();
                                 }
@@ -397,6 +403,7 @@ impl State {
                                     smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(1500)),
                                     move |_, _, state| {
                                         let seq = crate::shell::window_data(&late).borrow().focus_seq;
+                                        crate::shell::window_data(&late).borrow_mut().skip_close_anim = false;
                                         if smithay::utils::IsAlive::alive(&late) && state.overview.card.is_some_and(|c| c.seq == seq) {
                                             state.overview.card = Some(crate::shell::CardMove { seq, from: gone, to: 0.0, since: Some(crate::launch::clock()) });
                                         }
@@ -452,7 +459,8 @@ impl State {
                     Some((lifted(natural, x, up), crate::launch::clock()));
             }
             if dx.abs() >= SWIPE {
-                self.nav_back();
+                // sideways on the bar: right = the previous app, left = the next one
+                self.nav_switch(dx > 0.0);
             }
         }
         true
@@ -470,7 +478,27 @@ impl State {
         self.minimize_to_icon(front);
     }
 
+    /// Brings the previous / next app (in opening order, wrapping round) to the front; it
+    /// slides in from the side the finger came from.
+    pub fn nav_switch(&mut self, previous: bool) {
+        let wins = self.layout_windows();
+        let Some(top) = self.nav_top() else { return };
+        let (Some(i), n) = (wins.iter().position(|w| *w == top), wins.len()) else { return };
+        if n < 2 {
+            return;
+        }
+        let target = wins[if previous { (i + n - 1) % n } else { (i + 1) % n }].clone();
+        if let Some(loc) = self.space.element_location(&target) {
+            let natural = crate::shell::outer_rect(&target, loc);
+            let shift = if previous { -natural.size.w } else { natural.size.w };
+            let from = Rectangle::new((natural.loc.x + shift, natural.loc.y).into(), natural.size);
+            crate::shell::window_data(&target).borrow_mut().move_from = Some((from, crate::launch::clock()));
+        }
+        self.focus_window(Some(&target));
+    }
+
     /// Sends the back message to the focused app (if it uses the protocol).
+    #[allow(dead_code)]
     pub fn nav_back(&mut self) {
         let focused = self.seat.get_keyboard().and_then(|k| k.current_focus());
         if let Some(o) = focused.and_then(|f| self.nav_of(&f).cloned()) {

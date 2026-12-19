@@ -39,6 +39,9 @@ pub struct WindowData {
     /// keeps working) and not drawn, hit-tested or focused.
     /// Shown as a monocle window (square, no decoration).
     pub monocle: bool,
+    /// Closed by swiping its recents card away: it has already left the screen, so no
+    /// fold-into-the-icon animation.
+    pub skip_close_anim: bool,
     pub minimized: bool,
     /// Where the window was before it was minimized.
     pub unminimized_loc: Option<Point<i32, Logical>>,
@@ -182,12 +185,20 @@ pub fn outer_rect(window: &Window, loc: Point<i32, Logical>) -> Rectangle<i32, L
 }
 
 /// Windows a layout mode arranges: mapped, not minimized, not maximized / fullscreen, oldest first.
+/// Set by `relayout`: monocle, master-stack and tiling arrange every window themselves, so a
+/// maximized window is just a window there (it is never "bigger" than the layout).
+/// Set by `relayout`: monocle windows are the screen itself, with no titlebar or frame.
+pub static MONOCLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub static TILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn layout_windows(space: &smithay::desktop::Space<Window>) -> Vec<Window> {
+    let tiled = TILED.load(std::sync::atomic::Ordering::Relaxed);
     let mut wins: Vec<Window> = space
         .elements()
         .filter(|w| {
             let d = window_data(w).borrow();
-            d.placed && !d.minimized && d.workspace == current_workspace() && w.toplevel().is_some() && !crate::render::is_expanded(w)
+            d.placed && !d.minimized && d.workspace == current_workspace() && w.toplevel().is_some()
+                && if tiled { !crate::render::is_fullscreen(w) } else { !crate::render::is_expanded(w) }
         })
         .cloned()
         .collect();
@@ -399,6 +410,22 @@ impl State {
         let Some(output) = self.active_output() else { return };
         let Some(zone) = self.usable_zone(&output) else { return };
         let mode = self.layout_mode;
+        let tiled = matches!(mode, crate::config::WmMode::Monocle | crate::config::WmMode::MasterStack | crate::config::WmMode::Tiling);
+        TILED.store(tiled, std::sync::atomic::Ordering::Relaxed);
+        MONOCLE.store(mode == crate::config::WmMode::Monocle, std::sync::atomic::Ordering::Relaxed);
+        if tiled {
+            // no maximized windows while the layout places them (monocle already fills the area)
+            for w in self.space.elements() {
+                if let Some(t) = w.toplevel()
+                    && t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Maximized))
+                {
+                    t.with_pending_state(|s| {
+                        s.states.unset(xdg_toplevel::State::Maximized);
+                    });
+                    window_data(w).borrow_mut().restore = None;
+                }
+            }
+        }
         let wins = self.layout_windows();
         let mut rects = crate::layout::arrange(mode, zone, wins.len());
         // monocle: the navigation bar takes the bottom strip, except where an app draws under it
@@ -576,6 +603,7 @@ impl State {
                 t.send_pending_configure();
             }
         }
+        self.refresh_pointer_focus();
     }
 
     /// Focus the top-most window that is not minimized, used after a window or
@@ -642,6 +670,9 @@ impl State {
             }
             (d.open_from.clone(), d.last_rect)
         };
+        if window_data(window).borrow().skip_close_anim {
+            return;
+        }
         let hint = hint
             .filter(|h| !h.fade && h.page.is_none_or(|p| crate::launch::home_page() == Some(p)))
             .or_else(|| self.dock_hint());
@@ -848,6 +879,14 @@ impl State {
                 continue;
             }
             let Some(loc) = self.space.element_location(window) else { continue };
+            // The resize handle outside the bottom-right corner is on every floating window,
+            // whoever draws its titlebar.
+            if self.layout_floats()
+                && !crate::render::is_expanded(window)
+                && let Some(edge) = crate::titlebar::handle_edge_at(window, loc, pos)
+            {
+                return WindowHit::Edge(window.clone(), edge);
+            }
             // Frame edges of a floating, compositor-decorated window: resize.
             if crate::titlebar::is_ssd(window)
                 && self.layout_floats()

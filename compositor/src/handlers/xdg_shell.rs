@@ -318,6 +318,11 @@ impl State {
             return;
         };
         if mode == xdg_toplevel::State::Maximized {
+            if crate::shell::TILED.load(std::sync::atomic::Ordering::Relaxed) {
+                // the layout already decides the size
+                self.relayout();
+                return;
+            }
             self.unmaximize_others(&window);
         }
         let output = output
