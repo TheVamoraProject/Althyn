@@ -144,6 +144,75 @@ fn button_centers(strip_w: i32, mask: u8) -> Vec<(Part, i32)> {
 const EDGE_OUT: i32 = 5;
 const EDGE_TOP: i32 = 3;
 const CORNER: i32 = 14;
+/// How far the handle reaches outside the window's bottom-right corner.
+const HANDLE_OUT: i32 = 10;
+
+//
+// VamoraUI handle (corner: resizes). Same geometry as Handle.qml: a slim arc, 4 px
+// thick and 22 px long with round caps, 2 px outside the corner, zinc-300 (dark mode) / zinc-600 (light mode).
+//
+const HANDLE_THICK: f32 = 4.0;
+const HANDLE_LEN: f32 = 22.0;
+const HANDLE_GAP: f32 = 2.0;
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct HandleKey {
+    pub radius: i32,
+    pub scale: i32,
+    pub dark: bool,
+}
+
+/// Logical size of the handle texture and where its top-left sits relative to the
+/// window's outer bottom-right corner.
+pub fn handle_geometry(radius: i32) -> (i32, Point<i32, Logical>) {
+    let rc = radius as f32 + HANDLE_GAP + HANDLE_THICK / 2.0;
+    let leg = ((HANDLE_LEN - HANDLE_THICK) - rc * std::f32::consts::FRAC_PI_2).max(0.0) / 2.0;
+    let pad = 4.0;
+    let size = (leg + rc + 2.0 * pad).ceil() as i32;
+    // corner-circle centre is `radius` inside the corner; texture starts leg+pad before it
+    let off = -(radius as f32 + leg + pad).round() as i32;
+    (size, (off, off).into())
+}
+
+pub fn rasterize_handle(key: &HandleKey) -> Vec<u8> {
+    let (size, _) = handle_geometry(key.radius);
+    let s = key.scale as f32;
+    let px = (size as f32 * s).ceil() as i32;
+    let mut c = Canvas::new(px, px);
+    let rc = key.radius as f32 + HANDLE_GAP + HANDLE_THICK / 2.0;
+    let leg = ((HANDLE_LEN - HANDLE_THICK) - rc * std::f32::consts::FRAC_PI_2).max(0.0) / 2.0;
+    let pad = 4.0;
+    // centre of the corner circle, in texture space
+    let (cx, cy) = ((leg + pad) * s, (leg + pad) * s);
+    // light handle in dark mode, dark handle in light mode (zinc-300 / zinc-600)
+    let rgb = if key.dark { [0xd4 as f32 / 255.0, 0xd4 as f32 / 255.0, 0xd8 as f32 / 255.0] }
+              else { [0x52 as f32 / 255.0, 0x52 as f32 / 255.0, 0x5b as f32 / 255.0] };
+    let r = rc * s;
+    let mut pts: Vec<(f32, f32)> = Vec::new();
+    let arc_len = HANDLE_LEN - HANDLE_THICK;
+    let span = arc_len / rc;
+    let (a0, a1) = if span <= std::f32::consts::FRAC_PI_2 {
+        // a short arc centred on the diagonal (same as Handle.qml)
+        (std::f32::consts::FRAC_PI_4 - span / 2.0, std::f32::consts::FRAC_PI_4 + span / 2.0)
+    } else {
+        (0.0, std::f32::consts::FRAC_PI_2)
+    };
+    if leg > 0.0 {
+        pts.push((cx + r, cy - leg * s));
+    }
+    let steps = 40;
+    for i in 0..=steps {
+        let a = a0 + (a1 - a0) * i as f32 / steps as f32;
+        pts.push((cx + r * a.cos(), cy + r * a.sin()));
+    }
+    if leg > 0.0 {
+        pts.push((cx - leg * s, cy + r));
+    }
+    for w in pts.windows(2) {
+        c.line(w[0], w[1], HANDLE_THICK * s, rgb, 1.0);
+    }
+    c.into_argb()
+}
 
 /// Which edges a press at `pos` would resize, if it is on the frame of this
 /// compositor-decorated window (none when maximized).
@@ -158,6 +227,11 @@ pub fn resize_edge_at(
     }
     let outer = crate::shell::outer_rect(window, loc);
     let p = pos.to_i32_floor();
+    // VamoraUI handle, drawn outside the bottom-right corner: grabbing it resizes.
+    let (br_x, br_y) = (outer.loc.x + outer.size.w, outer.loc.y + outer.size.h);
+    if p.x >= br_x - CORNER && p.x < br_x + HANDLE_OUT && p.y >= br_y - CORNER && p.y < br_y + HANDLE_OUT {
+        return Some(ResizeEdge::RIGHT | ResizeEdge::BOTTOM);
+    }
     let zone = Rectangle::new(
         (outer.loc.x - EDGE_OUT, outer.loc.y - EDGE_OUT).into(),
         (outer.size.w + 2 * EDGE_OUT, outer.size.h + 2 * EDGE_OUT).into(),
@@ -475,5 +549,30 @@ mod button_tests {
         assert_eq!(button_centers(400, MINIMIZE | CLOSE), [(Part::Close, 373), (Part::Minimize, 339)]);
         assert_eq!(button_centers(400, MINIMIZE), [(Part::Minimize, 373)]);
         assert!(button_centers(400, 0).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod handle_tests {
+    use super::*;
+
+    #[test]
+    fn handle_raster_has_ink_inside_the_texture() {
+        for radius in [8, 18, 30] {
+            let key = HandleKey { radius, scale: 2, dark: false };
+            let (size, off) = handle_geometry(radius);
+            let bytes = rasterize_handle(&key);
+            if let Some(dir) = std::env::var_os("HANDLE_DUMP") {
+                let _ = std::fs::write(std::path::Path::new(&dir).join(format!("handle-{radius}.argb")), &bytes);
+            }
+            assert_eq!(bytes.len() as i32, size * 2 * size * 2 * 4);
+            assert!(bytes.chunks(4).any(|p| p[3] > 200), "radius {radius}: nothing drawn");
+            // starts before the corner circle and the window edge: it hangs outside the frame
+            assert!(off.x < 0 && off.y < 0);
+            // nothing is drawn on the texture's border (not clipped)
+            let w = (size * 2) as usize;
+            assert!(bytes[..w * 4].chunks(4).all(|p| p[3] == 0), "top row clipped");
+            assert!(bytes.chunks(w * 4).all(|row| row[(w - 1) * 4 + 3] == 0), "right column clipped");
+        }
     }
 }

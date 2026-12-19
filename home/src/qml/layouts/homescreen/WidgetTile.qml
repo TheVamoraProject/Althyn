@@ -40,6 +40,8 @@ Item {
     property int tileSpanW: 1
     property int tileSpanH: 1
 
+    // Content rectangle (the widget card), used to place the resize handle.
+    property var iconItem: contentSlot
     signal rightClicked(real x, real y)
 
     readonly property bool hasWidget: widgetName !== ""

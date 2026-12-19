@@ -229,6 +229,7 @@ Item {
 
             Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 14; color: dragArea.containsMouse ? page.hoverColor : "transparent"; visible: itemData.type !== "app" || dragArea.containsMouse }
             Loader {
+                id: tileLoader
                 anchors.fill: parent; anchors.margins: Math.max(4, Math.floor(Math.min(cellW,cellH)*0.08))
                 sourceComponent: itemData.type === "widget" ? widgetTileComponent : appTileComponent
             }
@@ -289,19 +290,38 @@ Item {
                     cell.beginNativeDrag(pressX, pressY)
                 }
             }
-            Rectangle { width: 14; height: 14; radius: 4; color: page.textColor; visible: page.resizingItem === itemData; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 3
-                MouseArea { anchors.fill: parent; cursorShape: Qt.SizeFDiagCursor; onPressed: { mouse.accepted=true }
-                    onPositionChanged: {
-                        if (pressed) {
-                            var minW=1, minH=1, maxW=page.cols, maxH=page.rows
-                            if (itemData.type === "widget") {
-                                var w = page.availableWidgets.find(function(x) { return x.package === itemData.package })
-                                if (w) { minW=w.minWidth; minH=w.minHeight; maxW=Math.min(w.maxWidth, page.cols); maxH=Math.min(w.maxHeight, page.rows) }
-                            }
-                            var nw=Math.max(minW,Math.min(Math.min(maxW,page.cols-itemData.x),Math.round((mouse.x+cell.width)/cellW)))
-                            var nh=Math.max(minH,Math.min(Math.min(maxH,page.rows-itemData.y),Math.round((mouse.y+cell.height)/cellH)))
-                            itemData.width=nw; itemData.height=nh; cell.width=nw*cellW; cell.height=nh*cellH
+            // VamoraUI handle on the icon (not the card): the corner resizes it.
+            // Shown only while this item is in "Resize" mode.
+            Item {
+                id: handleHost
+                readonly property var ic: tileLoader.item ? tileLoader.item.iconItem : null
+                visible: page.resizingItem === itemData && ic !== null
+                // Follow the icon's real on-screen rect. It sits inside layouts and
+                // animations, so it is re-read every frame while the handle is shown.
+                function sync() {
+                    if (!ic) return
+                    var p = ic.mapToItem(cell, 0, 0)
+                    x = p.x; y = p.y; width = ic.width; height = ic.height
+                }
+                onVisibleChanged: if (visible) sync()
+                Timer { interval: 16; repeat: true; running: handleHost.visible; onTriggered: handleHost.sync() }
+                Handle {
+                    placement: "bottom-right"
+                    position: "middle"
+                    cornerRadius: handleHost.ic ? handleHost.ic.radiusFor(Math.min(handleHost.width, handleHost.height)) : 12
+                    isDark: page.textColor.hslLightness > 0.5
+                    property real startW: 1
+                    property real startH: 1
+                    onDragStarted: { startW = itemData.width || 1; startH = itemData.height || 1 }
+                    onDragged: function(dx, dy) {
+                        var minW=1, minH=1, maxW=page.cols, maxH=page.rows
+                        if (itemData.type === "widget") {
+                            var w = page.availableWidgets.find(function(x) { return x.package === itemData.package })
+                            if (w) { minW=w.minWidth; minH=w.minHeight; maxW=Math.min(w.maxWidth, page.cols); maxH=Math.min(w.maxHeight, page.rows) }
                         }
+                        var nw=Math.max(minW,Math.min(Math.min(maxW,page.cols-itemData.x),Math.round(startW+dx/cellW)))
+                        var nh=Math.max(minH,Math.min(Math.min(maxH,page.rows-itemData.y),Math.round(startH+dy/cellH)))
+                        itemData.width=nw; itemData.height=nh; cell.width=nw*cellW; cell.height=nh*cellH
                     }
                     onReleased: {
                         page.itemChanged(itemData)

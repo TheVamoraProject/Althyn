@@ -221,12 +221,17 @@ pub struct WmLook {
     /// Monocle: only the top window is drawn.
     pub only_top: bool,
     pub monocle: bool,
+    /// Free floating layout: windows get a resize handle.
+    pub floating: bool,
     /// Master-stack and overview: windows cast a soft shadow.
     pub shadows: bool,
     /// 0 = windows where they are, 1 = overview thumbnails.
     pub overview_t: f32,
     /// Recents layout, its scroll, and a swipe-up in progress.
     pub view_state: (bool, usize, Option<(f64, f64)>),
+    /// Recents: the row's sideways offset (px) and a card moved up (focus_seq, px).
+    pub recents_pan: f64,
+    pub recents_card: Option<(u64, f64)>,
     /// The navigation bar is up (monocle).
     pub nav: bool,
     pub icon_radius: u32,
@@ -238,6 +243,7 @@ impl WmLook {
         Self {
             only_top: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
             monocle: layout_mode == crate::config::WmMode::Monocle,
+            floating: layout_mode == crate::config::WmMode::Stacking,
             shadows: layout_mode == crate::config::WmMode::MasterStack || overview_t > 0.0,
             radii: config.corner_radii,
             icon_radius: config.icon_radius,
@@ -247,6 +253,8 @@ impl WmLook {
             nav: layout_mode == crate::config::WmMode::Monocle && (overview_t == 0.0 || overview.recents),
             overview_t,
             view_state: (overview.recents, overview.scroll, overview.lift),
+            recents_pan: overview.pan_at(crate::launch::clock()),
+            recents_card: overview.card.map(|c| (c.seq, c.dy(crate::launch::clock()))),
         }
     }
 }
@@ -750,7 +758,7 @@ pub fn scene_elements(
     }
 
     let (recents, scroll, lift) = look.view_state;
-    let overview_state = crate::shell::Overview { recents, scroll, ..Default::default() };
+    let overview_state = crate::shell::Overview { recents, scroll, pan: look.recents_pan, ..Default::default() };
     let overview: Vec<(Window, Rectangle<i32, Logical>)> = if look.overview_t > 0.0 {
         let wins = crate::shell::layout_windows(space);
         let zone = layer_map.non_exclusive_zone();
@@ -814,6 +822,12 @@ pub fn scene_elements(
         };
         // Windows grown from an icon fade in quickly; the rest fade with the grow.
         let alpha = if hint.is_some() { 1.0 } else { progress };
+        // a recents card carried up fades as it goes
+        let alpha = alpha
+            * look
+                .recents_card
+                .filter(|(seq, _)| look.overview_t > 0.0 && window_data(window).borrow().focus_seq == *seq)
+                .map_or(1.0, |(_, dy)| (1.0 - dy / (output_geo.size.h.max(1) as f64 * 0.5)).clamp(0.0, 1.0) as f32);
         let ssd = titlebar::is_ssd(window);
         let maximized = titlebar::is_maximized(window);
         if window.toplevel().is_some() && !crate::shell::is_minimized(window) {
@@ -893,6 +907,15 @@ pub fn scene_elements(
         {
             let (fitted, _) = crate::layout::fit(natural, *cell);
             view = Some(crate::layout::lerp_rect(view.unwrap_or(natural), fitted, look.overview_t));
+        }
+        // recents: a card the finger (or its fly-off) carries up
+        if let Some((seq, dy)) = look.recents_card
+            && look.overview_t > 0.0
+            && window_data(window).borrow().focus_seq == seq
+            && let Some(v) = view
+        {
+            let up = dy.max(0.0) as i32;
+            view = Some(Rectangle::new((v.loc.x, v.loc.y - up).into(), v.size));
         }
         // swipe up: the app shrinks and follows the finger
         if let Some((dx, up)) = lift
@@ -1071,6 +1094,42 @@ pub fn scene_elements(
                 {
                     if animating {
                         // inserted before this window's surfaces: front to back
+                        out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, anim_origin, s)));
+                    } else {
+                        out.insert(window_start, SceneElement::Title(el));
+                    }
+                }
+            }
+            // VamoraUI handle outside the bottom-right corner (floating, not maximized)
+            if look.floating && !maximized && !window_data(window).borrow().preview {
+                let hk = titlebar::HandleKey {
+                    // concentric with the window's outer corner, and outside its outline
+                    radius: look.radii[3].min(MAX_CLIENT_RADIUS) as i32 + look.stroke.map_or(0, |(size, _)| size as i32),
+                    scale: scale.x.ceil().max(1.0) as i32,
+                    dark,
+                };
+                let (hs, ho) = titlebar::handle_geometry(hk.radius);
+                let outer = crate::shell::outer_rect(window, loc);
+                let at = Point::<i32, Logical>::from((outer.loc.x + outer.size.w + ho.x, outer.loc.y + outer.size.h + ho.y)) - output_geo.loc;
+                let mut data = window_data(window).borrow_mut();
+                if data.handle.as_ref().is_none_or(|(k, _)| *k != hk) {
+                    let bytes = titlebar::rasterize_handle(&hk);
+                    let px = (hs * hk.scale) as i32;
+                    let buf = MemoryRenderBuffer::from_slice(&bytes, Fourcc::Argb8888, (px, px), hk.scale, Transform::Normal, None);
+                    data.handle = Some((hk, buf));
+                }
+                if let Some((_, buf)) = data.handle.as_ref()
+                    && let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        at.to_f64().to_physical(scale),
+                        buf,
+                        Some(alpha * reveal),
+                        None,
+                        None,
+                        Kind::Unspecified,
+                    )
+                {
+                    if animating {
                         out.insert(window_start, SceneElement::AnimatedTitle(RescaleRenderElement::from_element(el, anim_origin, s)));
                     } else {
                         out.insert(window_start, SceneElement::Title(el));

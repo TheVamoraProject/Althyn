@@ -70,8 +70,35 @@ pub struct NavigationState {
     last: Point<f64, Logical>,
     /// Where and since when the finger has been resting.
     rest: Option<(Point<f64, Logical>, std::time::Instant)>,
-    /// A press on the recents view.
-    card: Option<(Point<f64, Logical>, Option<u32>)>,
+    /// A finger on the recents view.
+    card: Option<RecentsTouch>,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum TouchMode {
+    /// Not moved far enough to tell yet.
+    Undecided,
+    /// The whole row follows the finger sideways.
+    Pan,
+    /// The card under the finger follows it upwards.
+    Card,
+    /// Nothing to drag (started on the bar, or moved downwards).
+    Idle,
+}
+
+struct RecentsTouch {
+    from: Point<f64, Logical>,
+    slot: Option<u32>,
+    /// `focus_seq` of the card the press landed on.
+    hit: Option<u64>,
+    on_bar: bool,
+    mode: TouchMode,
+    base_pan: f64,
+    prev: Point<f64, Logical>,
+    prev_t: std::time::Instant,
+    /// Finger speed, px/s (smoothed).
+    vx: f64,
+    vy: f64,
 }
 
 /// Holding still this long, lifted this far, opens recents.
@@ -80,7 +107,9 @@ const HOLD_LIFT: f64 = 60.0;
 
 /// Where a window is drawn while a swipe has carried it `up` and `dx` sideways.
 pub fn lifted(r: Rectangle<i32, Logical>, dx: f64, up: f64) -> Rectangle<i32, Logical> {
-    let s = 1.0 - (up / r.size.h.max(1) as f64).min(1.0) * 0.6;
+    // shrinks all the way as the finger climbs (about half the screen), never below a small card
+    let p = (up / (r.size.h.max(1) as f64 * 0.55)).clamp(0.0, 1.0);
+    let s = 1.0 - (p * p * (3.0 - 2.0 * p)) * 0.72;
     let (w, h) = ((r.size.w as f64 * s) as i32, (r.size.h as f64 * s) as i32);
     Rectangle::new((r.loc.x + (r.size.w - w) / 2 + dx as i32, r.loc.y + r.size.h - up as i32 - h).into(), (w, h).into())
 }
@@ -193,7 +222,21 @@ impl State {
     /// A press at `pos` (pointer: slot None). True = the bar took it.
     pub fn nav_press(&mut self, pos: Point<f64, Logical>, slot: Option<u32>) -> bool {
         if self.overview.open && self.overview.recents {
-            self.navigation.card = Some((pos, slot));
+            let now = std::time::Instant::now();
+            let on_bar = self.nav_rect().is_some_and(|b| b.to_f64().contains(pos));
+            let hit = self
+                .overview_cells()
+                .into_iter()
+                .find(|(_, c)| c.to_f64().contains(pos))
+                .map(|(w, _)| crate::shell::window_data(&w).borrow().focus_seq);
+            // catching the row mid-glide: it stops under the finger
+            let base_pan = self.overview.pan_at(crate::launch::clock());
+            self.overview.pan = base_pan;
+            self.overview.pan_anim = None;
+            self.navigation.card = Some(RecentsTouch {
+                from: pos, slot, hit, on_bar, mode: TouchMode::Undecided, base_pan,
+                prev: pos, prev_t: now, vx: 0.0, vy: 0.0,
+            });
             self.navigation.last = pos;
             return true;
         }
@@ -210,8 +253,10 @@ impl State {
     }
 
     pub fn nav_motion(&mut self, pos: Point<f64, Logical>, slot: Option<u32>) {
-        if self.navigation.card.is_some_and(|(_, s)| s == slot) {
+        if self.navigation.card.as_ref().is_some_and(|t| t.slot == slot) {
             self.navigation.last = pos;
+            self.recents_motion(pos);
+            return;
         }
         let Some((from, _)) = self.navigation.drag.filter(|(_, s)| *s == slot) else { return };
         self.navigation.last = pos;
@@ -229,7 +274,16 @@ impl State {
             return true;
         }
         self.navigation.drag = None;
-        self.overview.lift = None;
+        // the app glides from where the finger had carried it into its card
+        if let (Some((x, up)), Some(w)) = (self.overview.lift.take(), self.nav_top())
+            && let Some(loc) = self.space.element_location(&w)
+        {
+            let natural = crate::shell::outer_rect(&w, loc);
+            crate::shell::window_data(&w).borrow_mut().move_from = Some((lifted(natural, x, up), crate::launch::clock()));
+        }
+        self.overview.pan = 0.0;
+        self.overview.pan_anim = None;
+        self.overview.card = None;
         // apps sent home are part of recents too: bring them back, oldest first
         self.overview.from_home = self.nav_top().is_none();
         for w in self.by_focus(true) {
@@ -254,11 +308,48 @@ impl State {
         wins
     }
 
-    /// Recents: a tap opens a card, sideways scrolls, a swipe up on a card closes its app.
-    fn recents_release(&mut self, from: Point<f64, Logical>) {
-        let (dx, dy) = (self.navigation.last.x - from.x, self.navigation.last.y - from.y);
-        let on_bar = self.nav_rect().is_some_and(|b| b.to_f64().contains(from));
-        if on_bar {
+    /// A finger moves on the recents view: the row or a card follows it.
+    fn recents_motion(&mut self, pos: Point<f64, Logical>) {
+        let now = std::time::Instant::now();
+        let Some(t) = self.navigation.card.as_mut() else { return };
+        let dt = now.duration_since(t.prev_t).as_secs_f64();
+        if dt > 0.004 {
+            t.vx = t.vx * 0.6 + (pos.x - t.prev.x) / dt * 0.4;
+            t.vy = t.vy * 0.6 + (pos.y - t.prev.y) / dt * 0.4;
+            t.prev = pos;
+            t.prev_t = now;
+        }
+        let (dx, dy) = (pos.x - t.from.x, pos.y - t.from.y);
+        if t.mode == TouchMode::Undecided && dx.hypot(dy) > 10.0 {
+            t.mode = if t.on_bar {
+                TouchMode::Idle
+            } else if dy < 0.0 && -dy > dx.abs() && t.hit.is_some() {
+                TouchMode::Card
+            } else if dx.abs() >= dy.abs() {
+                TouchMode::Pan
+            } else {
+                TouchMode::Idle
+            };
+        }
+        match (t.mode, t.hit) {
+            (TouchMode::Pan, _) => {
+                self.overview.pan = t.base_pan + dx;
+                self.overview.pan_anim = None;
+            }
+            (TouchMode::Card, Some(seq)) => {
+                self.overview.card = Some(crate::shell::CardMove { seq, from: (-dy).max(0.0), to: 0.0, since: None });
+            }
+            _ => {}
+        }
+    }
+
+    /// The finger leaves the recents view. A tap opens a card; a sideways drag settles on the
+    /// nearest card (a flick carries it further); a card dragged up far enough (or flicked)
+    /// closes its app, otherwise it springs back.
+    fn recents_release(&mut self, t: RecentsTouch) {
+        let now = crate::launch::clock();
+        let (dx, dy) = (self.navigation.last.x - t.from.x, self.navigation.last.y - t.from.y);
+        if t.on_bar {
             if -dy >= SWIPE {
                 self.close_overview(None);
                 self.nav_home();
@@ -266,30 +357,76 @@ impl State {
             return;
         }
         let cells = self.overview_cells();
+        let Some(zone) = self.active_output().and_then(|o| self.usable_zone(&o)) else { return };
         let count = cells.len();
-        let hit = cells.into_iter().find(|(_, c)| c.to_f64().contains(from)).map(|(w, _)| w);
-        if -dy >= SWIPE && -dy > dx.abs() {
-            if let Some(t) = hit.as_ref().and_then(|w| w.toplevel()) {
-                t.send_close();
-                self.overview.scroll = 0;
+        let hit = cells.into_iter().find(|(w, _)| Some(crate::shell::window_data(w).borrow().focus_seq) == t.hit).map(|(w, _)| w);
+        match t.mode {
+            TouchMode::Pan => {
+                let step = crate::shell::Overview::step(zone);
+                let total = self.overview.pan_at(now);
+                // where the row would coast to: the flick's speed carried for a moment
+                let k = ((total + t.vx * 0.18) / step).round() as i64;
+                let old = self.overview.scroll as i64;
+                let new = (old + k).clamp(0, count.saturating_sub(1) as i64);
+                self.overview.scroll = new as usize;
+                // the row keeps its place on screen, then eases to the settled card
+                self.overview.pan = total - (new - old) as f64 * step;
+                self.overview.pan_anim = Some((self.overview.pan, now));
             }
-        } else if dx.abs() >= SWIPE {
-            // cards follow the finger: dragging right brings older ones in
-            self.overview.scroll = if dx > 0.0 {
-                (self.overview.scroll + 1).min(count.saturating_sub(1))
-            } else {
-                self.overview.scroll.saturating_sub(1)
-            };
-        } else {
-            self.close_overview(hit);
+            TouchMode::Card => {
+                let Some(seq) = t.hit else { return };
+                let up = (-dy).max(0.0);
+                let card_h = zone.size.h as f64 * 0.7;
+                let close = up > card_h * 0.3 || (t.vy < -900.0 && up > 24.0);
+                if close {
+                    let gone = zone.size.h as f64;
+                    self.overview.card = Some(crate::shell::CardMove { seq, from: up, to: gone, since: Some(now) });
+                    if let Some(w) = hit {
+                        // the app is told once the card has left the screen
+                        let early = w.clone();
+                        let _ = self.loop_handle.insert_source(
+                            smithay::reexports::calloop::timer::Timer::from_duration(crate::shell::CARD_ANIMATION),
+                            move |_, _, state| {
+                                if let Some(t) = early.toplevel() {
+                                    t.send_close();
+                                }
+                                state.overview.scroll = state.overview.scroll.saturating_sub(1);
+                                // an app that refuses to close gets its card back
+                                let late = early.clone();
+                                let _ = state.loop_handle.insert_source(
+                                    smithay::reexports::calloop::timer::Timer::from_duration(std::time::Duration::from_millis(1500)),
+                                    move |_, _, state| {
+                                        let seq = crate::shell::window_data(&late).borrow().focus_seq;
+                                        if smithay::utils::IsAlive::alive(&late) && state.overview.card.is_some_and(|c| c.seq == seq) {
+                                            state.overview.card = Some(crate::shell::CardMove { seq, from: gone, to: 0.0, since: Some(crate::launch::clock()) });
+                                        }
+                                        smithay::reexports::calloop::timer::TimeoutAction::Drop
+                                    },
+                                );
+                                smithay::reexports::calloop::timer::TimeoutAction::Drop
+                            },
+                        );
+                    }
+                } else {
+                    self.overview.card = Some(crate::shell::CardMove { seq, from: up, to: 0.0, since: Some(now) });
+                }
+            }
+            TouchMode::Undecided => {
+                // a tap
+                if dx.hypot(dy) < 10.0 {
+                    self.close_overview(hit);
+                }
+            }
+            TouchMode::Idle => {}
         }
     }
 
     /// End of a drag started on the bar; true if there was one. Up = home, sideways = back.
     pub fn nav_release(&mut self, slot: Option<u32>) -> bool {
-        if let Some((from, _)) = self.navigation.card.filter(|(_, s)| *s == slot) {
-            self.navigation.card = None;
-            self.recents_release(from);
+        if self.navigation.card.as_ref().is_some_and(|t| t.slot == slot) {
+            if let Some(t) = self.navigation.card.take() {
+                self.recents_release(t);
+            }
             return true;
         }
         let Some((from, _)) = self.navigation.drag.filter(|(_, s)| *s == slot) else { return false };
@@ -298,6 +435,13 @@ impl State {
         let lift = self.overview.lift.take();
         let (dx, dy) = (self.navigation.last.x - from.x, self.navigation.last.y - from.y);
         if -dy >= SWIPE && -dy > dx.abs() {
+            // the fold into the icon starts where the finger had carried the app
+            if let (Some((x, up)), Some(w)) = (lift, self.nav_top())
+                && let Some(loc) = self.space.element_location(&w)
+            {
+                let natural = crate::shell::outer_rect(&w, loc);
+                crate::shell::window_data(&w).borrow_mut().last_rect = Some(lifted(natural, x, up));
+            }
             self.nav_home();
         } else {
             if let (Some((x, up)), Some(w)) = (lift, self.nav_top())
@@ -462,4 +606,48 @@ pub fn handle_rect(bar: Rectangle<i32, Logical>) -> Rectangle<i32, Logical> {
         (bar.loc.x + (bar.size.w - HANDLE.0) / 2, bar.loc.y + bar.size.h - HANDLE.1 - 3).into(),
         HANDLE.into(),
     )
+}
+
+#[cfg(test)]
+mod dynamic_tests {
+    use super::*;
+    use crate::shell::{CARD_ANIMATION, CardMove, Overview};
+
+    #[test]
+    fn lifted_window_shrinks_smoothly_and_keeps_its_bottom_on_the_finger() {
+        let r = Rectangle::<i32, Logical>::new((0, 0).into(), (400, 800).into());
+        let mut last_w = i32::MAX;
+        for up in (0..=600).step_by(40) {
+            let l = lifted(r, 0.0, up as f64);
+            assert!(l.size.w <= last_w, "never grows while the finger climbs");
+            assert_eq!(l.loc.y + l.size.h, 800 - up, "bottom edge follows the finger");
+            last_w = l.size.w;
+        }
+        assert!(last_w < 140, "ends as a small card, got {last_w}");
+        let sideways = lifted(r, 50.0, 100.0);
+        let centred = lifted(r, 0.0, 100.0);
+        assert_eq!(sideways.loc.x - centred.loc.x, 50);
+    }
+
+    #[test]
+    fn card_follows_the_finger_then_flies() {
+        let t0 = std::time::Instant::now();
+        let held = CardMove { seq: 1, from: 120.0, to: 0.0, since: None };
+        assert_eq!(held.dy(t0), 120.0);
+        let flying = CardMove { seq: 1, from: 120.0, to: 800.0, since: Some(t0) };
+        assert_eq!(flying.dy(t0), 120.0);
+        assert!((flying.dy(t0 + CARD_ANIMATION) - 800.0).abs() < 1e-6);
+        let mid = flying.dy(t0 + CARD_ANIMATION / 2);
+        assert!(mid > 120.0 && mid < 800.0);
+    }
+
+    #[test]
+    fn row_eases_back_to_zero_after_release() {
+        let t0 = std::time::Instant::now();
+        let o = Overview { pan_anim: Some((-200.0, t0)), ..Default::default() };
+        assert_eq!(o.pan_at(t0), -200.0);
+        assert!(o.pan_at(t0 + std::time::Duration::from_secs(1)).abs() < 1e-9);
+        let held = Overview { pan: 37.0, ..Default::default() };
+        assert_eq!(held.pan_at(t0), 37.0);
+    }
 }

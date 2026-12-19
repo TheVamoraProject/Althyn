@@ -450,6 +450,11 @@ impl State {
             return;
         }
         self.overview.set(false);
+        self.overview.pan = 0.0;
+        self.overview.pan_anim = None;
+        if pick.is_some() {
+            self.overview.card = None;
+        }
         if pick.is_none() && self.overview.recents && self.overview.from_home {
             self.nav_home();
         }

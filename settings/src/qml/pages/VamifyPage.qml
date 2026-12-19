@@ -158,10 +158,6 @@ Item {
     property bool wmButtonClose: true
     property string wmStrokeColor: "#7dd3fc"
     property string wmStrokeSize: "1"
-    property string wmRadiusTL: "12"
-    property string wmRadiusTR: "12"
-    property string wmRadiusBL: "12"
-    property string wmRadiusBR: "12"
     property string unlockAnimation: "1"
     property string statusbarCornerPadding: "0"
     property string statusbarBatteryType: "1"
@@ -236,10 +232,6 @@ Item {
             wmButtonClose = toBool(readSetting("wm.button_close", ""), wmButtonClose)
             wmStrokeColor = readSetting("wm.stroke_color", wmStrokeColor)
             wmStrokeSize = readSetting("wm.stroke_size", wmStrokeSize)
-            wmRadiusTL = readSetting("wm.corner_radius_top_left", wmRadiusTL)
-            wmRadiusTR = readSetting("wm.corner_radius_top_right", wmRadiusTR)
-            wmRadiusBL = readSetting("wm.corner_radius_bottom_left", wmRadiusBL)
-            wmRadiusBR = readSetting("wm.corner_radius_bottom_right", wmRadiusBR)
             break
         case "bootloader":
             bootDefaultEntry = readSetting("bootloader.default_entry", bootDefaultEntry)
@@ -1665,28 +1657,8 @@ Item {
                             }
                             SettingsRow {
                                 width: parent.width; rowLabel: "Outline size"; rowValue: vamifyPage.wmStrokeSize + "px"; rowIcon: "maximize"
-                                tappable: true
-                                onTapped: sliderDialog.openFor("Outline size", 1, 8, 1, "px", vamifyPage.wmStrokeSize, function(v) { vamifyPage.setStringSetting("wm.stroke_size", "wmStrokeSize", v) })
-                            }
-                            SettingsRow {
-                                width: parent.width; rowLabel: "Top-left radius"; rowValue: vamifyPage.wmRadiusTL + "px"; rowIcon: "maximize"
-                                tappable: true
-                                onTapped: sliderDialog.openFor("Top-left radius", 0, 32, 1, "px", vamifyPage.wmRadiusTL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_left", "wmRadiusTL", v) })
-                            }
-                            SettingsRow {
-                                width: parent.width; rowLabel: "Top-right radius"; rowValue: vamifyPage.wmRadiusTR + "px"; rowIcon: "maximize"
-                                tappable: true
-                                onTapped: sliderDialog.openFor("Top-right radius", 0, 32, 1, "px", vamifyPage.wmRadiusTR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_top_right", "wmRadiusTR", v) })
-                            }
-                            SettingsRow {
-                                width: parent.width; rowLabel: "Bottom-left radius"; rowValue: vamifyPage.wmRadiusBL + "px"; rowIcon: "maximize"
-                                tappable: true
-                                onTapped: sliderDialog.openFor("Bottom-left radius", 0, 32, 1, "px", vamifyPage.wmRadiusBL, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_left", "wmRadiusBL", v) })
-                            }
-                            SettingsRow {
-                                width: parent.width; rowLabel: "Bottom-right radius"; rowValue: vamifyPage.wmRadiusBR + "px"; rowIcon: "maximize"
                                 tappable: true; isLast: true
-                                onTapped: sliderDialog.openFor("Bottom-right radius", 0, 32, 1, "px", vamifyPage.wmRadiusBR, function(v) { vamifyPage.setStringSetting("wm.corner_radius_bottom_right", "wmRadiusBR", v) })
+                                onTapped: sliderDialog.openFor("Outline size", 1, 8, 1, "px", vamifyPage.wmStrokeSize, function(v) { vamifyPage.setStringSetting("wm.stroke_size", "wmStrokeSize", v) })
                             }
                         }
                     }

@@ -12,7 +12,7 @@
 //! | `wm.transparency`    | `true` / `false`  | false   |
 //! | `wm.window_effects`  | `true` / `false`  | true    |
 //! | `wm.mode`            | `monocle` / `master-stack` / `stacking` / `tiling` / `overview` | stacking |
-//! | `wm.corner_radius_top_left` / `_top_right` / `_bottom_left` / `_bottom_right` | px, >= 0 | 12 |
+//! | `wm.corner_radius` (window and outline) | px, >= 0 | 12 |
 //! | `wm.button_minimize` / `_maximize` / `_close` | `true` / `false` | true |
 //! | `wm.stroke`          | `0` / `1`         | 0       |
 //! | `wm.stroke_color`    | `#RRGGBB[AA]` (also `#RGB[A]`) | #7dd3fc |
@@ -252,17 +252,10 @@ impl Config {
             icon_radius: get_setting("icons.corner_radius")
                 .and_then(|v| v.parse::<u32>().ok())
                 .map_or(d.icon_radius, |v| v.clamp(1, 100)),
-            corner_radii: {
-                let radius = |key: &str, fallback: u32| {
-                    get_setting(key).and_then(|v| v.parse::<u32>().ok()).unwrap_or(fallback)
-                };
-                [
-                    radius("wm.corner_radius_top_left", d.corner_radii[0]),
-                    radius("wm.corner_radius_top_right", d.corner_radii[1]),
-                    radius("wm.corner_radius_bottom_left", d.corner_radii[2]),
-                    radius("wm.corner_radius_bottom_right", d.corner_radii[3]),
-                ]
-            },
+            // One radius for the window and its outline (the outline is concentric with it).
+            corner_radii: [get_setting("wm.corner_radius")
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(d.corner_radii[0]); 4],
             buttons: ["minimize", "maximize", "close"]
                 .map(|b| parse_bool(get_setting(&format!("wm.button_{b}")), true)),
             stroke: get_setting("wm.stroke").as_deref() == Some("1"),

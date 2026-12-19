@@ -64,6 +64,8 @@ pub struct WindowData {
     pub move_from: Option<(Rectangle<i32, Logical>, Instant)>,
     /// Cached titlebar raster (compositor-drawn decorations).
     pub title: Option<(crate::titlebar::Key, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>,
+    /// Cached resize handle raster (bottom-right, outside the frame).
+    pub handle: Option<(crate::titlebar::HandleKey, smithay::backend::renderer::element::memory::MemoryRenderBuffer)>,
 }
 
 /// How long windows take to glide to their new place when the layout changes.
@@ -85,21 +87,69 @@ pub struct Overview {
     pub from_home: bool,
     /// Finger travel of a swipe-up in progress: sideways, up.
     pub lift: Option<(f64, f64)>,
+    /// Recents: sideways offset of the whole row, px. Follows the finger; after a release it
+    /// eases back to 0 while `scroll` has already moved to the card it settles on.
+    pub pan: f64,
+    pub pan_anim: Option<(f64, Instant)>,
+    /// Recents: a card dragged up (finger) or flying off / springing back.
+    pub card: Option<CardMove>,
+}
+
+/// One recents card moved up off the row. `seq` is the window's `focus_seq`.
+#[derive(Clone, Copy)]
+pub struct CardMove {
+    pub seq: u64,
+    pub from: f64,
+    pub to: f64,
+    /// None while the finger holds it.
+    pub since: Option<Instant>,
+}
+
+pub const CARD_ANIMATION: Duration = Duration::from_millis(240);
+
+fn ease_out(now: Instant, since: Instant, dur: Duration) -> f64 {
+    let t = (now.saturating_duration_since(since).as_secs_f64() / dur.as_secs_f64()).clamp(0.0, 1.0);
+    1.0 - (1.0 - t).powi(3)
+}
+
+impl CardMove {
+    /// Height travelled upwards at `now`, px.
+    pub fn dy(&self, now: Instant) -> f64 {
+        match self.since {
+            None => self.from,
+            Some(s) => self.from + (self.to - self.from) * ease_out(now, s, CARD_ANIMATION),
+        }
+    }
 }
 
 impl Overview {
+    /// The row's sideways offset at `now`.
+    pub fn pan_at(&self, now: Instant) -> f64 {
+        match self.pan_anim {
+            None => self.pan,
+            Some((from, since)) => from * (1.0 - ease_out(now, since, Duration::from_millis(300))),
+        }
+    }
+
+    /// Distance between two neighbouring cards for a zone, px.
+    pub fn step(zone: Rectangle<i32, Logical>) -> f64 {
+        let width = if zone.size.h > zone.size.w { 70 } else { 55 };
+        (zone.size.w * width / 100 + 24) as f64
+    }
+
     /// One cell per window, in the order given.
     pub fn cells(&self, zone: Rectangle<i32, Logical>, wins: &[Window]) -> Vec<Rectangle<i32, Logical>> {
         if !self.recents {
             return crate::layout::overview_cells(zone, wins.len());
         }
         let seq = |w: &Window| window_data(w).borrow().focus_seq;
+        let pan = self.pan_at(crate::launch::clock()).round() as i32;
         let width = if zone.size.h > zone.size.w { 70 } else { 55 };
         let (w, h) = (zone.size.w * width / 100, zone.size.h * 70 / 100);
         wins.iter()
             .map(|win| {
                 let rank = wins.iter().filter(|o| seq(o) > seq(win)).count() as i32 - self.scroll as i32;
-                let x = zone.loc.x + (zone.size.w - w) / 2 - rank * (w + 24);
+                let x = zone.loc.x + (zone.size.w - w) / 2 - rank * (w + 24) + pan;
                 Rectangle::new((x, zone.loc.y + (zone.size.h - h) / 2).into(), (w, h).into())
             })
             .collect()

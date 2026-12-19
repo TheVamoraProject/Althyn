@@ -28,23 +28,18 @@ ApplicationWindow {
         || visibility === Window.FullScreen
         || (Screen.width > 0 && width >= Screen.width - 2 && height >= Screen.height * 0.9)
     // The window follows the same VamoraSys `wm.*` keys the compositor reads:
-    // per-corner radii, titlebar buttons and animations. Corners are square
-    // when maximized. (`wm.corner_radius` is a legacy single value the
-    // compositor ignores; the property stays only because VamifyPage still
-    // assigns it.)
-    property int wmCornerRadius: 12
-    property int wmRadiusTL: wmRadiusFrom("wm.corner_radius_top_left")
-    property int wmRadiusTR: wmRadiusFrom("wm.corner_radius_top_right")
-    property int wmRadiusBL: wmRadiusFrom("wm.corner_radius_bottom_left")
-    property int wmRadiusBR: wmRadiusFrom("wm.corner_radius_bottom_right")
+    // one corner radius, titlebar buttons and animations. Corners are square
+    // when maximized. (`wm.corner_radius` is the single window radius; the
+    // outline follows it.)
+    property int wmCornerRadius: wmRadiusFrom("wm.corner_radius")
     property bool wmButtonMinimize: wmBoolFrom("wm.button_minimize", true)
     property bool wmButtonMaximize: wmBoolFrom("wm.button_maximize", true)
     property bool wmButtonClose: wmBoolFrom("wm.button_close", true)
     property bool wmAnimations: wmBoolFrom("wm.animations", true)
-    readonly property int rTL: windowIsMaximized ? 0 : wmRadiusTL
-    readonly property int rTR: windowIsMaximized ? 0 : wmRadiusTR
-    readonly property int rBL: windowIsMaximized ? 0 : wmRadiusBL
-    readonly property int rBR: windowIsMaximized ? 0 : wmRadiusBR
+    readonly property int rTL: windowIsMaximized ? 0 : wmCornerRadius
+    readonly property int rTR: windowIsMaximized ? 0 : wmCornerRadius
+    readonly property int rBL: windowIsMaximized ? 0 : wmCornerRadius
+    readonly property int rBR: windowIsMaximized ? 0 : wmCornerRadius
     // Theme fade length; 0 when wm.animations is off.
     readonly property int fadeMs: wmAnimations ? 220 : 0
 
@@ -351,10 +346,7 @@ ApplicationWindow {
         var ir = parseFloat(SysInfo.getSetting("icons.corner_radius"))
         if (!isNaN(ir))
             iconCornerPct = Math.max(1, Math.min(100, ir))
-        wmRadiusTL = wmRadiusFrom("wm.corner_radius_top_left")
-        wmRadiusTR = wmRadiusFrom("wm.corner_radius_top_right")
-        wmRadiusBL = wmRadiusFrom("wm.corner_radius_bottom_left")
-        wmRadiusBR = wmRadiusFrom("wm.corner_radius_bottom_right")
+        wmCornerRadius = wmRadiusFrom("wm.corner_radius")
         wmButtonMinimize = wmBoolFrom("wm.button_minimize", true)
         wmButtonMaximize = wmBoolFrom("wm.button_maximize", true)
         wmButtonClose = wmBoolFrom("wm.button_close", true)

@@ -1787,81 +1787,29 @@ Window {
             }
         }
 
-        Rectangle {
+        // VamoraUI handle on the tile: the corner resizes it (edit mode only).
+        Handle {
             id: resizeHandle
             visible: window.editMode && !tile.groupControl
+            interactive: visible
             z: 10
-            width: 16
-            height: 16
-            radius: 5
-            anchors.right: parent.right
-            anchors.bottom: parent.bottom
-            anchors.rightMargin: 7
-            anchors.bottomMargin: 7
-            color: "transparent"
-            opacity: resizeMouse.containsMouse || resizeMouse.pressed ? 1 : 0.8
+            placement: "bottom-right"
+            position: "middle"
+            cornerRadius: tile.radius
+            isDark: window.isDark
 
-            // iOS-style resize affordance: only the thick, rounded corner is
-            // visible; there is no square button behind it.
-            Canvas {
-                anchors.fill: parent
-                anchors.margins: 1
-
-                onPaint: {
-                    var context = getContext("2d")
-                    context.clearRect(0, 0, width, height)
-                    context.strokeStyle = cText
-                    context.lineWidth = 5
-                    context.lineCap = "round"
-                    context.lineJoin = "round"
-                    context.beginPath()
-                    context.moveTo(3, height - 4)
-                    context.lineTo(width - 3, height - 4)
-                    context.lineTo(width - 3, 3)
-                    context.stroke()
-                }
+            property real startWidth: 0
+            property real startHeight: 0
+            onDragStarted: { startWidth = tile.width; startHeight = tile.height }
+            onDragged: function(dx, dy) {
+                var unitWidth = window.gridUnitWidth()
+                var columns = Math.max(1, Math.min(window.gridColumns,
+                    Math.round((startWidth + dx + window.gridGap) / (unitWidth + window.gridGap))))
+                var rows = Math.max(1, Math.min(4,
+                    Math.round((startHeight + dy + window.gridGap) / (window.gridUnitHeight + window.gridGap))))
+                tile.resizeRequested(tile.controlKey, columns, rows)
             }
-
-            MouseArea {
-                id: resizeMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                preventStealing: true
-                cursorShape: Qt.SizeFDiagCursor
-
-                property real startX: 0
-                property real startY: 0
-                property real startWidth: 0
-                property real startHeight: 0
-
-                onPressed: {
-                    var point = resizeHandle.mapToItem(null, mouse.x, mouse.y)
-                    startX = point.x
-                    startY = point.y
-                    startWidth = tile.width
-                    startHeight = tile.height
-                    mouse.accepted = true
-                }
-
-                onPositionChanged: {
-                    if (!pressed)
-                        return
-
-                    var point = resizeHandle.mapToItem(null, mouse.x, mouse.y)
-                    var dx = point.x - startX
-                    var dy = point.y - startY
-                    var unitWidth = window.gridUnitWidth()
-                    var columns = Math.max(1, Math.min(window.gridColumns,
-                        Math.round((startWidth + dx + window.gridGap) /
-                            (unitWidth + window.gridGap))))
-                    var rows = Math.max(1, Math.min(4,
-                        Math.round((startHeight + dy + window.gridGap) /
-                            (window.gridUnitHeight + window.gridGap))))
-                    tile.resizeRequested(tile.controlKey, columns, rows)
-                }
-
-                onReleased: tile.resizeFinished()
-            }
+            onReleased: tile.resizeFinished()
         }
     }
 }
