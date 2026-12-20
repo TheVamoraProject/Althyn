@@ -124,6 +124,126 @@ pub mod qobject {
         #[qinvokable]
         fn set_setting(self: &SysInfo, key: QString, value: QString) -> QString;
 
+        // ── Connections: Wi-Fi, Bluetooth, Ethernet, airplane mode ──
+        // Actions return "ok" or "error: <reason>". Lists come back as JSON text.
+        // Anything slow (scan, connect, pair) starts in the background; poll the lists.
+
+        /// "on", "off" or "absent" for kind "wifi" or "bluetooth".
+        #[cxx_name = "radioState"]
+        #[qinvokable]
+        fn radio_state(self: &SysInfo, kind: QString) -> QString;
+
+        #[cxx_name = "setRadio"]
+        #[qinvokable]
+        fn set_radio(self: &SysInfo, kind: QString, on: bool) -> QString;
+
+        #[cxx_name = "airplaneMode"]
+        #[qinvokable]
+        fn airplane_mode(self: &SysInfo) -> bool;
+
+        #[cxx_name = "setAirplaneMode"]
+        #[qinvokable]
+        fn set_airplane_mode(self: &SysInfo, on: bool) -> QString;
+
+        /// JSON {present, connected, device, connection, ip, speed, managed}
+        #[cxx_name = "ethernetInfo"]
+        #[qinvokable]
+        fn ethernet_info(self: &SysInfo) -> QString;
+
+        #[cxx_name = "setEthernet"]
+        #[qinvokable]
+        fn set_ethernet(self: &SysInfo, on: bool) -> QString;
+
+        /// JSON array of {ssid, signal, secured, active, saved}
+        #[cxx_name = "wifiNetworks"]
+        #[qinvokable]
+        fn wifi_networks(self: &SysInfo) -> QString;
+
+        /// Name of the connected Wi-Fi network, or "".
+        #[cxx_name = "wifiActiveSsid"]
+        #[qinvokable]
+        fn wifi_active_ssid(self: &SysInfo) -> QString;
+
+        #[cxx_name = "wifiScan"]
+        #[qinvokable]
+        fn wifi_scan(self: &SysInfo) -> QString;
+
+        /// Empty password = saved network or open network.
+        #[cxx_name = "wifiConnect"]
+        #[qinvokable]
+        fn wifi_connect(self: &SysInfo, ssid: QString, password: QString) -> QString;
+
+        #[cxx_name = "wifiDisconnect"]
+        #[qinvokable]
+        fn wifi_disconnect(self: &SysInfo) -> QString;
+
+        #[cxx_name = "wifiForget"]
+        #[qinvokable]
+        fn wifi_forget(self: &SysInfo, ssid: QString) -> QString;
+
+        /// JSON array of {mac, name, paired, connected}
+        #[cxx_name = "bluetoothDevices"]
+        #[qinvokable]
+        fn bluetooth_devices(self: &SysInfo) -> QString;
+
+        /// Names of the connected Bluetooth devices, comma separated, or "".
+        #[cxx_name = "bluetoothConnectedNames"]
+        #[qinvokable]
+        fn bluetooth_connected_names(self: &SysInfo) -> QString;
+
+        #[cxx_name = "bluetoothScan"]
+        #[qinvokable]
+        fn bluetooth_scan(self: &SysInfo) -> QString;
+
+        #[cxx_name = "bluetoothPair"]
+        #[qinvokable]
+        fn bluetooth_pair(self: &SysInfo, mac: QString) -> QString;
+
+        #[cxx_name = "bluetoothConnect"]
+        #[qinvokable]
+        fn bluetooth_connect(self: &SysInfo, mac: QString) -> QString;
+
+        #[cxx_name = "bluetoothDisconnect"]
+        #[qinvokable]
+        fn bluetooth_disconnect(self: &SysInfo, mac: QString) -> QString;
+
+        #[cxx_name = "bluetoothRemove"]
+        #[qinvokable]
+        fn bluetooth_remove(self: &SysInfo, mac: QString) -> QString;
+
+        // ── Sound and vibration ──
+
+        /// JSON {available, volume (0-100), muted} of the default output.
+        #[cxx_name = "audioInfo"]
+        #[qinvokable]
+        fn audio_info(self: &SysInfo) -> QString;
+
+        #[cxx_name = "setVolume"]
+        #[qinvokable]
+        fn set_volume(self: &SysInfo, percent: i32) -> QString;
+
+        #[cxx_name = "setMuted"]
+        #[qinvokable]
+        fn set_muted(self: &SysInfo, muted: bool) -> QString;
+
+        /// True on devices with a vibration motor (phones, tablets).
+        #[cxx_name = "vibratorPresent"]
+        #[qinvokable]
+        fn vibrator_present(self: &SysInfo) -> bool;
+
+        /// Pulses the motor for `ms` at `intensity` percent.
+        #[cxx_name = "vibrate"]
+        #[qinvokable]
+        fn vibrate(self: &SysInfo, ms: i32, intensity: i32) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "startAppScan"]
+        fn start_app_scan(self: &SysInfo);
+
+        #[qinvokable]
+        #[cxx_name = "appScanResult"]
+        fn app_scan_result(self: &SysInfo) -> QString;
+
         /// Returns whether the VamoraSys command backend is available.
         #[cxx_name = "isVamoraSysInstalled"]
         #[qinvokable]
@@ -146,6 +266,8 @@ use core::pin::Pin;
 use cxx_qt_lib::QString;
 use std::io::Write;
 use std::process::{Command, Stdio};
+
+use crate::controls;
 
 pub struct SysInfoRust {
     pub vmf_version: QString,
@@ -496,6 +618,87 @@ impl qobject::SysInfo {
         }
     }
 
+    // ── Connections and sound (see controls.rs) ──
+
+    pub fn radio_state(&self, kind: QString) -> QString {
+        qs(controls::radio_state(&kind.to_string()))
+    }
+    pub fn set_radio(&self, kind: QString, on: bool) -> QString {
+        done(controls::set_radio(&kind.to_string(), on))
+    }
+    pub fn airplane_mode(&self) -> bool {
+        controls::airplane_state()
+    }
+    pub fn set_airplane_mode(&self, on: bool) -> QString {
+        done(controls::set_airplane(on))
+    }
+    pub fn ethernet_info(&self) -> QString {
+        qs(&controls::ethernet_info())
+    }
+    pub fn set_ethernet(&self, on: bool) -> QString {
+        done(controls::set_ethernet(on))
+    }
+    pub fn wifi_networks(&self) -> QString {
+        qs(&controls::wifi_networks())
+    }
+    pub fn wifi_active_ssid(&self) -> QString {
+        qs(&controls::wifi_active_ssid())
+    }
+    pub fn wifi_scan(&self) -> QString {
+        done(controls::wifi_scan())
+    }
+    pub fn wifi_connect(&self, ssid: QString, password: QString) -> QString {
+        done(controls::wifi_connect(&ssid.to_string(), &password.to_string()))
+    }
+    pub fn wifi_disconnect(&self) -> QString {
+        done(controls::wifi_disconnect())
+    }
+    pub fn wifi_forget(&self, ssid: QString) -> QString {
+        done(controls::wifi_forget(&ssid.to_string()))
+    }
+    pub fn bluetooth_devices(&self) -> QString {
+        qs(&controls::bluetooth_devices())
+    }
+    pub fn bluetooth_connected_names(&self) -> QString {
+        qs(&controls::bluetooth_connected_names())
+    }
+    pub fn bluetooth_scan(&self) -> QString {
+        done(controls::bluetooth_scan())
+    }
+    pub fn bluetooth_pair(&self, mac: QString) -> QString {
+        done(controls::bluetooth_pair(&mac.to_string()))
+    }
+    pub fn bluetooth_connect(&self, mac: QString) -> QString {
+        done(controls::bluetooth_connect(&mac.to_string()))
+    }
+    pub fn bluetooth_disconnect(&self, mac: QString) -> QString {
+        done(controls::bluetooth_disconnect(&mac.to_string()))
+    }
+    pub fn bluetooth_remove(&self, mac: QString) -> QString {
+        done(controls::bluetooth_remove(&mac.to_string()))
+    }
+    pub fn audio_info(&self) -> QString {
+        qs(&controls::audio_info())
+    }
+    pub fn set_volume(&self, percent: i32) -> QString {
+        done(controls::set_volume(percent))
+    }
+    pub fn set_muted(&self, muted: bool) -> QString {
+        done(controls::set_muted(muted))
+    }
+    pub fn vibrator_present(&self) -> bool {
+        controls::vibrator_present()
+    }
+    pub fn vibrate(&self, ms: i32, intensity: i32) -> QString {
+        done(controls::vibrate(ms, intensity))
+    }
+    pub fn start_app_scan(&self) {
+        crate::apps::start();
+    }
+    pub fn app_scan_result(&self) -> QString {
+        qs(&crate::apps::result())
+    }
+
     pub fn is_vamora_sys_installed(&self) -> bool {
         std::process::Command::new("vamorasys")
             .arg("--help")
@@ -566,6 +769,14 @@ fn is_hex_color(value: &str) -> bool {
         None => return false,
     };
     (hex.len() == 3 || hex.len() == 6) && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// "ok" or "error: <reason>", the convention every action invokable follows.
+fn done(result: Result<(), String>) -> QString {
+    match result {
+        Ok(()) => qs("ok"),
+        Err(e) => qs(&format!("error: {e}")),
+    }
 }
 
 fn qs(value: &str) -> QString {

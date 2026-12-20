@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Qt5Compat.GraphicalEffects
 import dev.vamoraos.SysInfo 1.0
 import "../components"
 
@@ -36,14 +37,240 @@ Item {
     readonly property color pageHover:
         currentTheme === "light" ? "#eef0f3" : "#252525"
 
-    property bool wifiEnabled: true
-    property bool bluetoothEnabled: true
-    property bool airplaneMode: false
-    property bool ethernetConnected: true
+    // Live state, read from the system (NetworkManager, BlueZ, rfkill) and
+    // refreshed by statusTimer below. "on" / "off" / "absent" (no such radio).
+    property string wifiState: SysInfo.radioState("wifi")
+    property string bluetoothState: SysInfo.radioState("bluetooth")
+    property bool airplaneMode: SysInfo.airplaneMode()
+    property var ethernet: parseJson(SysInfo.ethernetInfo(), {
+        present: false, connected: false, device: "", connection: "",
+        ip: "", speed: 0, managed: false
+    })
+
+    readonly property bool wifiEnabled: wifiState === "on"
+    readonly property bool bluetoothEnabled: bluetoothState === "on"
+    readonly property bool ethernetConnected: ethernet.connected
+
+    property var wifiList: []
+    property var bluetoothList: []
+
+    // The lists are kept in models that are updated in place (by SSID / address), so
+    // rows are not rebuilt every poll: the page keeps its scroll position and nothing flickers.
+    ListModel { id: wifiModel }
+    ListModel { id: bluetoothModel }
+
+    // Last error from the system, shown at the top of the section.
+    property string notice: ""
+    // Things that were started in the background and have not finished yet.
+    property string pendingSsid: ""
+    property string pendingMac: ""
+    property string passwordFor: ""
+    property bool bluetoothScanning: false
+    property bool wifiScanning: false
+
+    // What we are connected to, for the overview ("" = nothing).
+    property string wifiName: ""
+    property string bluetoothNames: ""
 
     property bool vpnConnected: false
     property bool privateDnsEnabled: false
     property bool printingEnabled: true
+
+    function parseJson(text, fallback) {
+        try {
+            return JSON.parse(text)
+        } catch (e) {
+            return fallback
+        }
+    }
+
+    // Make `model` match `list`: remove what is gone, update, insert and reorder the rest.
+    function syncModel(model, list, key) {
+        for (let i = model.count - 1; i >= 0; i--) {
+            let still = false
+            for (let j = 0; j < list.length; j++) {
+                if (list[j][key] === model.get(i)[key]) { still = true; break }
+            }
+            if (!still)
+                model.remove(i)
+        }
+        for (let i = 0; i < list.length; i++) {
+            let found = -1
+            for (let j = i; j < model.count; j++) {
+                if (model.get(j)[key] === list[i][key]) { found = j; break }
+            }
+            if (found === -1) {
+                model.insert(i, list[i])
+            } else {
+                if (found !== i)
+                    model.move(found, i, 1)
+                model.set(i, list[i])
+            }
+        }
+    }
+
+    function refreshStatus() {
+        wifiState = SysInfo.radioState("wifi")
+        bluetoothState = SysInfo.radioState("bluetooth")
+        airplaneMode = SysInfo.airplaneMode()
+        ethernet = parseJson(SysInfo.ethernetInfo(), ethernet)
+        wifiName = wifiEnabled ? SysInfo.wifiActiveSsid() : ""
+        bluetoothNames = bluetoothEnabled ? SysInfo.bluetoothConnectedNames() : ""
+    }
+
+    function refreshWifi() {
+        var list = wifiEnabled ? parseJson(SysInfo.wifiNetworks(), []) : []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].active && list[i].ssid === pendingSsid)
+                pendingSsid = ""
+        }
+        wifiList = list
+        syncModel(wifiModel, list, "ssid")
+    }
+
+    function refreshBluetooth() {
+        var list = bluetoothEnabled ? parseJson(SysInfo.bluetoothDevices(), []) : []
+        for (let i = 0; i < list.length; i++) {
+            if (list[i].connected && list[i].mac === pendingMac)
+                pendingMac = ""
+        }
+        // Connected first, then paired, then everything else found nearby.
+        list.sort(function(a, b) {
+            return (b.connected - a.connected) || (b.paired - a.paired)
+                    || a.name.localeCompare(b.name)
+        })
+        bluetoothList = list
+        syncModel(bluetoothModel, list, "mac")
+    }
+
+    // Show the new section's list right away instead of at the next poll.
+    onActiveSectionChanged: {
+        notice = ""
+        passwordFor = ""
+        refreshLists()
+    }
+
+    function refreshLists() {
+        if (activeSection === "wifi")
+            refreshWifi()
+        else if (activeSection === "bluetooth")
+            refreshBluetooth()
+    }
+
+    // Every action the system can refuse comes back as "ok" or "error: ...".
+    function report(result) {
+        notice = result.indexOf("error:") === 0 ? result.substring(7) : ""
+        settleTimer.restart()
+        return notice === ""
+    }
+
+    function setWifi(on) {
+        wifiState = on ? "on" : "off"
+        report(SysInfo.setRadio("wifi", on))
+    }
+
+    function setBluetooth(on) {
+        bluetoothState = on ? "on" : "off"
+        report(SysInfo.setRadio("bluetooth", on))
+    }
+
+    function setAirplane(on) {
+        airplaneMode = on
+        report(SysInfo.setAirplaneMode(on))
+    }
+
+    function setEthernet(on) {
+        report(SysInfo.setEthernet(on))
+    }
+
+    function connectWifi(ssid, password) {
+        passwordFor = ""
+        pendingSsid = ssid
+        if (report(SysInfo.wifiConnect(ssid, password)))
+            connectTimeout.restart()
+        else
+            pendingSsid = ""
+    }
+
+    function connectBluetooth(mac, paired) {
+        pendingMac = mac
+        var result = paired ? SysInfo.bluetoothConnect(mac)
+                            : SysInfo.bluetoothPair(mac)
+        if (report(result))
+            connectTimeout.restart()
+        else
+            pendingMac = ""
+    }
+
+    function scanWifi() {
+        if (report(SysInfo.wifiScan())) {
+            wifiScanning = true
+            wifiScanTimeout.restart()
+        }
+    }
+
+    function scanBluetooth() {
+        if (report(SysInfo.bluetoothScan())) {
+            bluetoothScanning = true
+            scanTimeout.restart()
+        }
+    }
+
+    function signalIcon(signal) {
+        if (signal >= 75) return "wifi/four"
+        if (signal >= 50) return "wifi/three"
+        if (signal >= 25) return "wifi/two"
+        if (signal >= 1) return "wifi/one"
+        return "wifi/zero"
+    }
+
+    Timer {
+        id: statusTimer
+        interval: 2000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            connectionsPage.refreshStatus()
+            connectionsPage.refreshLists()
+        }
+    }
+
+    // Re-read shortly after an action so the page shows what really happened.
+    Timer {
+        id: settleTimer
+        interval: 700
+        onTriggered: {
+            connectionsPage.refreshStatus()
+            connectionsPage.refreshLists()
+        }
+    }
+
+    // A connect or pair that has not finished by now did not work.
+    Timer {
+        id: connectTimeout
+        interval: 30000
+        onTriggered: {
+            if (connectionsPage.pendingSsid !== "")
+                connectionsPage.notice = "Could not connect to " + connectionsPage.pendingSsid
+            if (connectionsPage.pendingMac !== "")
+                connectionsPage.notice = "Could not connect to the device"
+            connectionsPage.pendingSsid = ""
+            connectionsPage.pendingMac = ""
+        }
+    }
+
+    Timer {
+        id: wifiScanTimeout
+        interval: 4000
+        onTriggered: connectionsPage.wifiScanning = false
+    }
+
+    Timer {
+        id: scanTimeout
+        interval: 10000
+        onTriggered: connectionsPage.bluetoothScanning = false
+    }
 
     Timer {
         interval: 1500
@@ -85,13 +312,156 @@ Item {
         }
     }
 
+    component Glyph: Item {
+        property string name: ""
+        property color tint: connectionsPage.pageText
+
+        width: 24
+        height: 24
+
+        Image {
+            id: glyphSource
+
+            anchors.fill: parent
+            source: "../assets/icons/" + parent.name + ".svg"
+            sourceSize: Qt.size(48, 48)
+            visible: false
+        }
+
+        ColorOverlay {
+            anchors.fill: glyphSource
+            source: glyphSource
+            color: parent.tint
+        }
+    }
+
+    // One Wi-Fi network or Bluetooth device. Same look as SettingsRow.
+    component DeviceRow: Rectangle {
+        id: deviceRow
+
+        property string title: ""
+        property string subtitle: ""
+        property string icon: ""
+        property string actionLabel: ""
+        property bool active: false
+        property bool isFirst: false
+        property bool isLast: false
+
+        signal clicked
+        signal actionClicked
+
+        width: parent ? parent.width : 0
+        height: 60
+
+        color: rowArea.containsMouse ? connectionsPage.pageHover : "transparent"
+
+        topLeftRadius: isFirst ? 14 : 0
+        topRightRadius: isFirst ? 14 : 0
+        bottomLeftRadius: isLast ? 14 : 0
+        bottomRightRadius: isLast ? 14 : 0
+
+        Rectangle {
+            visible: !deviceRow.isFirst
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: 16
+
+            height: 1
+            color: connectionsPage.pageBorder
+        }
+
+        MouseArea {
+            id: rowArea
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+
+            onClicked: deviceRow.clicked()
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 14
+
+            spacing: 12
+
+            Glyph {
+                name: deviceRow.icon
+                tint: deviceRow.active ? connectionsPage.accentColor
+                                       : connectionsPage.pageText
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                Label {
+                    Layout.fillWidth: true
+                    text: deviceRow.title
+                    elide: Text.ElideRight
+                    color: connectionsPage.pageText
+                    font.pixelSize: 14
+                }
+
+                Label {
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: deviceRow.subtitle
+                    elide: Text.ElideRight
+                    color: connectionsPage.pageMuted
+                    font.pixelSize: 12
+                }
+            }
+
+            Rectangle {
+                visible: deviceRow.actionLabel.length > 0
+
+                Layout.preferredWidth: actionText.implicitWidth + 24
+                Layout.preferredHeight: 32
+
+                radius: 16
+                color: actionArea.containsMouse ? connectionsPage.pageBorder
+                                                : "transparent"
+                border.width: 1
+                border.color: connectionsPage.pageBorder
+
+                Label {
+                    id: actionText
+
+                    anchors.centerIn: parent
+                    text: deviceRow.actionLabel
+                    color: connectionsPage.pageText
+                    font.pixelSize: 12
+                }
+
+                MouseArea {
+                    id: actionArea
+
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+
+                    onClicked: deviceRow.actionClicked()
+                }
+            }
+        }
+    }
+
     component ConnectionToggleRow: Item {
         id: connectionRow
 
         property string rowLabel: ""
         property string rowSub: ""
         property bool rowOn: false
+        property bool rowAvailable: true
+        property bool isFirst: false
         property string targetSection: ""
+
+        signal userToggled(bool value)
 
         width: parent ? parent.width : 0
         height: toggleRow.height
@@ -104,10 +474,13 @@ Item {
             rowLabel: connectionRow.rowLabel
             rowSub: connectionRow.rowSub
             on_: connectionRow.rowOn
-            isFirst: true
+            isFirst: connectionRow.isFirst
+
+            enabled: connectionRow.rowAvailable
+            opacity: connectionRow.rowAvailable ? 1 : 0.5
 
             onToggled: function(value) {
-                connectionRow.rowOn = value
+                connectionRow.userToggled(value)
             }
         }
 
@@ -125,6 +498,79 @@ Item {
                         connectionRow.targetSection
             }
         }
+    }
+
+    // "AVAILABLE NETWORKS" with a small grey refresh icon at the right end of the same line.
+    component ListHeader: RowLayout {
+        id: listHeader
+
+        property string label: ""
+        property bool spinning: false
+
+        signal refresh
+
+        Layout.fillWidth: true
+
+        SectionHeader {
+            Layout.fillWidth: true
+            label: listHeader.label
+        }
+
+        Item {
+            Layout.preferredWidth: 28
+            Layout.preferredHeight: 28
+            Layout.alignment: Qt.AlignBottom
+            Layout.bottomMargin: 1
+
+            Item {
+                id: spinner
+
+                anchors.centerIn: parent
+                width: 14
+                height: 14
+
+                Image {
+                    id: refreshSource
+
+                    anchors.fill: parent
+                    source: "../assets/icons/refresh.svg"
+                    sourceSize: Qt.size(28, 28)
+                    visible: false
+                }
+
+                // Same grey as the header text.
+                ColorOverlay {
+                    anchors.fill: refreshSource
+                    source: refreshSource
+                    color: connectionsPage.currentTheme === "light" ? "#71717a" : "#a1a1aa"
+                }
+
+                NumberAnimation on rotation {
+                    running: listHeader.spinning
+                    from: 0
+                    to: 360
+                    duration: 900
+                    loops: Animation.Infinite
+                    onRunningChanged: if (!running) spinner.rotation = 0
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: listHeader.refresh()
+            }
+        }
+    }
+
+    // Error line shown above a section's lists.
+    component Notice: Label {
+        Layout.fillWidth: true
+        visible: connectionsPage.notice !== ""
+        text: connectionsPage.notice
+        wrapMode: Text.WordWrap
+        color: "#ef4444"
+        font.pixelSize: 13
     }
 
     function sectionTitle() {
@@ -146,6 +592,9 @@ Item {
 
         case "airplane":
             return "Airplane Mode"
+
+        case "ethernet":
+            return "Ethernet"
 
         default:
             return "Connections"
@@ -248,6 +697,9 @@ Item {
                 case "airplane":
                     return 6
 
+                case "ethernet":
+                    return 7
+
                 default:
                     return 0
                 }
@@ -258,6 +710,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller1
+                SmoothScroll { target: scroller1 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: overviewColumn.implicitHeight
@@ -279,49 +734,61 @@ Item {
                     Card {
 
                         ConnectionToggleRow {
+                            isFirst: true
                             rowLabel: "Wi-Fi"
 
-                            rowSub: connectionsPage.wifiEnabled
-                                     ? "On"
-                                     : "Off"
+                            rowSub: connectionsPage.wifiState === "absent"
+                                    ? "Not available"
+                                    : connectionsPage.wifiEnabled
+                                      ? (connectionsPage.wifiName !== "" ? connectionsPage.wifiName : "On")
+                                      : "Off"
 
                             rowOn: connectionsPage.wifiEnabled
+                            rowAvailable: connectionsPage.wifiState !== "absent"
 
                             targetSection: "wifi"
 
-                            onRowOnChanged: {
-                                connectionsPage.wifiEnabled = rowOn
+                            onUserToggled: function(value) {
+                                connectionsPage.setWifi(value)
                             }
                         }
 
                         ConnectionToggleRow {
                             rowLabel: "Bluetooth"
 
-                            rowSub: connectionsPage.bluetoothEnabled
-                                     ? "On"
-                                     : "Off"
+                            rowSub: connectionsPage.bluetoothState === "absent"
+                                    ? "Not available"
+                                    : connectionsPage.bluetoothEnabled
+                                      ? (connectionsPage.bluetoothNames !== "" ? connectionsPage.bluetoothNames : "On")
+                                      : "Off"
 
                             rowOn: connectionsPage.bluetoothEnabled
+                            rowAvailable: connectionsPage.bluetoothState !== "absent"
 
                             targetSection: "bluetooth"
 
-                            onRowOnChanged: {
-                                connectionsPage.bluetoothEnabled = rowOn
+                            onUserToggled: function(value) {
+                                connectionsPage.setBluetooth(value)
                             }
                         }
 
-                        SettingsRow {
-                            width: parent.width
-
+                        ConnectionToggleRow {
                             rowLabel: "Ethernet"
 
-                            rowValue: connectionsPage.ethernetConnected
-                                      ? "Connected"
-                                      : "Not connected"
+                            rowSub: !connectionsPage.ethernet.present
+                                    ? "Not available"
+                                    : connectionsPage.ethernet.connected
+                                      ? "Connected" : "Not connected"
 
-                            rowIcon: ""
+                            rowOn: connectionsPage.ethernet.connected
+                            rowAvailable: connectionsPage.ethernet.present
+                                          && connectionsPage.ethernet.managed
 
-                            tappable: false
+                            targetSection: "ethernet"
+
+                            onUserToggled: function(value) {
+                                connectionsPage.setEthernet(value)
+                            }
                         }
 
                         ToggleRow {
@@ -336,7 +803,7 @@ Item {
                             on_: connectionsPage.airplaneMode
 
                             onToggled: function(value) {
-                                connectionsPage.airplaneMode = value
+                                connectionsPage.setAirplane(value)
                             }
                         }
                     }
@@ -415,6 +882,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller2
+                SmoothScroll { target: scroller2 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: wifiColumn.implicitHeight
@@ -429,6 +899,8 @@ Item {
                     width: parent.width
                     spacing: 14
 
+                    Notice {}
+
                     Card {
 
                         ToggleRow {
@@ -436,52 +908,187 @@ Item {
 
                             rowLabel: "Wi-Fi"
 
-                            rowSub: connectionsPage.wifiEnabled
-                                     ? "Enabled"
-                                     : "Disabled"
+                            rowSub: connectionsPage.wifiState === "absent"
+                                    ? "No Wi-Fi adapter found"
+                                    : connectionsPage.wifiEnabled
+                                      ? "Enabled" : "Disabled"
 
                             on_: connectionsPage.wifiEnabled
+                            enabled: connectionsPage.wifiState !== "absent"
+                            opacity: enabled ? 1 : 0.5
 
                             isFirst: true
 
                             onToggled: function(value) {
-                                connectionsPage.wifiEnabled = value
+                                connectionsPage.setWifi(value)
                             }
                         }
                     }
 
+                    // Password for a new secured network
                     Card {
+                        visible: connectionsPage.passwordFor !== ""
 
-                        SettingsRow {
+                        Column {
                             width: parent.width
+                            padding: 16
+                            spacing: 12
 
-                            rowLabel: "Available networks"
-                            isFirst: true
-                            rowValue: "Scan"
-                            rowIcon: "search"
+                            Label {
+                                width: parent.width - 32
+                                text: "Password for " + connectionsPage.passwordFor
+                                elide: Text.ElideRight
+                                color: connectionsPage.pageText
+                                font.pixelSize: 14
+                            }
 
-                            tappable: true
+                            TextField {
+                                id: wifiPassword
+
+                                width: parent.width - 32
+                                echoMode: TextInput.Password
+                                placeholderText: "Password"
+                                color: connectionsPage.pageText
+                                placeholderTextColor: connectionsPage.pageMuted
+                                selectByMouse: true
+
+                                background: Rectangle {
+                                    radius: 12
+                                    color: connectionsPage.pageHover
+                                    border.width: 1
+                                    border.color: wifiPassword.activeFocus
+                                                  ? connectionsPage.accentColor
+                                                  : connectionsPage.pageBorder
+                                }
+
+                                onAccepted: if (text.length > 0) {
+                                    connectionsPage.connectWifi(connectionsPage.passwordFor, text)
+                                    text = ""
+                                }
+                            }
+
+                            Row {
+                                spacing: 8
+
+                                Rectangle {
+                                    width: connectLabel.implicitWidth + 32
+                                    height: 36
+                                    radius: 18
+                                    color: connectionsPage.pageText
+                                    opacity: wifiPassword.text.length > 0 ? 1 : 0.4
+
+                                    Label {
+                                        id: connectLabel
+
+                                        anchors.centerIn: parent
+                                        text: "Connect"
+                                        color: connectionsPage.currentTheme === "light"
+                                               ? "#ffffff" : "#18181b"
+                                        font.pixelSize: 13
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        enabled: wifiPassword.text.length > 0
+                                        cursorShape: Qt.PointingHandCursor
+
+                                        onClicked: {
+                                            connectionsPage.connectWifi(connectionsPage.passwordFor, wifiPassword.text)
+                                            wifiPassword.text = ""
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: cancelLabel.implicitWidth + 32
+                                    height: 36
+                                    radius: 18
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: connectionsPage.pageBorder
+
+                                    Label {
+                                        id: cancelLabel
+
+                                        anchors.centerIn: parent
+                                        text: "Cancel"
+                                        color: connectionsPage.pageText
+                                        font.pixelSize: 13
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+
+                                        onClicked: {
+                                            wifiPassword.text = ""
+                                            connectionsPage.passwordFor = ""
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    ListHeader {
+                        visible: connectionsPage.wifiEnabled
+                        label: "Available networks"
+                        spinning: connectionsPage.wifiScanning
+                        onRefresh: connectionsPage.scanWifi()
+                    }
+
+                    Card {
+                        visible: connectionsPage.wifiEnabled
+
+                        Label {
+                            visible: connectionsPage.wifiList.length === 0
+                            width: parent.width
+                            padding: 16
+                            text: connectionsPage.wifiScanning ? "Scanning…" : "No networks found"
+                            color: connectionsPage.pageMuted
+                            font.pixelSize: 14
                         }
 
-                        SettingsRow {
-                            width: parent.width
+                        Repeater {
+                            model: wifiModel
 
-                            rowLabel: "Saved networks"
-                            rowValue: ""
-                            rowIcon: ""
+                            DeviceRow {
+                                required property var model
+                                required property int index
 
-                            tappable: true
-                        }
+                                isFirst: index === 0
+                                isLast: index === connectionsPage.wifiList.length - 1
 
-                        SettingsRow {
-                            width: parent.width
+                                title: model.ssid
+                                icon: connectionsPage.signalIcon(model.signal)
+                                active: model.active
 
-                            rowLabel: "Wi-Fi preferences"
-                            isLast: true
-                            rowValue: ""
-                            rowIcon: "settings"
+                                subtitle: model.active ? "Connected"
+                                          : connectionsPage.pendingSsid === model.ssid
+                                            ? "Connecting…"
+                                          : model.saved ? "Saved"
+                                          : model.secured ? "Secured" : "Open"
 
-                            tappable: true
+                                actionLabel: model.active ? "Disconnect"
+                                             : model.saved ? "Forget" : ""
+
+                                onClicked: {
+                                    if (model.active)
+                                        return
+
+                                    if (model.saved || !model.secured)
+                                        connectionsPage.connectWifi(model.ssid, "")
+                                    else
+                                        connectionsPage.passwordFor = model.ssid
+                                }
+
+                                onActionClicked: {
+                                    if (model.active)
+                                        connectionsPage.report(SysInfo.wifiDisconnect())
+                                    else
+                                        connectionsPage.report(SysInfo.wifiForget(model.ssid))
+                                }
+                            }
                         }
                     }
                 }
@@ -492,6 +1099,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller3
+                SmoothScroll { target: scroller3 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: bluetoothColumn.implicitHeight
@@ -506,6 +1116,8 @@ Item {
                     width: parent.width
                     spacing: 14
 
+                    Notice {}
+
                     Card {
 
                         ToggleRow {
@@ -513,52 +1125,77 @@ Item {
 
                             rowLabel: "Bluetooth"
 
-                            rowSub: connectionsPage.bluetoothEnabled
-                                     ? "Enabled"
-                                     : "Disabled"
+                            rowSub: connectionsPage.bluetoothState === "absent"
+                                    ? "No Bluetooth adapter found"
+                                    : connectionsPage.bluetoothEnabled
+                                      ? "Enabled" : "Disabled"
 
                             on_: connectionsPage.bluetoothEnabled
+                            enabled: connectionsPage.bluetoothState !== "absent"
+                            opacity: enabled ? 1 : 0.5
 
                             isFirst: true
 
                             onToggled: function(value) {
-                                connectionsPage.bluetoothEnabled = value
+                                connectionsPage.setBluetooth(value)
                             }
                         }
                     }
 
+                    ListHeader {
+                        visible: connectionsPage.bluetoothEnabled
+                        label: "Devices"
+                        spinning: connectionsPage.bluetoothScanning
+                        onRefresh: connectionsPage.scanBluetooth()
+                    }
+
                     Card {
+                        visible: connectionsPage.bluetoothEnabled
 
-                        SettingsRow {
+                        Label {
+                            visible: connectionsPage.bluetoothList.length === 0
                             width: parent.width
-
-                            rowLabel: "Pair new device"
-                            isFirst: true
-                            rowValue: ""
-                            rowIcon: ""
-
-                            tappable: true
+                            padding: 16
+                            text: connectionsPage.bluetoothScanning ? "Scanning…" : "No devices found"
+                            color: connectionsPage.pageMuted
+                            font.pixelSize: 14
                         }
 
-                        SettingsRow {
-                            width: parent.width
+                        Repeater {
+                            model: bluetoothModel
 
-                            rowLabel: "Paired devices"
-                            rowValue: ""
-                            rowIcon: "computer"
+                            DeviceRow {
+                                required property var model
+                                required property int index
 
-                            tappable: true
-                        }
+                                isFirst: index === 0
+                                isLast: index === connectionsPage.bluetoothList.length - 1
 
-                        SettingsRow {
-                            width: parent.width
+                                title: model.name
+                                icon: "bluetooth"
+                                active: model.connected
 
-                            rowLabel: "Bluetooth preferences"
-                            isLast: true
-                            rowValue: ""
-                            rowIcon: "settings"
+                                subtitle: model.connected ? "Connected"
+                                          : connectionsPage.pendingMac === model.mac
+                                            ? "Connecting…"
+                                          : model.paired ? "Paired"
+                                          : "Tap to pair"
 
-                            tappable: true
+                                actionLabel: model.connected ? "Disconnect"
+                                             : model.paired ? "Forget" : ""
+
+                                onClicked: {
+                                    if (!model.connected)
+                                        connectionsPage.connectBluetooth(model.mac, model.paired)
+                                }
+
+                                onActionClicked: {
+                                    if (model.connected)
+                                        connectionsPage.report(SysInfo.bluetoothDisconnect(model.mac))
+                                    else
+                                        connectionsPage.report(SysInfo.bluetoothRemove(model.mac))
+                                }
+                            }
                         }
                     }
                 }
@@ -569,6 +1206,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller4
+                SmoothScroll { target: scroller4 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: vpnColumn.implicitHeight
@@ -636,6 +1276,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller5
+                SmoothScroll { target: scroller5 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: privateDnsColumn.implicitHeight
@@ -710,6 +1353,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller6
+                SmoothScroll { target: scroller6 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: printingColumn.implicitHeight
@@ -782,6 +1428,9 @@ Item {
             // ============================================================
 
             Flickable {
+                id: scroller7
+                SmoothScroll { target: scroller7 }
+
                 bottomMargin: Window.window ? Window.window.navInset : 0
                 contentWidth: width
                 contentHeight: airplaneColumn.implicitHeight
@@ -795,6 +1444,8 @@ Item {
 
                     width: parent.width
                     spacing: 14
+
+                    Notice {}
 
                     Card {
 
@@ -812,7 +1463,7 @@ Item {
                             isFirst: true
 
                             onToggled: function(value) {
-                                connectionsPage.airplaneMode = value
+                                connectionsPage.setAirplane(value)
                             }
                         }
                     }
@@ -820,16 +1471,111 @@ Item {
                     Card {
 
                         Label {
-                            Layout.fillWidth: true
-                            Layout.margins: 18
+                            width: parent.width
+                            padding: 18
 
-                            text: "Airplane Mode disables wireless connections such as Wi-Fi and Bluetooth."
+                            text: "Airplane Mode turns off Wi-Fi, Bluetooth and mobile data. You can turn Wi-Fi or Bluetooth back on while it is active."
 
                             wrapMode: Text.WordWrap
 
                             color: connectionsPage.pageMuted
 
                             font.pixelSize: 14
+                        }
+                    }
+                }
+            }
+
+            // ============================================================
+            // ETHERNET
+            // ============================================================
+
+            Flickable {
+                id: scroller8
+                SmoothScroll { target: scroller8 }
+
+                bottomMargin: Window.window ? Window.window.navInset : 0
+                contentWidth: width
+                contentHeight: ethernetColumn.implicitHeight
+
+                clip: true
+
+                ScrollBar.vertical: ScrollBar {}
+
+                ColumnLayout {
+                    id: ethernetColumn
+
+                    width: parent.width
+                    spacing: 14
+
+                    Notice {}
+
+                    Card {
+
+                        ToggleRow {
+                            width: parent.width
+
+                            rowLabel: "Ethernet"
+
+                            rowSub: !connectionsPage.ethernet.present
+                                    ? "No Ethernet port found"
+                                    : !connectionsPage.ethernet.managed
+                                      ? "NetworkManager is not running"
+                                    : connectionsPage.ethernet.connected
+                                      ? "Connected" : "Not connected"
+
+                            on_: connectionsPage.ethernet.connected
+                            enabled: connectionsPage.ethernet.present
+                                     && connectionsPage.ethernet.managed
+                            opacity: enabled ? 1 : 0.5
+
+                            isFirst: true
+
+                            onToggled: function(value) {
+                                connectionsPage.setEthernet(value)
+                            }
+                        }
+                    }
+
+                    Card {
+                        visible: connectionsPage.ethernet.connected
+
+                        SettingsRow {
+                            width: parent.width
+
+                            rowLabel: "Network"
+                            isFirst: true
+                            rowValue: connectionsPage.ethernet.connection
+                            visible: connectionsPage.ethernet.connection !== ""
+                            height: visible ? 52 : 0
+                        }
+
+                        SettingsRow {
+                            width: parent.width
+
+                            rowLabel: "IP address"
+                            rowValue: connectionsPage.ethernet.ip
+                            visible: connectionsPage.ethernet.ip !== ""
+                            height: visible ? 52 : 0
+                        }
+
+                        SettingsRow {
+                            width: parent.width
+
+                            rowLabel: "Link speed"
+                            rowValue: connectionsPage.ethernet.speed > 0
+                                      ? connectionsPage.ethernet.speed + " Mbps" : ""
+                            visible: connectionsPage.ethernet.speed > 0
+                            height: visible ? 52 : 0
+                        }
+
+                        SettingsRow {
+                            width: parent.width
+
+                            rowLabel: "Port"
+                            isLast: true
+                            rowValue: connectionsPage.ethernet.device
+                            height: 52
                         }
                     }
                 }

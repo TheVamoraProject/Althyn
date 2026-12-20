@@ -26,6 +26,11 @@
         <file>assets/icons/app-window.svg</file>
         <file>assets/icons/bell.svg</file>
         <file>assets/icons/bluetooth.svg</file>
+        <file>assets/icons/ethernet-port.svg</file>
+        <file>assets/icons/unknown.svg</file>
+        <file>assets/icons/plane.svg</file>
+        <file>assets/icons/vibrate.svg</file>
+        <file>assets/icons/vibrate-off.svg</file>
         <file>assets/icons/check.svg</file>
         <file>assets/icons/chevron-left.svg</file>
         <file>assets/icons/chevron-right.svg</file>

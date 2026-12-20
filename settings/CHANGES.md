@@ -21,3 +21,33 @@
 ## Skill
 
 The supplied `vamora-design` skill is installed at `.agents/skills/vamora-design/`, with QML and TSX references.
+
+## Connections and Sound (real controls)
+
+- Wi-Fi, Bluetooth, Ethernet and Airplane Mode in Network & Connections now control the system (NetworkManager, BlueZ, rfkill) instead of local toggles; state is re-read every 2 s.
+- Wi-Fi: scan, join (password on stdin, never on the command line), disconnect, forget. Bluetooth: scan, pair + trust + connect, disconnect, forget. Ethernet: status, IP, link speed, connect/disconnect.
+- "Sound and vibration" is a real page (it was a copy of Security and not in qml.qrc, so it could not open): sound mode, volume/mute (wpctl, pactl fallback), notification/touch sounds, vibration strength and test (only when a vibration motor exists).
+- Backend is `src/controls.rs` (std only, unit tested), exposed through the SysInfo bridge. Sound settings need VamoraSys with the new `sound` table.
+
+## Smooth scrolling
+
+- `components/SmoothScroll.qml`: trackpad/mouse-wheel scrolling with gain, inertia and a rubber band at both ends (all Settings pages).
+- Wi-Fi/Bluetooth lists update in place instead of being rebuilt every poll, so a page no longer jumps to the top while you scroll it.
+
+## Apps page (one list of every installed app)
+
+- The Apps page now lists the real installed apps from every package manager as one list: icon, name and package name. Icons use the shell's icon system (white tile, `icons.corner_radius`; Mosaic and Android icons full-bleed and rounded, others inset, `unknown.svg` when none).
+- Detection reads the package managers themselves, not `.desktop` files: dpkg + `apt-mark showmanual` (libraries, headers, docs, kernels filtered out), `flatpak list --app`, `mosaic --json list app`, `waydroid app list` (needs the Waydroid session running).
+- Icons are customised through the app's .desktop file: `BGColor=#RRGGBB` (tile colour) and `Icon=` (override). Only these two are read from it; it never decides which apps exist.
+- The scan runs on its own thread (`settings/src/apps.rs`); the page shows "Loading apps…" until it is done. Search matches name, package name and type.
+- Mosaic icons are full-bleed squares and are rounded with the user's `icons.corner_radius`.
+- Fixed in the same page: the search box used `placeholderText` on a `TextInput` (does not exist, so the whole page failed to load in Qt 6) and a few stray `;` after property groups.
+
+## Start menu: Android apps
+
+- The start menu now shows Waydroid (Android) apps. On open it runs `waydroid app list` (only apps with a launcher icon, so Android's hidden system apps stay out) and makes sure each has a `waydroid.<package>.desktop` in `~/.local/share/applications` (`statusbar/src/waydroid.rs`). Files Waydroid wrote itself and files you edited are never overwritten; generated files of uninstalled apps are removed. If Waydroid is not running the list is left as it is.
+- Android icons are drawn full-bleed and rounded; the entries can be pinned to the dock and customised with `BGColor=` / `Icon=` like any other app.
+
+## No ghost close animation (Android)
+
+- `compositor/src/shell.rs` (`animate_away`): a window that leaves without ever being really on screen no longer plays the fold-into-the-icon animation: input-method / keyboard windows (app id or title containing keyboard, inputmethod, "input method" or the word ime) and windows that lived under one second. Each time a window leaves, an info log line (`window leaving, checking whether to animate`) records its app id, title and lifetime, to find the real culprit if the ghost animation still shows.

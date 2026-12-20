@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import "../components"
 import QtQuick.Layouts
 
 Item {
@@ -81,10 +82,13 @@ Item {
         Item { height: 14 }
 
         ScrollView {
+            id: pageScroll
 
         // Kinetic/touch scrolling: rubber-band overshoot + tuned flick
         // feel so dragging with a finger (VamoraFold, touch panels) works
         // like a native scroller, not just mouse-wheel/scrollbar drag.
+        SmoothScroll { target: pageScroll.contentItem }
+
         Component.onCompleted: {
             contentItem.boundsBehavior = Flickable.DragAndOvershootBounds
             contentItem.bottomMargin = Qt.binding(function() { return Window.window ? Window.window.navInset : 0 })

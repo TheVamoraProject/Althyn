@@ -5,6 +5,7 @@
         <file>components/NavItem.qml</file>
         <file>components/ToggleRow.qml</file>
         <file>components/StyledSlider.qml</file>
+        <file>components/SmoothScroll.qml</file>
         <file>components/SettingsRow.qml</file>
         <file>components/SectionHeader.qml</file>
         <file>components/WifiBar.qml</file>
@@ -17,6 +18,7 @@
         <file>pages/ConnectedDevicesPage.qml</file>
         <file>pages/VamifyPage.qml</file>
         <file>pages/SecurityPage.qml</file>
+        <file>pages/SoundPage.qml</file>
         <file>pages/DisplayPage.qml</file>
         <file>pages/LicensesPage.qml</file>
         <file>pages/AccessibilityPage.qml</file>

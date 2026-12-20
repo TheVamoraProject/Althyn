@@ -7,6 +7,7 @@ mod menuapi;
 mod notifications;
 mod power;
 mod volume;
+mod waydroid;
 use althyn_common::wltoplevel;
 mod x11maximize;
 mod x11key;

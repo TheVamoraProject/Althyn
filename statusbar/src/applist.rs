@@ -258,6 +258,8 @@ struct App {
 // ---------------------------------------------------------------------------
 
 fn scan_desktop_files() -> Vec<App> {
+    // Make sure every Android (Waydroid) app has a launcher entry before looking.
+    crate::waydroid::sync();
     let mut dirs = vec![
         PathBuf::from("/usr/share/applications"),
         PathBuf::from("/usr/local/share/applications"),
@@ -283,7 +285,8 @@ fn scan_desktop_files() -> Vec<App> {
     }
 
     apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    apps.dedup_by(|a, b| a.name == b.name);
+    // Same name twice = same app found in two folders; an Android app may share a name with a Linux one.
+    apps.dedup_by(|a, b| a.name == b.name && is_android(&a.exec) == is_android(&b.exec));
     apps
 }
 
@@ -297,6 +300,7 @@ fn parse_desktop_file(path: &PathBuf) -> Option<App> {
     let mut no_display = false;
     let mut direct_round = false;
     let mut bg_color = String::new();
+    let mut android = false;
 
     for line in content.lines() {
         let line = line.trim();
@@ -330,6 +334,11 @@ fn parse_desktop_file(path: &PathBuf) -> Option<App> {
             if !v.trim().is_empty() {
                 direct_round = true;
             }
+        } else if let Some(v) = line.strip_prefix("Categories=") {
+            // Android icons are made to be masked by the system: full-bleed, drawn directly rounded.
+            if v.split(';').any(|c| c == "X-WayDroid-App") {
+                android = true;
+            }
         } else if let Some(v) = line.strip_prefix("BGColor=") {
             if v.trim().starts_with('#') {
                 bg_color = v.trim().to_string();
@@ -342,7 +351,7 @@ fn parse_desktop_file(path: &PathBuf) -> Option<App> {
     }
 
     let icon_path = resolve_icon(&icon);
-    let direct_round = direct_round || pack_is_vamora(&icon_path);
+    let direct_round = direct_round || android || is_android(&exec) || pack_is_vamora(&icon_path);
     Some(App {
         name,
         icon_path,
@@ -356,6 +365,11 @@ fn parse_desktop_file(path: &PathBuf) -> Option<App> {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+fn is_android(exec: &str) -> bool {
+    let mut w = exec.split_whitespace();
+    w.next().is_some_and(|b| b.rsplit('/').next() == Some("waydroid")) && w.next() == Some("app")
+}
 
 /// Remove %x field codes from an Exec string (e.g. %u, %f, %i, %c).
 fn clean_exec(exec: &str) -> String {

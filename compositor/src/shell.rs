@@ -663,6 +663,21 @@ impl State {
         if crate::render::hides_dock(&id) || window.toplevel().is_some_and(|t| t.parent().is_some()) {
             return;
         }
+        // Helper windows that were never really on screen leave without the animation: an
+        // input-method / keyboard window (Waydroid opens and closes one each time a text field
+        // is submitted) and anything that lived under a second. Without this, pressing Enter
+        // in an Android app played a close animation for a window nobody saw.
+        let title = crate::titlebar::title_of(window);
+        let lived = window_data(window).borrow().opened_at.map(|o| o.elapsed());
+        tracing::info!(app_id = %id, %title, ?lived, "window leaving, checking whether to animate");
+        let label = format!("{id} {title}").to_lowercase();
+        let helper = label.contains("keyboard")
+            || label.contains("inputmethod")
+            || label.contains("input method")
+            || label.split(|c: char| !c.is_alphanumeric()).any(|w| w == "ime");
+        if helper || lived.is_some_and(|l| l < Duration::from_secs(1)) {
+            return;
+        }
         let (hint, rect) = {
             let d = window_data(window).borrow();
             if !d.placed {

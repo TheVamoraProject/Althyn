@@ -49,6 +49,9 @@ Item {
     }
 
     ScrollView {
+        id: pageScroll
+        SmoothScroll { target: pageScroll.contentItem }
+
         Component.onCompleted: {
             contentItem.boundsBehavior = Flickable.DragAndOvershootBounds
             contentItem.bottomMargin = Qt.binding(function() { return Window.window ? Window.window.navInset : 0 })
