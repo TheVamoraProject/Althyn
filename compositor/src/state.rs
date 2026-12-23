@@ -132,6 +132,15 @@ pub struct State {
     /// Layer surfaces that were already offered keyboard focus once.
     pub layer_focus_offered: Vec<WlSurface>,
 
+    /// XWayland: association of X11 windows with their surfaces, the X11 window manager
+    /// (set once the server is ready) and the display number apps should use.
+    pub xwayland_shell_state: smithay::wayland::xwayland_shell::XWaylandShellState,
+    pub xwm: Option<smithay::xwayland::X11Wm>,
+    pub xdisplay: Option<u32>,
+    /// Last position/size X reported for each override-redirect window (menus, tooltips), by
+    /// X window id: it arrives before the window is mapped and `X11Surface::geometry` lags it.
+    pub xwin_or_geometry: std::collections::HashMap<u32, smithay::utils::Rectangle<i32, Logical>>,
+
     /// libinput keyboards, kept alive so Caps/Num/Scroll Lock LEDs can be
     /// updated when the xkb state changes (udev backend only).
     #[cfg(feature = "udev")]
@@ -197,6 +206,7 @@ impl State {
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&dh);
         let xdg_activation_state = XdgActivationState::new::<Self>(&dh);
         let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(&dh);
+        let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
         let foreign_toplevel = crate::foreign_toplevel::ForeignToplevelState::new(&dh);
         let navigation = crate::navigation::NavigationState::new(&dh);
         let blur = crate::blur::BlurState::new(&dh);
@@ -328,6 +338,10 @@ impl State {
             image_copy_capture,
             blur,
             layer_focus_offered: Vec::new(),
+            xwayland_shell_state,
+            xwm: None,
+            xdisplay: None,
+            xwin_or_geometry: std::collections::HashMap::new(),
             #[cfg(feature = "udev")]
             keyboard_leds: Vec::new(),
             seat,
@@ -421,8 +435,8 @@ impl State {
             }
         }
         for window in self.space.elements() {
-            if let Some(t) = window.toplevel() {
-                with_states(t.wl_surface(), |s| with_fractional_scale(s, |fs| fs.set_preferred_scale(scale)));
+            if let Some(surface) = crate::xwin::wl_surface(window) {
+                with_states(&surface, |s| with_fractional_scale(s, |fs| fs.set_preferred_scale(scale)));
             }
         }
         self.relayout();

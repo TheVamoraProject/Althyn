@@ -98,6 +98,25 @@ pub mod qobject {
         #[cxx_name = "getIconCornerRadius"]
         fn get_icon_corner_radius(self: &DockModel) -> QString;
 
+        /// Reorders the dock: moves the pinned entry `desktop_path` to slot `to`
+        /// (0-based, among the pinned entries) and saves the order to
+        /// `dock/contents/.order`. Returns false if it is not a pinned entry.
+        #[qinvokable]
+        #[cxx_name = "movePinned"]
+        fn move_pinned(self: &DockModel, desktop_path: &QString, to: i32) -> bool;
+
+        /// Same as `addDropped`, then places the newly pinned entries at slot `at`
+        /// (0-based gap, 0 = before the first icon) instead of at the end.
+        #[qinvokable]
+        #[cxx_name = "addDroppedAt"]
+        fn add_dropped_at(self: &DockModel, uris: &QString, move_files: bool, at: i32) -> i32;
+
+        /// Phone/tablet in monocle (`wm.mode`): the dock shows only the first 4 pinned
+        /// apps and no running-only apps.
+        #[qinvokable]
+        #[cxx_name = "isCompactDock"]
+        fn is_compact_dock(self: &DockModel) -> bool;
+
         /// Pins dropped `.desktop` files (newline-separated file URIs):
         /// moved into the dock's contents directory when `move_files`
         /// (the drag came from the homescreen or a Move drop), copied
@@ -230,10 +249,48 @@ impl qobject::DockModel {
         dock_contents_dir().is_some_and(|d| path.parent() == Some(d.as_path())) && std::fs::remove_file(path).is_ok()
     }
 
+    pub fn move_pinned(&self, desktop_path: &QString, to: i32) -> bool {
+        let Some(dir) = dock_contents_dir() else { return false };
+        let path = PathBuf::from(desktop_path.to_string());
+        if path.parent() != Some(dir.as_path()) { return false }
+        let Some(name) = file_name_of(&path) else { return false };
+        let mut names: Vec<String> = scan_dock_contents().iter().filter_map(|a| file_name_of(Path::new(&a.desktop_path))).collect();
+        let Some(from) = names.iter().position(|n| *n == name) else { return false };
+        names.remove(from);
+        let to = (to.max(0) as usize).min(names.len());
+        names.insert(to, name);
+        std::fs::write(dir.join(".order"), names.join("\n") + "\n").is_ok()
+    }
+
+    pub fn is_compact_dock(&self) -> bool {
+        althyn_common::shell::is_touch_form()
+            && althyn_common::shell::setting("wm.mode").trim().eq_ignore_ascii_case("monocle")
+    }
+
     pub fn add_dropped(&self, uris: &QString, move_files: bool) -> i32 {
-        let Some(dir) = dock_contents_dir() else { return 0 };
-        if std::fs::create_dir_all(&dir).is_err() { return 0 }
+        self.add_dropped_names(uris, move_files).0
+    }
+
+    pub fn add_dropped_at(&self, uris: &QString, move_files: bool, at: i32) -> i32 {
+        let before: Vec<String> = scan_dock_contents().iter().filter_map(|a| file_name_of(Path::new(&a.desktop_path))).collect();
+        let (handled, added) = self.add_dropped_names(uris, move_files);
+        if let (Some(dir), false) = (dock_contents_dir(), added.is_empty()) {
+            let mut names = before;
+            let mut at = (at.max(0) as usize).min(names.len());
+            for n in added {
+                if !names.contains(&n) { names.insert(at, n); at += 1; }
+            }
+            let _ = std::fs::write(dir.join(".order"), names.join("\n") + "\n");
+        }
+        handled
+    }
+
+    /// Returns how many entries were handled and the file names newly created in the dock folder.
+    fn add_dropped_names(&self, uris: &QString, move_files: bool) -> (i32, Vec<String>) {
+        let Some(dir) = dock_contents_dir() else { return (0, vec![]) };
+        if std::fs::create_dir_all(&dir).is_err() { return (0, vec![]) }
         let mut handled = 0;
+        let mut added: Vec<String> = vec![];
         for uri in format!("{}", uris).lines() {
             let Some(src) = uri_to_path(uri) else { continue };
             if src.extension().and_then(|x| x.to_str()) != Some("desktop") { continue }
@@ -250,9 +307,13 @@ impl qobject::DockModel {
                 }
             }
             let Some(name) = src.file_name() else { continue };
-            if move_or_copy(&src, &unique_dest(&dir, name), move_files) { handled += 1; }
+            let dest = unique_dest(&dir, name);
+            if move_or_copy(&src, &dest, move_files) {
+                handled += 1;
+                if let Some(n) = file_name_of(&dest) { added.push(n); }
+            }
         }
-        handled
+        (handled, added)
     }
 
     pub fn get_icon_corner_radius(&self) -> QString {
@@ -422,8 +483,23 @@ fn scan_dock_contents() -> Vec<App> {
             }
         }
     }
-    apps.sort_by_key(|a| a.name.to_lowercase());
+    // Saved order (dock/contents/.order, one file name per line); entries it does
+    // not list (newly pinned) go after it, alphabetically.
+    let order = read_order();
+    let pos = |a: &App| file_name_of(Path::new(&a.desktop_path)).and_then(|n| order.iter().position(|o| *o == n)).unwrap_or(usize::MAX);
+    apps.sort_by_key(|a| (pos(a), a.name.to_lowercase()));
     apps
+}
+
+fn file_name_of(p: &Path) -> Option<String> {
+    p.file_name().and_then(|n| n.to_str()).map(String::from)
+}
+
+fn read_order() -> Vec<String> {
+    dock_contents_dir()
+        .and_then(|d| std::fs::read_to_string(d.join(".order")).ok())
+        .map(|s| s.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default()
 }
 
 fn parse_desktop_file(path: &Path) -> Option<App> {
@@ -562,6 +638,7 @@ mod tests {
         assert_eq!(uri_to_path("/plain/path"), Some(PathBuf::from("/plain/path")));
         assert_eq!(uri_to_path("https://x"), None);
     }
+    #[test] fn file_names() { assert_eq!(file_name_of(Path::new("/a/b.desktop")), Some("b.desktop".to_string())); }
     #[test] fn unique_names() {
         let d = std::env::temp_dir().join(format!("althyn-dock-test-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();

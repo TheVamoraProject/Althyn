@@ -30,8 +30,11 @@ sudo apt install -y \
   qt6-base-dev qt6-declarative-dev qt6-wayland-dev qmake6 extra-cmake-modules \
   liblayershellqtinterface-dev layer-shell-qt \
   libxkbcommon-dev libinput-dev libudev-dev libseat-dev \
-  libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects
+  libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects \
+  xwayland
 ```
+
+`xwayland` runs X11 apps inside the Wayland session (the compositor starts it by itself; set `ALTHYN_NO_XWAYLAND=1` to turn it off).
 
 *(Note: If `liblayershellqtinterface-dev` is unavailable on your distribution or you want to build `LayerShellQt` from source, `install.sh` can build it via `scripts/build-layer-shell-qt.sh`—make sure it matches your installed Qt 6 version.)*
 

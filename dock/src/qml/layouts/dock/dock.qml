@@ -70,7 +70,11 @@ Window {
     // they run and leave when their last window closes.
     property var runningApps: []
     property string runningJson: "[]"
-    readonly property var allApps: apps.concat(runningApps)
+    // Phone/tablet in monocle: a second, minimal layout. Only the first compactMax
+    // pinned apps, never the running-only ones (dockModel.isCompactDock()).
+    property bool compact: false
+    readonly property int compactMax: 4
+    readonly property var allApps: compact ? apps.slice(0, compactMax) : apps.concat(runningApps)
     property var windowStates: ({})
     readonly property int dockBarWidth: allApps.length > 0
         ? allApps.length * iconSize + (allApps.length - 1) * iconSpacing + dockPadding * 2
@@ -117,6 +121,7 @@ Window {
     }
 
     function load() {
+        refreshCompact()
         apps = JSON.parse(dockModel.getAppsJson())
         refreshWindowStates()
         iconCornerRadiusRaw = parseFloat(dockModel.getIconCornerRadius()) || iconCornerRadiusRaw
@@ -131,6 +136,7 @@ Window {
         windowStates = next
         // Only replace the list when it really changed, so the icons (and their
         // hover animation) are not rebuilt every poll.
+        if (compact) return
         var run = String(dockModel.getRunningAppsJson())
         if (run !== runningJson) {
             runningJson = run
@@ -166,6 +172,8 @@ Window {
         running: true
         repeat: true
         onTriggered: {
+            if (window.iconDragging) return
+            window.refreshCompact()
             apps = JSON.parse(dockModel.getAppsJson())
             var freshRadius = parseFloat(dockModel.getIconCornerRadius())
             if (!isNaN(freshRadius) && freshRadius !== window.iconCornerRadiusRaw) {
@@ -189,6 +197,34 @@ Window {
 
     property bool systemWantsHide: false
     property bool dragOver: false
+    // Reordering (drag a pinned icon onto another slot): slot under the pointer
+    // (-1 = none), and the move to apply once the drag has finished — like the
+    // homescreen, the dragged icon is not rebuilt underneath its own drag.
+    property int dropSlot: -1
+    // Files dragged in from elsewhere: the gap between icons (0 = before the first)
+    // they will be pinned at, -1 = none.
+    property int dropGap: -1
+    property bool iconDragging: false
+    property string pendingMovePath: ""
+    property int pendingMoveSlot: -1
+    readonly property int shownPinned: Math.min(apps.length, compact ? compactMax : apps.length)
+    function slotAt(px, py) {
+        var p = iconRow.mapFromItem(dockDrop, px, py)
+        var s = Math.floor((p.x + window.iconSpacing / 2) / (window.iconSize + window.iconSpacing))
+        return Math.max(0, Math.min(window.shownPinned - 1, s))
+    }
+    function gapAt(px, py) {
+        var p = iconRow.mapFromItem(dockDrop, px, py)
+        var g = Math.round((p.x + window.iconSpacing / 2) / (window.iconSize + window.iconSpacing))
+        return Math.max(0, Math.min(window.shownPinned, g))
+    }
+    function refreshCompact() {
+        var c = dockModel.isCompactDock()
+        if (c === compact) return
+        compact = c
+        runningApps = []
+        runningJson = c ? "[]" : ""   // "" forces the running list to be re-read
+    }
     readonly property bool hoverRaw: revealArea.containsMouse || dockMouseTracker.containsMouse || barHover.hovered || zoneHover.hovered || dragOver
     // Debounced: hoverRaw can flicker for a moment when the window itself
     // resizes (WMs sometimes emit a spurious enter/leave around a native
@@ -300,17 +336,38 @@ Window {
     // Accepts .desktop files dragged from the homescreen or a file manager.
     // A Move drop (the homescreen's default) takes the file out of its source.
     DropArea {
+        id: dockDrop
         anchors.fill: parent
+        property bool internal: false
         // The URLs themselves only arrive with the drop on Wayland, so accept
         // on the advertised format here; addDropped() ignores non-.desktop files.
         onEntered: function(drag) {
-            var ok = drag.formats.indexOf("text/uri-list") >= 0
+            internal = drag.formats.indexOf("application/x-althyn-dock-item") >= 0
+            var ok = internal || drag.formats.indexOf("text/uri-list") >= 0
             drag.accepted = ok
             window.dragOver = ok
+            window.dropSlot = internal ? window.slotAt(drag.x, drag.y) : -1
+            window.dropGap = ok && !internal ? window.gapAt(drag.x, drag.y) : -1
         }
-        onExited: window.dragOver = false
+        onPositionChanged: function(drag) {
+            if (internal) window.dropSlot = window.slotAt(drag.x, drag.y)
+            else if (window.dropGap >= 0) window.dropGap = window.gapAt(drag.x, drag.y)
+        }
+        onExited: { window.dragOver = false; window.dropSlot = -1; window.dropGap = -1; internal = false }
         onDropped: function(drop) {
             window.dragOver = false
+            var slot = window.dropSlot
+            var gap = window.dropGap
+            window.dropSlot = -1
+            window.dropGap = -1
+            // One of our own pinned icons: reorder (applied in the icon's onDragFinished).
+            if (internal) {
+                internal = false
+                window.pendingMovePath = String(drop.getDataAsString("application/x-althyn-dock-item"))
+                window.pendingMoveSlot = slot
+                drop.acceptProposedAction()
+                return
+            }
             var urls = []
             for (var i = 0; i < drop.urls.length; i++) urls.push(String(drop.urls[i]))
             // Without a file-transfer portal Qt may hand back no URLs for a
@@ -324,7 +381,7 @@ Window {
                 }
             }
             drop.accept()
-            dockModel.addDropped(urls.join("\n"), drop.proposedAction === Qt.MoveAction)
+            dockModel.addDroppedAt(urls.join("\n"), drop.proposedAction === Qt.MoveAction, gap < 0 ? window.shownPinned : gap)
             window.load()
         }
     }
@@ -358,7 +415,7 @@ Window {
             anchors.fill: parent
             radius: window.dockBarRadius
             color: "transparent"
-            border.width: window.dragOver ? 1 : 0
+            border.width: window.dragOver && window.dropSlot < 0 && window.dropGap < 0 ? 1 : 0
             border.color: "#7dd3fc"
         }
 
@@ -428,7 +485,36 @@ Window {
             acceptedButtons: Qt.NoButton
         }
 
+        // Reorder target: the slot the dragged icon will take.
+        Rectangle {
+            visible: window.dropSlot >= 0
+            z: 5
+            x: iconRow.x + window.dropSlot * (window.iconSize + window.iconSpacing)
+            y: iconRow.y
+            width: window.iconSize
+            height: window.iconSize
+            radius: Math.max(1, Math.min(window.iconCornerRadiusRaw, 100)) / 100 * (window.iconSize / 2)
+            color: "transparent"
+            border.width: 2
+            border.color: "#7dd3fc"
+            Behavior on x { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+        }
+
+        // Insert position for files dragged in from elsewhere.
+        Rectangle {
+            visible: window.dropGap >= 0
+            z: 5
+            x: iconRow.x + window.dropGap * (window.iconSize + window.iconSpacing) - window.iconSpacing / 2 - width / 2
+            y: iconRow.y
+            width: 3
+            height: window.iconSize
+            radius: 1.5
+            color: "#7dd3fc"
+            Behavior on x { NumberAnimation { duration: 100; easing.type: Easing.OutCubic } }
+        }
+
         Row {
+            id: iconRow
             anchors.centerIn: parent
             spacing: window.iconSpacing
 
@@ -444,7 +530,15 @@ Window {
                     bgColor: modelData.bgColor || ""
                     iconCornerRadiusRaw: window.iconCornerRadiusRaw
                     desktopPath: modelData.desktopPath || ""
-                    onDragFinished: window.load()
+                    onDraggingChanged: window.iconDragging = dragging
+                    onDragFinished: {
+                        window.iconDragging = false
+                        if (window.pendingMovePath !== "") {
+                            dockModel.movePinned(window.pendingMovePath, window.pendingMoveSlot)
+                            window.pendingMovePath = ""
+                        }
+                        window.load()
+                    }
                     onRightClicked: {
                         var c = dockIconItem.mapToItem(null, dockIconItem.width / 2, 0)
                         window.menuCenterX = c.x

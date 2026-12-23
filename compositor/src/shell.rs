@@ -197,7 +197,7 @@ pub fn layout_windows(space: &smithay::desktop::Space<Window>) -> Vec<Window> {
         .elements()
         .filter(|w| {
             let d = window_data(w).borrow();
-            d.placed && !d.minimized && d.workspace == current_workspace() && w.toplevel().is_some()
+            d.placed && !d.minimized && d.workspace == current_workspace() && crate::xwin::is_managed(w)
                 && if tiled { !crate::render::is_fullscreen(w) } else { !crate::render::is_expanded(w) }
         })
         .cloned()
@@ -262,7 +262,7 @@ pub fn ws_swipe_frame() -> WsFrame {
 pub fn ws_shift(window: &Window, frame: &WsFrame) -> Option<i32> {
     let (cur, cur_off, other, other_off) = (*frame)?;
     let d = window_data(window).borrow();
-    if d.minimized || window.toplevel().is_none() {
+    if d.minimized || !crate::xwin::is_managed(window) {
         return None;
     }
     if d.workspace == cur {
@@ -302,7 +302,7 @@ impl State {
     pub fn window_for_surface(&self, surface: &WlSurface) -> Option<Window> {
         self.space
             .elements()
-            .find(|w| w.toplevel().is_some_and(|t| t.wl_surface() == surface))
+            .find(|w| crate::xwin::wl_surface(w).as_ref() == Some(surface))
             .cloned()
     }
 
@@ -424,6 +424,12 @@ impl State {
                     });
                     window_data(w).borrow_mut().restore = None;
                 }
+                if let Some(x) = w.x11_surface()
+                    && x.is_maximized()
+                {
+                    let _ = x.set_maximized(false);
+                    window_data(w).borrow_mut().restore = None;
+                }
             }
         }
         let wins = self.layout_windows();
@@ -511,12 +517,7 @@ impl State {
             };
             let Some((new_loc, new_size)) = target else { continue };
 
-            if let Some(toplevel) = window.toplevel() {
-                toplevel.with_pending_state(|s| s.size = Some(new_size));
-                if toplevel.is_initial_configure_sent() {
-                    toplevel.send_pending_configure();
-                }
-            }
+            crate::xwin::configure(window, new_loc, new_size);
             self.space.map_element(window.clone(), new_loc, false);
 
             let after = Rectangle::new(new_loc, new_size);
@@ -577,7 +578,7 @@ impl State {
                     .seat
                     .get_keyboard()
                     .and_then(|k| k.current_focus())
-                    .is_none_or(|f| window.toplevel().is_none_or(|t| *t.wl_surface() != f));
+                    .is_none_or(|f| crate::xwin::wl_surface(window).is_none_or(|s| s != f));
                 self.space.raise_element(window, true);
                 self.focus_counter += 1;
                 window_data(window).borrow_mut().focus_seq = self.focus_counter;
@@ -588,8 +589,11 @@ impl State {
                         self.relayout(); // the focused window becomes the main one
                     }
                 }
-                let surface = window.toplevel().map(|t| t.wl_surface().clone());
+                let surface = crate::xwin::wl_surface(window);
                 keyboard.set_focus(self, surface, serial);
+                self.x11_focus(window);
+                self.raise_transients_of(window);
+                self.raise_above_windows();
             }
             None => {
                 self.space.elements().for_each(|w| {
@@ -599,9 +603,7 @@ impl State {
             }
         }
         for w in self.space.elements() {
-            if let Some(t) = w.toplevel() {
-                t.send_pending_configure();
-            }
+            crate::xwin::flush(w);
         }
         self.refresh_pointer_focus();
     }
@@ -627,9 +629,7 @@ impl State {
         }
         self.space.map_element(window.clone(), PARKED, false);
         window.set_activated(false);
-        if let Some(t) = window.toplevel() {
-            t.send_pending_configure();
-        }
+        crate::xwin::flush(window);
         self.relayout();
         self.focus_top_window();
     }
@@ -660,7 +660,7 @@ impl State {
             return;
         }
         let id = crate::render::app_id(window);
-        if crate::render::hides_dock(&id) || window.toplevel().is_some_and(|t| t.parent().is_some()) {
+        if crate::render::hides_dock(&id) || crate::xwin::is_child(window) {
             return;
         }
         // Helper windows that were never really on screen leave without the animation: an
@@ -726,7 +726,7 @@ impl State {
             return;
         }
         WORKSPACE.store(n, std::sync::atomic::Ordering::Relaxed);
-        let windows: Vec<Window> = self.space.elements().filter(|w| w.toplevel().is_some()).cloned().collect();
+        let windows: Vec<Window> = self.space.elements().filter(|w| crate::xwin::is_managed(w)).cloned().collect();
         for w in windows {
             let (here, minimized) = {
                 let d = window_data(&w).borrow();
@@ -744,9 +744,7 @@ impl State {
                 window_data(&w).borrow_mut().ws_loc = Some(loc);
                 self.space.map_element(w.clone(), PARKED, false);
                 w.set_activated(false);
-                if let Some(t) = w.toplevel() {
-                    t.send_pending_configure();
-                }
+                crate::xwin::flush(&w);
             }
         }
         self.relayout();
@@ -953,16 +951,19 @@ impl State {
         if !self.layout_floats() || crate::titlebar::is_maximized(&window) {
             return;
         }
-        let (Some(pointer), Some(loc), Some(toplevel)) =
-            (self.seat.get_pointer(), self.space.element_location(&window), window.toplevel().cloned())
-        else {
+        let (Some(pointer), Some(loc)) = (self.seat.get_pointer(), self.space.element_location(&window)) else {
             return;
         };
+        if !crate::xwin::is_managed(&window) {
+            return;
+        }
         let size = window.geometry().size;
-        toplevel.with_pending_state(|s| {
-            s.states.set(xdg_toplevel::State::Resizing);
-        });
-        toplevel.send_pending_configure();
+        if let Some(toplevel) = window.toplevel() {
+            toplevel.with_pending_state(|s| {
+                s.states.set(xdg_toplevel::State::Resizing);
+            });
+            toplevel.send_pending_configure();
+        }
         let grab = crate::grabs::ResizeSurfaceGrab::start(
             smithay::input::pointer::GrabStartData { focus: None, button: 0x110, location: pos },
             window,
@@ -984,16 +985,18 @@ impl State {
         use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 
         self.focus_window(Some(&window));
-        let Some(toplevel) = window.toplevel().cloned() else { return };
+        if !crate::xwin::is_managed(&window) {
+            return;
+        }
         let toggle_max = |state: &mut State| {
             if crate::titlebar::is_maximized(&window) {
-                state.restore_window(&toplevel, xdg_toplevel::State::Maximized);
+                state.restore(&window, xdg_toplevel::State::Maximized);
             } else {
-                state.set_window_expanded(&toplevel, xdg_toplevel::State::Maximized, None);
+                state.set_expanded(&window, xdg_toplevel::State::Maximized, None);
             }
         };
         match part {
-            Part::Close => toplevel.send_close(),
+            Part::Close => crate::xwin::close(&window),
             Part::Minimize => self.minimize_to_icon(&window),
             Part::Maximize => toggle_max(self),
             Part::Bar => {

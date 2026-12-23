@@ -81,10 +81,17 @@ pub fn init(
             serial_number: "Unknown".into(),
         },
     );
+    // Nested runs have no `display.scale` at startup (the DRM backend applies it); this lets a
+    // nested session be tried at another scale: `ALTHYN_SCALE=2`.
+    let scale = std::env::var("ALTHYN_SCALE")
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map(|v| smithay::output::Scale::Fractional(v.clamp(0.75, 3.0)));
     output.change_current_state(
         Some(mode),
         Some(Transform::Flipped180),
-        None,
+        scale,
         Some((0, 0).into()),
     );
     output.set_preferred(mode);

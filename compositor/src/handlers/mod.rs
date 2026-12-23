@@ -84,6 +84,36 @@ impl PointerConstraintsHandler for State {}
 
 impl SelectionHandler for State {
     type SelectionUserData = ();
+
+    // Wayland -> X11: what a Wayland client copies is offered to X clients, and X clients
+    // read it through the window manager.
+    fn new_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        source: Option<smithay::wayland::selection::SelectionSource>,
+        _seat: Seat<Self>,
+    ) {
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(err) = xwm.new_selection(ty, source.map(|s| s.mime_types())) {
+                tracing::warn!(?ty, "could not offer the selection to XWayland: {err}");
+            }
+        }
+    }
+
+    fn send_selection(
+        &mut self,
+        ty: smithay::wayland::selection::SelectionTarget,
+        mime_type: String,
+        fd: std::os::fd::OwnedFd,
+        _seat: Seat<Self>,
+        _user_data: &(),
+    ) {
+        if let Some(xwm) = self.xwm.as_mut() {
+            if let Err(err) = xwm.send_selection(ty, mime_type, fd) {
+                tracing::warn!(?ty, "could not send the selection to XWayland: {err}");
+            }
+        }
+    }
 }
 
 impl DataDeviceHandler for State {

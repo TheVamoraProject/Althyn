@@ -17,7 +17,6 @@ use smithay::{
 use super::xdg_shell;
 use crate::{
     grabs::resize_grab,
-    shell::window_data,
     state::{ClientState, State},
 };
 
@@ -27,6 +26,9 @@ impl CompositorHandler for State {
     }
 
     fn client_compositor_state<'a>(&self, client: &'a Client) -> &'a CompositorClientState {
+        if let Some(xclient) = client.get_data::<smithay::xwayland::XWaylandClientData>() {
+            return &xclient.compositor_state;
+        }
         &client.get_data::<ClientState>().unwrap().compositor_state
     }
 
@@ -68,23 +70,12 @@ impl CompositorHandler for State {
         // layer-shell surfaces: arrange, initial configure, exclusive focus.
         self.handle_layer_commit(surface);
 
-        // First commit with a real size: put the window where it belongs.
+        // First commit with a real size: put the window where it belongs (a launcher
+        // holding exclusive keyboard focus keeps it).
         if let Some(window) = self.window_for_surface(surface) {
-            let (placed, sized) = {
-                let data = window_data(&window).borrow();
-                (
-                    data.placed,
-                    window.geometry().size.w > 0 && window.geometry().size.h > 0,
-                )
-            };
-            if !placed && sized {
-                self.place_window(&window);
-                // A launcher holding exclusive keyboard focus keeps it.
-                if !self.focus_exclusive_layer() {
-                    self.focus_window(Some(&window));
-                }
-            }
+            self.place_if_ready(&window);
         }
+        self.sync_x11();
     }
 }
 

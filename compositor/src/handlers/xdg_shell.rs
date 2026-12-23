@@ -257,7 +257,7 @@ fn check_grab(
 
 /// Called from every surface commit: initial configures and popup bookkeeping.
 pub fn handle_commit(state: &mut State, surface: &WlSurface) {
-    if let Some(window) = state.window_for_surface(surface) {
+    if let Some(toplevel) = state.window_for_surface(surface).and_then(|w| w.toplevel().cloned()) {
         let initial_configure_sent = with_states(surface, |states| {
             states
                 .data_map
@@ -268,7 +268,7 @@ pub fn handle_commit(state: &mut State, surface: &WlSurface) {
                 .initial_configure_sent
         });
         if !initial_configure_sent {
-            window.toplevel().unwrap().send_configure();
+            toplevel.send_configure();
         }
     }
 
@@ -314,9 +314,14 @@ impl State {
         mode: xdg_toplevel::State,
         output: Option<Output>,
     ) {
-        let Some(window) = self.window_for_surface(surface.wl_surface()) else {
-            return;
-        };
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.set_expanded(&window, mode, output);
+        }
+    }
+
+    /// Same, for any window (xdg or X11).
+    pub(crate) fn set_expanded(&mut self, window: &Window, mode: xdg_toplevel::State, output: Option<Output>) {
+        let window = window.clone();
         if mode == xdg_toplevel::State::Maximized {
             if crate::shell::TILED.load(std::sync::atomic::Ordering::Relaxed) {
                 // the layout already decides the size
@@ -350,14 +355,9 @@ impl State {
             }
         }
 
-        surface.with_pending_state(|s| {
-            s.states.set(mode);
-            s.size = Some(target.size);
-        });
-        self.space.map_element(window, target.loc, true);
-        if surface.is_initial_configure_sent() {
-            surface.send_pending_configure();
-        }
+        crate::xwin::set_mode(&window, mode, true, Some(target.size));
+        self.space.map_element(window.clone(), target.loc, true);
+        crate::xwin::apply(&window, target.loc, Some(target.size));
         self.relayout();
     }
 
@@ -367,32 +367,34 @@ impl State {
         if self.layout_mode != crate::config::WmMode::Tiling {
             return;
         }
-        let others: Vec<ToplevelSurface> = self
+        let others: Vec<Window> = self
             .space
             .elements()
             .filter(|w| *w != keep && crate::titlebar::is_maximized(w))
-            .filter_map(|w| w.toplevel().cloned())
+            .cloned()
             .collect();
-        for t in others {
-            self.restore_window(&t, xdg_toplevel::State::Maximized);
+        for w in others {
+            self.restore(&w, xdg_toplevel::State::Maximized);
         }
     }
 
     pub(crate) fn restore_window(&mut self, surface: &ToplevelSurface, mode: xdg_toplevel::State) {
-        let Some(window) = self.window_for_surface(surface.wl_surface()) else {
-            return;
-        };
+        if let Some(window) = self.window_for_surface(surface.wl_surface()) {
+            self.restore(&window, mode);
+        }
+    }
+
+    /// Leaves maximized / fullscreen for any window (xdg or X11).
+    pub(crate) fn restore(&mut self, window: &Window, mode: xdg_toplevel::State) {
+        let window = window.clone();
         let restore = window_data(&window).borrow_mut().restore.take();
 
-        surface.with_pending_state(|s| {
-            s.states.unset(mode);
-            s.size = restore.map(|r| r.size);
-        });
+        crate::xwin::set_mode(&window, mode, false, restore.map(|r| r.size));
         if let Some(restore) = restore {
-            self.space.map_element(window, restore.loc, true);
-        }
-        if surface.is_initial_configure_sent() {
-            surface.send_pending_configure();
+            self.space.map_element(window.clone(), restore.loc, true);
+            crate::xwin::apply(&window, restore.loc, Some(restore.size));
+        } else {
+            crate::xwin::apply(&window, self.space.element_location(&window).unwrap_or_default(), None);
         }
         self.relayout();
     }

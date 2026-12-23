@@ -397,4 +397,49 @@ Window {
             }
         }
     }
+
+    // Page changing with horizontal scrolling: a two-finger swipe on a trackpad or
+    // Shift + mouse wheel. Mouse: one page per wheel notch. Trackpad: one page per
+    // gesture (the momentum tail after the fingers lift is ignored). Plain vertical
+    // scrolling is left alone. Content scrolling left (delta < 0) = next page.
+    // A WheelHandler only sees one orientation, so there is one for each.
+    Item {
+        id: pageWheel
+        anchors.fill: pagesView
+        z: 100
+        property real acc: 0
+        property bool locked: false
+        function step(d, event) {
+            if (d === 0 || window.resizingItem !== null) { event.accepted = false; return }
+            event.accepted = true
+            var touchpad = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0
+            if (touchpad && locked) return
+            acc += d
+            if (Math.abs(acc) < (touchpad ? 150 : 120)) return
+            var next = acc < 0
+            acc = 0
+            if (touchpad) locked = true
+            if (next) pagesView.incrementCurrentIndex()
+            else pagesView.decrementCurrentIndex()
+        }
+        function idle() { if (!wheelH.active && !wheelV.active) { acc = 0; locked = false } }
+        WheelHandler {
+            id: wheelH
+            orientation: Qt.Horizontal
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedModifiers: Qt.KeyboardModifierMask
+            activeTimeout: 0.25
+            onActiveChanged: if (!active) pageWheel.idle()
+            onWheel: function(event) { pageWheel.step(event.angleDelta.x, event) }
+        }
+        WheelHandler {
+            id: wheelV
+            orientation: Qt.Vertical
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedModifiers: Qt.ShiftModifier
+            activeTimeout: 0.25
+            onActiveChanged: if (!active) pageWheel.idle()
+            onWheel: function(event) { pageWheel.step(event.angleDelta.x !== 0 ? 0 : event.angleDelta.y, event) }
+        }
+    }
 }

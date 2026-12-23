@@ -382,7 +382,7 @@ if [ "$WITH_COMPOSITOR" -eq 1 ]; then
     missing="$(compositor_missing_libs)"
     if [ -n "$missing" ]; then
       warn "the compositor needs these development libraries, not found: $missing"
-      note "Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libgbm-dev libdrm-dev libegl-dev libgles-dev"
+      note "Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libgbm-dev libdrm-dev libegl-dev libgles-dev xwayland"
       die "install them, or run with --no-compositor (only the X11 session will work then)."
     fi
     info "building the compositor (cargo build --release --features udev)"

@@ -232,10 +232,9 @@ impl State {
             w.set_activated(*w == window);
         }
         keyboard.set_focus(self, Some(root), serial);
+        self.x11_focus(&window);
         for w in self.space.elements() {
-            if let Some(t) = w.toplevel() {
-                t.send_pending_configure();
-            }
+            crate::xwin::flush(w);
         }
     }
 
@@ -566,9 +565,7 @@ impl State {
             });
             keyboard.set_focus(self, Some(surface), serial);
             for w in self.space.elements() {
-                if let Some(t) = w.toplevel() {
-                    t.send_pending_configure();
-                }
+                crate::xwin::flush(w);
             }
             return;
         }

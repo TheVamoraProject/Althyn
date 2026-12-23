@@ -55,6 +55,12 @@ Item {
         return { x: p.x, y: p.y, w: w, h: q.y - p.y, r: dockIcon.radiusFor(w) }
     }
 
+    // True while this icon is being dragged (dock.qml pauses its re-scan meanwhile,
+    // and the icon fades so the gap it leaves is visible).
+    readonly property bool dragging: Drag.active
+    opacity: dragging ? 0.35 : 1.0
+    Behavior on opacity { NumberAnimation { duration: 120 } }
+
     width: baseSize
     height: baseSize
 
@@ -190,7 +196,10 @@ Item {
                 dockIcon.Drag.imageSource = result.url
                 dockIcon.Drag.hotSpot = Qt.point(hx, hy)
                 var uri = encodeURI("file://" + dockIcon.desktopPath).replace(/#/g, "%23").replace(/\?/g, "%3F")
-                dockIcon.Drag.mimeData = { "text/uri-list": uri + "\r\n", "text/plain": dockIcon.desktopPath }
+                // application/x-althyn-dock-item marks our own icons, so a drop on the dock
+                // itself reorders instead of pinning (same idea as the homescreen's
+                // application/x-althyn-home-item).
+                dockIcon.Drag.mimeData = { "text/uri-list": uri + "\r\n", "text/plain": dockIcon.desktopPath, "application/x-althyn-dock-item": dockIcon.desktopPath }
                 dockIcon.Drag.active = true
             })
         }

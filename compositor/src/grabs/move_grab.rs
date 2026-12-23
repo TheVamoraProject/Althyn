@@ -37,6 +37,8 @@ impl PointerGrab<State> for MoveSurfaceGrab {
         let new_location = self.initial_window_location.to_f64() + delta;
         data.space
             .map_element(self.window.clone(), new_location.to_i32_round(), true);
+        // X11 windows are told where they are (menus use absolute coordinates).
+        data.sync_x11();
     }
 
     fn relative_motion(

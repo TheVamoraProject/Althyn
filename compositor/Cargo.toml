@@ -50,7 +50,7 @@ udev = [
 git = "https://github.com/Smithay/smithay"
 rev = "65aa86fa5236e41775c313408102a5d5c2d1e2ca"
 default-features = false
-features = ["backend_winit", "backend_drm", "wayland_frontend", "desktop"]
+features = ["backend_winit", "backend_drm", "wayland_frontend", "desktop", "xwayland"]
 
 # Local Smithay with linux-dmabuf capped at v5 (see vendor/smithay), needed
 # for GTK 4.18 clients such as Nautilus which crash on v6 feedback.

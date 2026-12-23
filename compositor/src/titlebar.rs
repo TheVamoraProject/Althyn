@@ -41,6 +41,12 @@ pub fn set_server_decorated(surface: &smithay::reexports::wayland_server::protoc
 
 fn toplevel_state(window: &Window) -> (bool, bool, bool) {
     // (server decorated, maximized, fullscreen)
+    if let Some(x) = window.x11_surface() {
+        // X11 clients never negotiate: the compositor draws a titlebar unless the window
+        // draws its own (`is_decorated` = client-side decorated, via Motif hints) or is a
+        // menu / tooltip.
+        return (!crate::xwin::is_unmanaged(window) && !x.is_decorated(), x.is_maximized(), x.is_fullscreen());
+    }
     let Some(t) = window.toplevel() else { return (false, false, false) };
     let decorated = with_states(t.wl_surface(), |states| {
         states
@@ -69,6 +75,10 @@ pub fn is_maximized(window: &Window) -> bool {
 }
 
 pub fn title_of(window: &Window) -> String {
+    if let Some(x) = window.x11_surface() {
+        let title = x.title();
+        return if title.is_empty() { crate::xwin::app_id(window) } else { title };
+    }
     window
         .toplevel()
         .and_then(|t| {
@@ -83,9 +93,7 @@ pub fn title_of(window: &Window) -> String {
 }
 
 pub fn is_active(window: &Window) -> bool {
-    window
-        .toplevel()
-        .is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Activated)))
+    crate::xwin::is_activated(window)
 }
 
 /// Side margin of the frame around this window (none when maximized).

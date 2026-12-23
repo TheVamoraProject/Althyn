@@ -27,6 +27,7 @@ mod notify_icons;
 mod shell;
 mod shortcut;
 mod state;
+mod xwin;
 
 use std::process::{Command, Stdio};
 
@@ -151,6 +152,9 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    // X11 apps: Xwayland is started now so $DISPLAY is right before anything is launched.
+    let xdisplay = xwin::start(&mut state);
+
     // Children (wallpaper, status bar, dock, ...) must talk to *us*.
     // Safety: still single threaded here apart from the settings watcher,
     // which never touches the environment.
@@ -158,6 +162,11 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
         std::env::set_var("XDG_SESSION_TYPE", "wayland");
         std::env::set_var("XDG_CURRENT_DESKTOP", "Vamora");
+        match xdisplay {
+            Some(n) => std::env::set_var("DISPLAY", format!(":{n}")),
+            // no XWayland: do not leave the host's display (nested runs) pointing at it
+            None => std::env::remove_var("DISPLAY"),
+        }
     }
     info!(
         socket = ?state.socket_name,

@@ -182,7 +182,7 @@ impl State {
 
     /// Does this window draw under the bar?
     pub fn nav_overlay(&self, window: &Window) -> bool {
-        window.toplevel().and_then(|t| self.nav_of(t.wl_surface())).and_then(|o| o.data::<NavData>()).is_some_and(|d| d.overlay.load(Ordering::Relaxed))
+        crate::xwin::wl_surface(window).and_then(|s| self.nav_of(&s)).and_then(|o| o.data::<NavData>()).is_some_and(|d| d.overlay.load(Ordering::Relaxed))
     }
 
     /// Tells every app how much of its bottom the bar covers (only what changed).
@@ -307,7 +307,7 @@ impl State {
     fn by_focus(&self, minimized: bool) -> Vec<Window> {
         let mut wins: Vec<Window> = self.space.elements().filter(|w| {
             let d = crate::shell::window_data(w).borrow();
-            d.placed && d.minimized == minimized && w.toplevel().is_some()
+            d.placed && d.minimized == minimized && crate::xwin::is_managed(w)
         }).cloned().collect();
         wins.sort_by_key(|w| crate::shell::window_data(w).borrow().focus_seq);
         wins
@@ -393,9 +393,7 @@ impl State {
                             smithay::reexports::calloop::timer::Timer::from_duration(crate::shell::CARD_ANIMATION),
                             move |_, _, state| {
                                 crate::shell::window_data(&early).borrow_mut().skip_close_anim = true;
-                                if let Some(t) = early.toplevel() {
-                                    t.send_close();
-                                }
+                                crate::xwin::close(&early);
                                 state.overview.scroll = state.overview.scroll.saturating_sub(1);
                                 // an app that refuses to close gets its card back
                                 let late = early.clone();

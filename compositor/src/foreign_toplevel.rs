@@ -72,6 +72,19 @@ impl ForeignToplevelState {
 }
 
 fn snapshot(window: &Window) -> Option<Snapshot> {
+    if let Some(x) = window.x11_surface() {
+        if crate::xwin::is_unmanaged(window) {
+            return None;
+        }
+        return Some(Snapshot {
+            title: x.title(),
+            app_id: crate::xwin::app_id(window),
+            maximized: x.is_maximized() || crate::shell::window_data(window).borrow().monocle,
+            activated: x.is_activated(),
+            fullscreen: x.is_fullscreen(),
+            minimized: crate::shell::is_minimized(window),
+        });
+    }
     let toplevel = window.toplevel()?;
     let (title, app_id) = with_states(toplevel.wl_surface(), |states| {
         let data = states
@@ -308,19 +321,17 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, u64, State> for State {
         else {
             return;
         };
-        let Some(toplevel) = window.toplevel().cloned() else {
+        if !crate::xwin::is_managed(&window) {
             return;
-        };
+        }
         match request {
-            R::SetMaximized => {
-                state.set_window_expanded(&toplevel, xdg_toplevel::State::Maximized, None)
-            }
-            R::UnsetMaximized => state.restore_window(&toplevel, xdg_toplevel::State::Maximized),
+            R::SetMaximized => state.set_expanded(&window, xdg_toplevel::State::Maximized, None),
+            R::UnsetMaximized => state.restore(&window, xdg_toplevel::State::Maximized),
             R::SetFullscreen { output } => {
                 let output = output.as_ref().and_then(smithay::output::Output::from_resource);
-                state.set_window_expanded(&toplevel, xdg_toplevel::State::Fullscreen, output)
+                state.set_expanded(&window, xdg_toplevel::State::Fullscreen, output)
             }
-            R::UnsetFullscreen => state.restore_window(&toplevel, xdg_toplevel::State::Fullscreen),
+            R::UnsetFullscreen => state.restore(&window, xdg_toplevel::State::Fullscreen),
             R::Activate { .. } => {
                 take_icon_hint(&window);
                 state.unminimize_from_icon(&window);
@@ -334,7 +345,7 @@ impl Dispatch<ZwlrForeignToplevelHandleV1, u64, State> for State {
                 take_icon_hint(&window);
                 state.unminimize_from_icon(&window);
             }
-            R::Close => toplevel.send_close(),
+            R::Close => crate::xwin::close(&window),
             // The rectangle is only a hint for minimize animations.
             R::SetRectangle { .. } | R::Destroy => {}
             _ => {}

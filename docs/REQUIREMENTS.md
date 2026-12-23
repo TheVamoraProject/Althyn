@@ -76,7 +76,7 @@ So: **2 GB of RAM works on X11 only with swap (2 GB is enough), and it is a mini
 - Qt 6 with QtQuick, QtQuick Controls and `Qt5Compat.GraphicalEffects` (blur and masks).
 - A D-Bus session bus (the bar, start menu, notifications and VamoraSys daemon all use it).
 - X11 session: `openbox-session`, `feh`, `picom`.
-- Wayland session: `swaybg`, plus `libwayland`, `libxkbcommon`, `libinput`, `libudev`, `libseat`, `libgbm`,
+- Wayland session: `swaybg`, `xwayland` (X11 apps; optional, the session works without it), plus `libwayland`, `libxkbcommon`, `libinput`, `libudev`, `libseat`, `libgbm`,
   `libdrm`, `libEGL` and `libGLES` (the compositor's build and runtime libraries).
 - `vamorasys` and `vamorasysd` (VamoraSys) for settings; apps fall back to the CLI if the daemon is not running.
 

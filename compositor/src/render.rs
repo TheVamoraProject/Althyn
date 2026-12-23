@@ -27,7 +27,6 @@ use smithay::{
     },
     desktop::{Space, Window, layer_map_for_output},
     output::Output,
-    reexports::wayland_protocols::xdg::shell::server::xdg_toplevel,
     utils::{Buffer as BufferCoords, Logical, Physical, Point, Rectangle, Scale, Transform},
     wayland::{
         compositor::with_states,
@@ -518,6 +517,9 @@ const SHADOW_SPREAD: f32 = 26.0;
 const OPEN_FROM_SCALE: f64 = 0.94;
 
 pub(crate) fn app_id(window: &Window) -> String {
+    if window.x11_surface().is_some() {
+        return crate::xwin::app_id(window);
+    }
     window
         .toplevel()
         .and_then(|t| {
@@ -536,21 +538,16 @@ pub fn fullscreen_on_top(space: &Space<Window>) -> bool {
     space
         .elements()
         .rev()
-        .find(|w| w.toplevel().is_some() && !crate::shell::is_minimized(w))
-        .and_then(|w| w.toplevel())
-        .is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)))
+        .find(|w| crate::xwin::is_managed(w) && !crate::shell::is_minimized(w))
+        .is_some_and(crate::xwin::is_fullscreen)
 }
 
 pub fn is_fullscreen(window: &Window) -> bool {
-    window.toplevel().is_some_and(|t| t.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen)))
+    crate::xwin::is_fullscreen(window)
 }
 
 pub fn is_expanded(window: &Window) -> bool {
-    window.toplevel().is_some_and(|t| {
-        t.with_pending_state(|s| {
-            s.states.contains(xdg_toplevel::State::Maximized) || s.states.contains(xdg_toplevel::State::Fullscreen)
-        })
-    })
+    crate::xwin::is_maximized(window) || crate::xwin::is_fullscreen(window)
 }
 
 /// Origin and scale that draw a window whose outer rectangle is `natural` inside `view`
@@ -804,7 +801,7 @@ pub fn scene_elements(
             }
             loc.x += dx;
         }
-        if look.only_top && top.as_ref().is_some_and(|t| t != window && !is_expanded(window)) && window.toplevel().is_some() {
+        if look.only_top && top.as_ref().is_some_and(|t| t != window && !is_expanded(window)) && crate::xwin::is_managed(window) {
             continue;
         }
         let mut bbox = window.bbox();
