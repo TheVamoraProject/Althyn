@@ -45,6 +45,20 @@ pub mod qobject {
         /// Backlight 0-100, or -1 when the device has none.
         #[qinvokable]
         fn brightness(self: &OsdFeed) -> i32;
+
+        /// Sets the volume (0-100); also unmutes. Used when the indicator is dragged.
+        #[qinvokable]
+        #[cxx_name = "setVolume"]
+        fn set_volume(self: &OsdFeed, level: i32);
+
+        /// Sets the backlight (1-100).
+        #[qinvokable]
+        #[cxx_name = "setBrightness"]
+        fn set_brightness(self: &OsdFeed, level: i32);
+
+        #[qinvokable]
+        #[cxx_name = "toggleMute"]
+        fn toggle_mute(self: &OsdFeed);
     }
 }
 
@@ -54,7 +68,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cxx_qt_lib::QString;
 
@@ -76,9 +90,35 @@ static STARTED: AtomicBool = AtomicBool::new(false);
 static BRIGHTNESS: AtomicI32 = AtomicI32::new(-1);
 static BRIGHTNESS_VERSION: AtomicI32 = AtomicI32::new(0);
 
-fn snapshot() -> Snap {
-    let v = volume::read();
-    Snap { level: v.level, muted: v.muted, kind: volume::read_output() }
+/// `kind` may be passed in when it was read a moment ago: finding out the output kind costs two
+/// extra processes, and holding a volume key sends events many times a second.
+///
+/// A reading that fails keeps the last good value: the indicator must not flash to a made-up
+/// "100 %" or a speaker icon because one `wpctl` / `pactl` call timed out.
+fn snapshot(kind: Option<Output>) -> Snap {
+    let prev = *STATE.lock().unwrap();
+    let (level, muted) = match volume::try_read() {
+        Some(v) => (v.level, v.muted),
+        None => prev.map_or((100, false), |p| (p.level, p.muted)),
+    };
+    let kind = kind
+        .or_else(volume::try_read_output)
+        .or(prev.map(|p| p.kind))
+        .unwrap_or(Output::Speaker);
+    Snap { level, muted, kind }
+}
+
+/// Runs `althyn-hotkey <args>` in the background (the same helper the hardware keys use).
+fn hotkey(args: &[&str]) {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+    thread::spawn(move || {
+        let _ = Command::new("althyn-hotkey")
+            .args(&args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    });
 }
 
 fn publish(snap: Snap) {
@@ -119,13 +159,22 @@ fn watch_events() -> bool {
             }
         }
     });
+    let mut kind: Option<(Instant, Output)> = None;
+    let mut settle = false;
     loop {
-        // A change, or every 5 s as a safety net (a missed event must not stick).
-        let _ = rx.recv_timeout(Duration::from_secs(5));
+        // A change, or every 5 s as a safety net (a missed event must not stick). After a
+        // burst of events, one more full reading follows once things have settled.
+        let event = rx.recv_timeout(Duration::from_millis(if settle { 450 } else { 5000 })).is_ok();
         // Holding a volume key sends a burst of events: handle them as one.
         thread::sleep(Duration::from_millis(30));
         while rx.try_recv().is_ok() {}
-        publish(snapshot());
+        let recent = kind.filter(|(at, _)| at.elapsed() < Duration::from_millis(400));
+        let snap = snapshot(recent.map(|(_, k)| k));
+        if recent.is_none() {
+            kind = Some((Instant::now(), snap.kind));
+        }
+        settle = event && recent.is_some();
+        publish(snap);
         if matches!(child.try_wait(), Ok(Some(_)) | Err(_)) {
             return true;
         }
@@ -171,13 +220,13 @@ fn run_brightness() {
 }
 
 fn run() {
-    publish(snapshot());
+    publish(snapshot(None));
     loop {
         if !watch_events() {
             // No pactl: poll for a while, then try again.
             for _ in 0..75 {
                 thread::sleep(Duration::from_millis(400));
-                publish(snapshot());
+                publish(snapshot(None));
             }
         } else {
             thread::sleep(Duration::from_secs(2));
@@ -215,5 +264,17 @@ impl qobject::OsdFeed {
 
     pub fn brightness(&self) -> i32 {
         BRIGHTNESS.load(Ordering::Acquire)
+    }
+
+    pub fn set_volume(&self, level: i32) {
+        hotkey(&["volume-set", &level.clamp(0, 100).to_string()]);
+    }
+
+    pub fn set_brightness(&self, level: i32) {
+        hotkey(&["brightness-set", &level.clamp(1, 100).to_string()]);
+    }
+
+    pub fn toggle_mute(&self) {
+        hotkey(&["volume-mute"]);
     }
 }

@@ -17,11 +17,11 @@ Window {
     title: "Vamora Indicators"
     // On X11 it is a tooltip-type window: the dock and taskbars skip those, so the indicator
     // never shows up as a running app. (Wayland layer surfaces are not toplevels at all.)
-    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput
-           | Qt.WindowDoesNotAcceptFocus | (Qt.platform.pluginName === "xcb" ? Qt.ToolTip : 0)
+    flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus | (Qt.platform.pluginName === "xcb" ? Qt.ToolTip : 0)
 
     // X11 puts it at the right edge, centred vertically. On Wayland it is a layer-shell
-    // overlay anchored to the right (centred by the compositor) that takes no input or focus.
+    // overlay anchored to the right (centred by the compositor). It takes pointer and touch
+    // input (the pills can be dragged) but never keyboard focus.
     x: screen.width - width
     y: Math.round((screen.height - height) / 2)
     LayerShell.Window.scope: "althyn-osd"
@@ -44,8 +44,9 @@ Window {
     function show(kind) {
         if (suppressed) return
         if (!isShown(kind)) order = order.concat([kind]);
-        var timer = kind === "volume" ? volumeTimer : brightnessTimer;
-        timer.restart();
+        var pill = kind === "volume" ? volumePill : brightnessPill;
+        // A pill that is being touched stays until it is let go.
+        if (!pill.held) (kind === "volume" ? volumeTimer : brightnessTimer).restart();
     }
     function hide(kind) { order = order.filter(function(k) { return k !== kind }) }
 
@@ -64,6 +65,19 @@ Window {
     // Each indicator leaves on its own timer, so the older one goes first.
     Timer { id: volumeTimer; interval: 1600; onTriggered: osd.hide("volume") }
     Timer { id: brightnessTimer; interval: 1600; onTriggered: osd.hide("brightness") }
+
+    // Dragging sends the level at most ~30 times a second (each one runs a helper process).
+    property int wantVolume: -1
+    property int wantBrightness: -1
+    Timer {
+        interval: 33
+        repeat: true
+        running: volumePill.pressed || brightnessPill.pressed || osd.wantVolume >= 0 || osd.wantBrightness >= 0
+        onTriggered: {
+            if (osd.wantVolume >= 0) { feed.setVolume(osd.wantVolume); osd.wantVolume = -1 }
+            if (osd.wantBrightness >= 0) { feed.setBrightness(osd.wantBrightness); osd.wantBrightness = -1 }
+        }
+    }
 
     // --- volume ---
     property int volLevel: 0
@@ -129,6 +143,10 @@ Window {
         level: osd.volLevel
         dimmed: osd.volMuted
         icon: osd.volumeIcon()
+        onLevelRequested: function(l) { osd.wantVolume = l }
+        onIconTapped: feed.toggleMute()
+        onTouched: if (osd.isShown("volume") && !held) volumeTimer.restart()
+        onHeldChanged: { if (held) volumeTimer.stop(); else if (osd.isShown("volume")) volumeTimer.restart() }
     }
 
     OsdPill {
@@ -141,5 +159,8 @@ Window {
         slot: osd.slotOf("brightness")
         level: osd.brightLevel
         icon: "sun"
+        onLevelRequested: function(l) { osd.wantBrightness = l }
+        onTouched: if (osd.isShown("brightness") && !held) brightnessTimer.restart()
+        onHeldChanged: { if (held) brightnessTimer.stop(); else if (osd.isShown("brightness")) brightnessTimer.restart() }
     }
 }

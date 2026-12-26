@@ -18,6 +18,22 @@ Rectangle {
     property real hostWidth: 150
     property real hostHeight: 232
 
+    // Pointer / touch: drag anywhere on the pill to set the level, tap the icon to toggle (mute).
+    signal levelRequested(int level)
+    signal iconTapped()
+    signal touched()                            // the pointer moved over it: keep it on screen
+    property int dragLevel: -1                  // level under the finger while dragging, else -1
+    readonly property bool held: touch.pressed     // a finger / button is down
+    readonly property bool pressed: touch.pressed
+
+    // What the fill shows. Changes glide (SmoothedAnimation keeps its speed when the target
+    // moves again, so a held key does not stutter); while dragging it follows the finger.
+    property real visualLevel: dragLevel >= 0 ? dragLevel : level
+    Behavior on visualLevel {
+        enabled: pill.dragLevel < 0
+        SmoothedAnimation { velocity: 260; maximumEasingTime: 160 }
+    }
+
     readonly property real margin: 14
     readonly property real gap: 12
     readonly property real restX: hostWidth - margin - width - slot * (width + gap)
@@ -40,14 +56,61 @@ Rectangle {
         id: fill
         readonly property real inset: 4
         width: pill.width - 2 * inset
-        height: width + (pill.height - 2 * inset - width) * Math.max(0, Math.min(100, pill.level)) / 100
+        height: width + (pill.height - 2 * inset - width) * Math.max(0, Math.min(100, pill.visualLevel)) / 100
         radius: width / 2
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: inset
         color: pill.dimmed ? "#71717a" : pill.accent        // zinc-500 when muted
-        Behavior on height { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
         Behavior on color { ColorAnimation { duration: 160 } }
+    }
+
+    // The dragged value stays on screen until the system's own reading has caught up.
+    Timer { id: settle; interval: 350; onTriggered: pill.dragLevel = -1 }
+
+    MouseArea {
+        id: touch
+        anchors.fill: parent
+        hoverEnabled: true
+        preventStealing: true
+        property real startY: 0
+        property bool onIcon: false
+        property bool moved: false
+
+        function levelAt(y) {
+            var track = pill.height - 2 * fill.inset - fill.width
+            var v = (pill.height - fill.inset - y - fill.width) / track * 100
+            return Math.round(Math.max(0, Math.min(100, v)))
+        }
+
+        onPressed: function(mouse) {
+            settle.stop()
+            startY = mouse.y
+            moved = false
+            // The bottom circle is the icon: a tap there is a button, a drag from there a slider.
+            onIcon = mouse.y > pill.height - fill.inset - fill.width
+            if (!onIcon) {
+                pill.dragLevel = levelAt(mouse.y)
+                pill.levelRequested(pill.dragLevel)
+            }
+        }
+        onEntered: pill.touched()
+        onPositionChanged: function(mouse) {
+            if (!pressed) { pill.touched(); return }
+            if (Math.abs(mouse.y - startY) > 6) moved = true
+            if (moved || !onIcon) {
+                var l = levelAt(mouse.y)
+                if (l !== pill.dragLevel) {
+                    pill.dragLevel = l
+                    pill.levelRequested(l)
+                }
+            }
+        }
+        onReleased: {
+            if (onIcon && !moved) pill.iconTapped()
+            settle.restart()
+        }
+        onCanceled: settle.restart()
     }
 
     Image {

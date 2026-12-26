@@ -27,16 +27,20 @@ pub fn parse_get_volume(text: &str) -> Option<Volume> {
 }
 
 pub fn read() -> Volume {
-    let fallback = Volume { level: 100, muted: false };
+    try_read().unwrap_or(Volume { level: 100, muted: false })
+}
+
+/// `None` when `wpctl` cannot be run or answers nonsense (a caller that already has a value
+/// should keep it instead of jumping to a made-up one).
+pub fn try_read() -> Option<Volume> {
     let out = Command::new("timeout")
         .args(["1", "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
-        .output();
-    let Ok(out) = out else { return fallback };
+        .output()
+        .ok()?;
     if !out.status.success() {
-        return fallback;
+        return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    parse_get_volume(&text).unwrap_or(fallback)
+    parse_get_volume(&String::from_utf8_lossy(&out.stdout))
 }
 
 
@@ -130,17 +134,17 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// The default sink's kind; plain speaker when nothing can be read.
-pub fn read_output() -> Output {
+/// The default sink's kind, or `None` when nothing can be read.
+pub fn try_read_output() -> Option<Output> {
     let default = run("pactl", &["get-default-sink"])
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
     if let (Some(default), Some(sinks)) = (default, run("pactl", &["list", "sinks"])) {
         if let Some(kind) = parse_pactl_sinks(&sinks, &default) {
-            return kind;
+            return Some(kind);
         }
     }
-    run("wpctl", &["inspect", "@DEFAULT_AUDIO_SINK@"]).map_or(Output::Speaker, |t| parse_wpctl_inspect(&t))
+    run("wpctl", &["inspect", "@DEFAULT_AUDIO_SINK@"]).map(|t| parse_wpctl_inspect(&t))
 }
 
 #[cfg(test)]
