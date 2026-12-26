@@ -1136,8 +1136,8 @@ pub fn scene_elements(
             }
         }
         // VamoraUI handle outside the bottom-right corner of every floating window (with the
-        // compositor's titlebar or without it), not maximized
-        if look.floating && !maximized && !is_expanded(window) && !window_data(window).borrow().preview {
+        // compositor's titlebar or without it), not maximized, only if the client allows resizing
+        if look.floating && !maximized && !is_expanded(window) && !window_data(window).borrow().preview && titlebar::is_resizable(window) {
             let hk = titlebar::HandleKey {
                 // concentric with the window's outer corner, and outside its outline
                 radius: look.radii[3].min(MAX_CLIENT_RADIUS) as i32 + look.stroke.map_or(0, |(size, _)| size as i32),

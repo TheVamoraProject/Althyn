@@ -5,6 +5,7 @@ mod device;
 mod network;
 mod menuapi;
 mod notifications;
+mod osd;
 mod power;
 mod volume;
 mod waydroid;

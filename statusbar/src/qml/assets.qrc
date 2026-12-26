@@ -64,6 +64,8 @@
         <file>assets/icons/wifi/wifi-zero.svg</file>
         <file>assets/icons/wifi/wifi.svg</file>
         <file>assets/icons/monitor.svg</file>
+        <file>assets/icons/headphones.svg</file>
+        <file>assets/icons/sun.svg</file>
         <file>assets/icons/info.svg</file>
         <file>assets/icons/home.svg</file>
     </qresource>

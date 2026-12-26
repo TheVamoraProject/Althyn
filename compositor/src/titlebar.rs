@@ -223,6 +223,21 @@ pub fn rasterize_handle(key: &HandleKey) -> Vec<u8> {
     c.into_argb()
 }
 
+/// False for a window whose client fixed its size (min size = max size in both directions,
+/// e.g. dialogs): it has no resize handle and its frame cannot be dragged to resize.
+pub fn is_resizable(window: &Window) -> bool {
+    let Some(top) = window.toplevel() else { return true };
+    let (min, max) = smithay::wayland::compositor::with_states(top.wl_surface(), |states| {
+        let mut guard = states.cached_state.get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+        let d = guard.current();
+        (d.min_size, d.max_size)
+    });
+    // max 0 = unlimited. A direction is fixed when the maximum is set and the minimum reaches it.
+    let fixed_w = max.w > 0 && min.w >= max.w;
+    let fixed_h = max.h > 0 && min.h >= max.h;
+    !(fixed_w && fixed_h)
+}
+
 /// The VamoraUI handle, drawn outside the bottom-right corner: grabbing it resizes.
 pub fn handle_edge_at(
     window: &Window,
@@ -230,6 +245,9 @@ pub fn handle_edge_at(
     pos: Point<f64, Logical>,
 ) -> Option<crate::grabs::resize_grab::ResizeEdge> {
     use crate::grabs::resize_grab::ResizeEdge;
+    if !is_resizable(window) {
+        return None;
+    }
     let outer = crate::shell::outer_rect(window, loc);
     let p: Point<i32, Logical> = pos.to_i32_floor();
     let (br_x, br_y) = (outer.loc.x + outer.size.w, outer.loc.y + outer.size.h);
@@ -245,7 +263,7 @@ pub fn resize_edge_at(
     pos: Point<f64, Logical>,
 ) -> Option<crate::grabs::resize_grab::ResizeEdge> {
     use crate::grabs::resize_grab::ResizeEdge;
-    if is_maximized(window) {
+    if is_maximized(window) || !is_resizable(window) {
         return None;
     }
     let outer = crate::shell::outer_rect(window, loc);

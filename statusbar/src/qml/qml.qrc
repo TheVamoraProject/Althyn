@@ -11,6 +11,8 @@
         <file>layouts/startmenu/GridIcon.qml</file>
         <file>layouts/startmenu/window.qml</file>
         <file>layouts/calendar/window.qml</file>
+        <file>layouts/osd/window.qml</file>
+        <file>layouts/osd/OsdPill.qml</file>
         <file>layouts/notifications/window.qml</file>
         <file>layouts/tray/window.qml</file>
         <file>layouts/quicksettings/window.qml</file>

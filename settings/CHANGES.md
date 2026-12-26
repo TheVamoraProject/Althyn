@@ -51,3 +51,7 @@ The supplied `vamora-design` skill is installed at `.agents/skills/vamora-design
 ## No ghost close animation (Android)
 
 - `compositor/src/shell.rs` (`animate_away`): a window that leaves without ever being really on screen no longer plays the fold-into-the-icon animation: input-method / keyboard windows (app id or title containing keyboard, inputmethod, "input method" or the word ime) and windows that lived under one second. Each time a window leaves, an info log line (`window leaving, checking whether to animate`) records its app id, title and lifetime, to find the real culprit if the ghost animation still shows.
+
+## Resize handle only on resizable windows
+
+- `compositor/src/titlebar.rs` (`is_resizable`): a window whose client fixed its size (min size = max size in both directions, like a dialog) gets no resize handle, and its handle area and frame edges no longer start a resize. `compositor/src/render.rs` only draws the handle when `is_resizable`.

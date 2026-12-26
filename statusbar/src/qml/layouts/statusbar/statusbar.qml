@@ -760,6 +760,14 @@ Window {
         active: false
     }
 
+    // Volume indicator (volume keys): a window that only exists while it is showing.
+    Loader {
+        id: osdLoader
+        source: "../osd/window.qml"
+        active: true
+        onLoaded: item.suppressed = Qt.binding(function() { return quickSettingsLoader.active })
+    }
+
     Loader {
         id: trayLoader
         source: "../tray/window.qml"
