@@ -4,14 +4,18 @@
 
 use smithay::{
     backend::input::{
-        AbsolutePositionEvent, Axis, GestureBeginEvent, GestureEndEvent, GestureSwipeUpdateEvent, AxisSource, ButtonState, Event, InputBackend, InputEvent,
+        AbsolutePositionEvent, Axis, GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _, AxisSource, ButtonState, Event, InputBackend, InputEvent,
         InputTime, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent,
         PointerMotionEvent, TouchEvent,
     },
     desktop::layer_map_for_output,
     input::{
         keyboard::{FilterResult, xkb::keysyms},
-        pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
+        pointer::{
+            AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
+            GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent,
+            GestureSwipeEndEvent, GestureSwipeUpdateEvent, MotionEvent, RelativeMotionEvent,
+        },
         touch::{DownEvent, MotionEvent as TouchMotionEvent, UpEvent},
     },
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -24,6 +28,19 @@ use crate::{config::FocusMode, state::State};
 /// Filter results of the desktop-switch shortcuts (plain / with Shift), +-1 for the direction.
 const WS_PLAIN: u32 = 0x7000_0000;
 const WS_CARRY: u32 = 0x7100_0000;
+
+/// Pinch zoom speed: 1.0 is the raw touchpad, higher zooms faster.
+/// Override with `ALTHYN_PINCH_SPEED`.
+fn pinch_speed() -> f64 {
+    static SPEED: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *SPEED.get_or_init(|| {
+        std::env::var("ALTHYN_PINCH_SPEED")
+            .ok()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| (0.1..=5.0).contains(v))
+            .unwrap_or(1.7)
+    })
+}
 
 impl State {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
@@ -38,18 +55,93 @@ impl State {
             InputEvent::TouchDown { event } => self.on_touch_down::<I>(event),
             InputEvent::TouchMotion { event } => self.on_touch_motion::<I>(event),
             InputEvent::TouchUp { event } => self.on_touch_up::<I>(event),
-            // 4-finger swipe: left = next desktop, right = previous (like Windows)
-            InputEvent::GestureSwipeBegin { event } if event.fingers() == 4 => self.swipe = Some(0.0),
+            // Touchpad gestures: 4-finger swipes switch desktops, everything else
+            // (pinch to zoom, other swipes, holds) goes to the app under the pointer.
+            InputEvent::GestureSwipeBegin { event } => {
+                if event.fingers() == 4 {
+                    self.swipe = Some(0.0);
+                } else if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GestureSwipeBeginEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: Event::<I>::time(&event),
+                        fingers: event.fingers(),
+                    };
+                    pointer.gesture_swipe_begin(self, &e);
+                }
+            }
             InputEvent::GestureSwipeUpdate { event } => {
                 if let Some(dx) = self.swipe.as_mut() {
                     *dx += event.delta_x();
                     let total = *dx;
                     self.ws_swipe_update(total);
+                } else if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GestureSwipeUpdateEvent { time: Event::<I>::time(&event), delta: event.delta() };
+                    pointer.gesture_swipe_update(self, &e);
                 }
             }
             InputEvent::GestureSwipeEnd { event } => {
                 if let Some(dx) = self.swipe.take() {
                     self.ws_swipe_end(dx, event.cancelled());
+                } else if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GestureSwipeEndEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: Event::<I>::time(&event),
+                        cancelled: event.cancelled(),
+                    };
+                    pointer.gesture_swipe_end(self, &e);
+                }
+            }
+            InputEvent::GesturePinchBegin { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GesturePinchBeginEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: Event::<I>::time(&event),
+                        fingers: event.fingers(),
+                    };
+                    pointer.gesture_pinch_begin(self, &e);
+                }
+            }
+            InputEvent::GesturePinchUpdate { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GesturePinchUpdateEvent {
+                        time: Event::<I>::time(&event),
+                        delta: event.delta(),
+                        // scale is relative to the gesture's start (1.0), so a
+                        // power speeds zoom in and out equally
+                        scale: event.scale().powf(pinch_speed()),
+                        rotation: event.rotation(),
+                    };
+                    pointer.gesture_pinch_update(self, &e);
+                }
+            }
+            InputEvent::GesturePinchEnd { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GesturePinchEndEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: Event::<I>::time(&event),
+                        cancelled: event.cancelled(),
+                    };
+                    pointer.gesture_pinch_end(self, &e);
+                }
+            }
+            InputEvent::GestureHoldBegin { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GestureHoldBeginEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: Event::<I>::time(&event),
+                        fingers: event.fingers(),
+                    };
+                    pointer.gesture_hold_begin(self, &e);
+                }
+            }
+            InputEvent::GestureHoldEnd { event } => {
+                if let Some(pointer) = self.seat.get_pointer() {
+                    let e = GestureHoldEndEvent {
+                        serial: SERIAL_COUNTER.next_serial(),
+                        time: Event::<I>::time(&event),
+                        cancelled: event.cancelled(),
+                    };
+                    pointer.gesture_hold_end(self, &e);
                 }
             }
             InputEvent::TouchFrame { .. } => {

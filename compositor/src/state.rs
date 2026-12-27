@@ -19,6 +19,7 @@ use smithay::{
     wayland::{
         compositor::{CompositorClientState, CompositorState},
         cursor_shape::CursorShapeManagerState,
+        pointer_gestures::PointerGesturesState,
         dmabuf::DmabufState,
         foreign_toplevel_list::ForeignToplevelListState,
         image_capture_source::{ImageCaptureSourceState, OutputCaptureSourceState},
@@ -117,6 +118,7 @@ pub struct State {
     pub viewporter_state: ViewporterState,
     pub fractional_scale_state: FractionalScaleManagerState,
     pub cursor_shape_state: CursorShapeManagerState,
+    pub pointer_gestures_state: PointerGesturesState,
     pub xdg_activation_state: XdgActivationState,
     pub foreign_toplevel_list: ForeignToplevelListState,
     /// wlr-foreign-toplevel-management (Dock / StatusBar window info).
@@ -204,6 +206,7 @@ impl State {
         let viewporter_state = ViewporterState::new::<Self>(&dh);
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(&dh);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&dh);
+        let pointer_gestures_state = PointerGesturesState::new::<Self>(&dh);
         let xdg_activation_state = XdgActivationState::new::<Self>(&dh);
         let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(&dh);
         let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
@@ -328,6 +331,7 @@ impl State {
             viewporter_state,
             fractional_scale_state,
             cursor_shape_state,
+            pointer_gestures_state,
             xdg_activation_state,
             foreign_toplevel_list,
             foreign_toplevel,

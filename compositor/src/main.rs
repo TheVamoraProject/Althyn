@@ -186,7 +186,11 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    event_loop.run(None, &mut state, |_| {})?;
+    // Send queued events (input above all) to apps as soon as they're handled,
+    // instead of holding them until the next repaint.
+    event_loop.run(None, &mut state, |state| {
+        let _ = state.display_handle.flush_clients();
+    })?;
     info!("compositor stopped");
     Ok(())
 }
