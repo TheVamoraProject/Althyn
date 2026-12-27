@@ -370,10 +370,19 @@ Window {
     // radius, widgets, saved layout) plus the unlock "bloom" entrance replayed — instead of
     // the silent background refresh() above.
     function reloadAnimated() {
-        entranceTimer.stop()
-        firstLoad = true      // the cells the reload below builds play their entrance
         load()
-        entranceTimer.restart()
+        // The icons are rebuilt (or kept) by now: play the unlock animation on all of them.
+        replayTimer.restart()
+    }
+    Timer {
+        id: replayTimer
+        interval: 30
+        onTriggered: {
+            for (var i = 0; i < pagesRepeater.count; i++) {
+                var page = pagesRepeater.itemAt(i)
+                if (page) page.replayEntrance()
+            }
+        }
     }
     Component.onCompleted: load()
     Timer { interval:3000; running:true; repeat:true; onTriggered:refresh() }
@@ -385,7 +394,7 @@ Window {
     Row { id: indicatorRow; anchors.top:parent.top; anchors.topMargin:48; anchors.horizontalCenter:parent.horizontalCenter; spacing:8; z:10
         Repeater { model: window.pagesModel.length; Rectangle { readonly property bool active:index===pagesView.currentIndex; width:active?22:7;height:7;radius:3.5;color:active?cDotActive:cDotInactive; MouseArea{anchors.fill:parent;anchors.margins:-6;onClicked:pagesView.currentIndex=index} } }
     }
-    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { model:window.pagesModel.length; HomePage { items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; unlock:window.unlockSpec; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.targetDesktopPath=item.desktopPath||"";appContextMenu.targetAppName=item.appName||item.name||"";appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onRequestPageShift:function(item,direction){window.moveItemAcrossPages(item,direction,index)}; onEndResizeItem:window.endResize(); pageIndex:index; onDropped:function(info){window.handleDrop(index,info)}; onDragFinished:function(item,action){window.afterDrag(item,action)}; onOpenFolder:function(p){appList.openPath(p)} } } }
+    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { id:pagesRepeater; model:window.pagesModel.length; HomePage { items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; unlock:window.unlockSpec; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.targetDesktopPath=item.desktopPath||"";appContextMenu.targetAppName=item.appName||item.name||"";appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onRequestPageShift:function(item,direction){window.moveItemAcrossPages(item,direction,index)}; onEndResizeItem:window.endResize(); pageIndex:index; onDropped:function(info){window.handleDrop(index,info)}; onDragFinished:function(item,action){window.afterDrag(item,action)}; onOpenFolder:function(p){appList.openPath(p)} } } }
     VamoraContextMenu { id:appContextMenu; hostWindow:window; dark:window.isDark; property string targetDesktopPath:""; property string targetAppName:""; property var targetItem:null; model:[{label:"Resize",icon:"../../assets/icons/apps.svg",action:function(){window.beginResize(targetItem)}},{label:"---"},{label:"Remove from Homescreen",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){window.removeItem(targetItem)}},{label:"---"},{label:"App Info",icon:"../../assets/icons/info.svg"}] }
     VamoraContextMenu { id:bgContextMenu; hostWindow:window; dark:window.isDark; model:[{label:"Add Page",icon:"../../assets/icons/apps.svg",action:function(){addPage()}},{label:"Remove Current Page",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removePage()}},{label:"Add Widget",icon:"../../assets/icons/apps.svg"},{label:"Homescreen Settings",icon:"../../assets/icons/settings.svg"},{label:"Refresh",icon:"../../assets/icons/refresh.svg",action:function(){reloadAnimated()}},{label:"---"},{label:"Power",icon:"../../assets/icons/power.svg",destructive:true,action:function(){appList.launchApp("althyn-power")}}] }
 
@@ -407,48 +416,39 @@ Window {
         }
     }
 
-    // Page changing with horizontal scrolling: a two-finger swipe on a trackpad or
-    // Shift + mouse wheel. Mouse: one page per wheel notch. Trackpad: one page per
-    // gesture (the momentum tail after the fingers lift is ignored). Plain vertical
-    // scrolling is left alone. Content scrolling left (delta < 0) = next page.
-    // A WheelHandler only sees one orientation, so there is one for each.
-    Item {
+    // Page changing with horizontal scrolling: a two-finger swipe on a touchpad, or Shift + mouse
+    // wheel. Mouse: one page per wheel notch. Touchpad: one page per swipe (the rest of the swipe
+    // is ignored until the fingers have been still for a moment). A wheel-only MouseArea claims
+    // the horizontal events so the page view's own scrolling cannot move the pages as well;
+    // plain vertical scrolling is passed on untouched. Scrolling right (delta < 0) = next page.
+    MouseArea {
         id: pageWheel
         anchors.fill: pagesView
         z: 100
+        acceptedButtons: Qt.NoButton
         property real acc: 0
         property bool locked: false
-        function step(d, event) {
-            if (d === 0 || window.resizingItem !== null) { event.accepted = false; return }
-            event.accepted = true
-            var touchpad = event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0
+        Timer { id: wheelIdle; interval: 220; onTriggered: { pageWheel.acc = 0; pageWheel.locked = false } }
+        onWheel: function(wheel) {
+            if (window.resizingItem !== null) { wheel.accepted = false; return }
+            // touchpads report pixel steps, mice report notches (120 per notch)
+            var touchpad = wheel.pixelDelta.x !== 0 || wheel.pixelDelta.y !== 0
+            var dx = touchpad ? wheel.pixelDelta.x : wheel.angleDelta.x
+            var dy = touchpad ? wheel.pixelDelta.y : wheel.angleDelta.y
+            var d = 0
+            if (touchpad) d = Math.abs(dx) > Math.abs(dy) ? dx : 0        // mostly vertical swipes are not ours
+            else d = dx !== 0 ? dx : ((wheel.modifiers & Qt.ShiftModifier) ? dy : 0)
+            if (d === 0) { wheel.accepted = false; return }
+            wheel.accepted = true
+            wheelIdle.restart()
             if (touchpad && locked) return
             acc += d
-            if (Math.abs(acc) < (touchpad ? 150 : 120)) return
+            if (Math.abs(acc) < (touchpad ? 60 : 120)) return
             var next = acc < 0
             acc = 0
             if (touchpad) locked = true
             if (next) pagesView.incrementCurrentIndex()
             else pagesView.decrementCurrentIndex()
-        }
-        function idle() { if (!wheelH.active && !wheelV.active) { acc = 0; locked = false } }
-        WheelHandler {
-            id: wheelH
-            orientation: Qt.Horizontal
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            acceptedModifiers: Qt.KeyboardModifierMask
-            activeTimeout: 0.25
-            onActiveChanged: if (!active) pageWheel.idle()
-            onWheel: function(event) { pageWheel.step(event.angleDelta.x, event) }
-        }
-        WheelHandler {
-            id: wheelV
-            orientation: Qt.Vertical
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            acceptedModifiers: Qt.ShiftModifier
-            activeTimeout: 0.25
-            onActiveChanged: if (!active) pageWheel.idle()
-            onWheel: function(event) { pageWheel.step(event.angleDelta.x !== 0 ? 0 : event.angleDelta.y, event) }
         }
     }
 }

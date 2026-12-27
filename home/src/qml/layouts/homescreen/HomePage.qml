@@ -164,7 +164,16 @@ Item {
         }
     }
 
+    // Plays the unlock animation again on every icon / widget of this page (the Refresh action).
+    function replayEntrance() {
+        for (var i = 0; i < cellRepeater.count; i++) {
+            var c = cellRepeater.itemAt(i)
+            if (c) c.replayEntrance()
+        }
+    }
+
     Repeater {
+        id: cellRepeater
         model: page.items
         delegate: Item {
             id: cell
@@ -216,6 +225,16 @@ Item {
                 Translate { y: cell.spec ? cell.spec.rise * page.unlockH * (1 - cell.prog) : 0 }
             ]
             Component.onCompleted: if (playEntrance) entranceAnim.start()
+            // Same animation again on a cell that is already on screen: back to the start pose,
+            // then run it (assigning prog / fade also drops their "firstLoad" bindings, which
+            // is fine: the animation ends at 1 and nothing resets them afterwards).
+            function replayEntrance() {
+                if (!spec) return
+                entranceAnim.stop()
+                fade = 0
+                prog = 0
+                entranceAnim.start()
+            }
             SequentialAnimation {
                 id: entranceAnim
                 ScriptAction { script: { var p = cell.parent.mapFromItem(null, page.unlockCx, page.unlockCy); cell.qx = p.x; cell.qy = p.y } }

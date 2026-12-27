@@ -42,6 +42,7 @@ Window {
     function slotOf(kind) { return Math.max(0, order.indexOf(kind)) }
     function isShown(kind) { return order.indexOf(kind) >= 0 }
     function show(kind) {
+        console.log("osd: " + kind + " changed (suppressed=" + suppressed + ")")
         if (suppressed) return
         if (!isShown(kind)) order = order.concat([kind]);
         var pill = kind === "volume" ? volumePill : brightnessPill;
