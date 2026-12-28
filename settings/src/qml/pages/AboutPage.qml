@@ -45,6 +45,8 @@ Item {
     // key with no GUI toggle: `vamorasys settings set appearance.osbanner 1`.
     readonly property bool osBannerEnabled: textOr(SysInfo.getSetting("appearance.osbanner"), "0") === "1"
     property bool bannerIntroDone: !osBannerEnabled
+    // With osbanner off, the banner simply fades in once when Settings starts.
+    property bool bannerRevealed: false
     readonly property string deviceModel: textOr(SysInfo.device, "Unknown Device")
     readonly property string manufacturerKey: {
         var model = str(SysInfo.device).trim().toLowerCase()
@@ -213,6 +215,14 @@ Item {
         onTriggered: aboutPage.bannerIntroDone = true
     }
 
+    Timer {
+        id: bannerRevealTimer
+        interval: 60
+        repeat: false
+        running: !aboutPage.osBannerEnabled && !aboutPage.bannerRevealed
+        onTriggered: aboutPage.bannerRevealed = true
+    }
+
     readonly property var infoRows: {
         // Keep the required rows visible even when a release file does not
         // provide one of the optional fields. Previously the final filter
@@ -303,13 +313,17 @@ Item {
                 // seconds the lockup glides to the centre and scales into the
                 // resting VamoraOS banner, while the device identity fades
                 // away. With appearance.osbanner = 0 (default) the resting
-                // VamoraOS banner is shown immediately.
+                // VamoraOS banner is shown directly with a single fade-in when
+                // the app starts.
                 Rectangle {
                     id: bannerCard
                     Layout.fillWidth: true
                     height: 260
                     radius: 24
                     clip: true
+                    opacity: aboutPage.osBannerEnabled || aboutPage.bannerRevealed ? 1 : 0
+
+                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
 
                     readonly property real finalWordmarkWidth: Math.min(360, Math.max(120, aboutPage.width - 80))
                     readonly property real introWordmarkWidth: Math.max(96, Math.min(150, finalWordmarkWidth * 0.46))

@@ -2,7 +2,7 @@
 
 ## About Device banner
 
-- Optional manufacturer/device intro on the About Device banner, controlled by `appearance.osbanner` in VamoraSys (`0` = off, default; `1` = on; no GUI toggle). When off, the regular VamoraOS banner is shown immediately.
+- Optional manufacturer/device intro on the About Device banner, controlled by `appearance.osbanner` in VamoraSys (`0` = off, default; `1` = on; no GUI toggle). When off, the regular VamoraOS banner simply fades in once when Settings starts.
 - When enabled, the banner starts with a clean manufacturer mark (Dell, HP or Redmi) above the device name with the brand prefix removed (`Dell Latitude 5550` shows the Dell logo and `Latitude 5550`), plus a small VamoraOS lockup at the bottom for two seconds. The lockup then glides to the center and grows into the standard VamoraOS banner with its version caption.
 
 ## Device model detection
