@@ -1058,6 +1058,8 @@ impl OsInfo {
             let value = uname("-r", "Linux");
             if value == "Linux" { value } else { format!("Linux {value}") }
         };
+        let release_device = get(&["DEVICE"], "");
+        let device = resolve_device_model(Some(&release_device));
 
         Self {
             vmf_version: get(&["VMF_VERSION"], ""),
@@ -1072,7 +1074,7 @@ impl OsInfo {
             kernel,
             build_id: get(&["BUILD_ID"], ""),
             channel: get(&["CHANNEL"], ""),
-            device: get(&["DEVICE"], "Unknown Device"),
+            device,
             logo: get(&["LOGO"], ""),
             home_url: get(&["HOME_URL"], "https://vamora.vercel.app"),
             docs_url: get(&["DOCUMENTATION_URL"], "https://vamora.vercel.app/docs"),
@@ -1088,6 +1090,227 @@ impl OsInfo {
             environment: detect_environment(),
         }
     }
+}
+
+/// Uses an explicit DEVICE value from the release files when it is real,
+/// otherwise reads the machine model from firmware/device-tree. Release files
+/// usually omit DEVICE, so the runtime probe is the normal path.
+fn resolve_device_model(release_value: Option<&str>) -> String {
+    match release_value.map(str::trim).filter(|value| !is_placeholder_hardware(value)) {
+        Some(value) => value.to_string(),
+        None => detect_device_model().unwrap_or_else(|| "Unknown Device".to_string()),
+    }
+}
+
+fn detect_device_model() -> Option<String> {
+    detect_dmi_model(std::path::Path::new("/sys/class/dmi/id"))
+        .or_else(detect_device_tree_model)
+}
+
+fn detect_dmi_model(dmi: &std::path::Path) -> Option<String> {
+    let vendor = read_firmware_text(&dmi.join("sys_vendor"))
+        .and_then(|value| normalize_vendor(&value));
+    let product_name = read_firmware_text(&dmi.join("product_name"))
+        .filter(|value| !is_placeholder_hardware(value));
+    let product_version = read_firmware_text(&dmi.join("product_version"))
+        .filter(|value| !is_placeholder_hardware(value))
+        .filter(|value| !looks_like_hardware_revision(value));
+    let board_name = read_firmware_text(&dmi.join("board_name"))
+        .filter(|value| !is_placeholder_hardware(value));
+
+    let model = product_name.or(product_version).or(board_name)?;
+    Some(format_device_model(vendor.as_deref(), &model))
+}
+
+fn detect_device_tree_model() -> Option<String> {
+    for path in [
+        "/proc/device-tree/model",
+        "/sys/firmware/devicetree/base/model",
+    ] {
+        if let Some(model) = read_firmware_text(std::path::Path::new(path))
+            .filter(|value| !is_placeholder_hardware(value))
+        {
+            return Some(format_device_model(None, &model));
+        }
+    }
+    None
+}
+
+/// Sysfs DMI attributes and device-tree strings end with a newline or NUL.
+fn read_firmware_text(path: &std::path::Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let text = String::from_utf8_lossy(&bytes)
+        .trim_matches(|character: char| character == '\0' || character.is_whitespace())
+        .to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+fn is_placeholder_hardware(value: &str) -> bool {
+    let lower = value.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        ""
+            | "unknown"
+            | "unknown device"
+            | "none"
+            | "n/a"
+            | "na"
+            | "not specified"
+            | "not applicable"
+            | "not available"
+            | "system product name"
+            | "system manufacturer"
+            | "system version"
+            | "default string"
+            | "default"
+            | "to be filled by o.e.m."
+            | "to be filled by o.e.m"
+            | "to be filled by oem"
+            | "o.e.m."
+            | "oem"
+            | "type1productconfigid"
+            | "computer"
+            | "desktop"
+            | "laptop"
+            | "notebook"
+            | "server"
+    )
+}
+
+fn looks_like_hardware_revision(value: &str) -> bool {
+    let lower = value.trim().to_ascii_lowercase();
+    if lower.starts_with("rev") || lower.starts_with("version") {
+        return true;
+    }
+    let has_digit = lower.chars().any(|character| character.is_ascii_digit());
+    let has_space = lower.chars().any(char::is_whitespace);
+    has_digit && !has_space && lower.len() <= 6
+}
+
+fn normalize_vendor(vendor: &str) -> Option<String> {
+    if is_placeholder_hardware(vendor) {
+        return None;
+    }
+
+    let mut words: Vec<&str> = vendor.split_whitespace().collect();
+    while let Some(last) = words.last() {
+        let token = last
+            .trim_matches(|character: char| !character.is_alphanumeric())
+            .to_ascii_lowercase();
+        if matches!(
+            token.as_str(),
+            "inc"
+                | "incorporated"
+                | "corp"
+                | "corporation"
+                | "ltd"
+                | "limited"
+                | "llc"
+                | "co"
+                | "company"
+                | "plc"
+                | "gmbh"
+        ) {
+            words.pop();
+        } else {
+            break;
+        }
+    }
+
+    let cleaned = words
+        .join(" ")
+        .trim_matches(|character: char| {
+            character == ',' || character == '.' || character.is_whitespace()
+        })
+        .to_string();
+    if cleaned.is_empty() {
+        return None;
+    }
+
+    let key = cleaned
+        .chars()
+        .map(|character| {
+            if character.is_alphanumeric() {
+                character.to_ascii_lowercase()
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let mapped = match key.as_str() {
+        "dell" => Some("Dell"),
+        "hp" | "hewlett packard" => Some("HP"),
+        "lenovo" => Some("Lenovo"),
+        "asus" | "asustek" | "asustek computer" => Some("ASUS"),
+        "acer" => Some("Acer"),
+        "apple" => Some("Apple"),
+        "msi" | "micro star international" | "microstar international" => Some("MSI"),
+        "samsung" | "samsung electronics" => Some("Samsung"),
+        "toshiba" | "toshiba client solutions" => Some("Toshiba"),
+        "framework" => Some("Framework"),
+        "system76" => Some("System76"),
+        "razer" => Some("Razer"),
+        "microsoft" => Some("Microsoft"),
+        "google" => Some("Google"),
+        "huawei" => Some("Huawei"),
+        "xiaomi" => Some("Xiaomi"),
+        "gigabyte" | "gigabyte technology" => Some("Gigabyte"),
+        "asrock" => Some("ASRock"),
+        "intel" => Some("Intel"),
+        "nvidia" => Some("NVIDIA"),
+        "amd" | "advanced micro devices" => Some("AMD"),
+        "valve" => Some("Valve"),
+        "purism" => Some("Purism"),
+        "pine64" => Some("Pine64"),
+        _ => None,
+    };
+    if let Some(name) = mapped {
+        return Some(name.to_string());
+    }
+
+    let all_upper = cleaned
+        .chars()
+        .filter(|character| character.is_alphabetic())
+        .all(|character| character.is_uppercase());
+    if all_upper {
+        let titled = cleaned
+            .split_whitespace()
+            .map(|word| {
+                let mut chars = word.chars();
+                match chars.next() {
+                    Some(first) => {
+                        first.to_uppercase().collect::<String>() + &chars.as_str().to_lowercase()
+                    }
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        Some(titled)
+    } else {
+        Some(cleaned)
+    }
+}
+
+fn format_device_model(vendor: Option<&str>, model: &str) -> String {
+    let model = model.trim();
+    if let Some(vendor) = vendor.map(str::trim).filter(|value| !value.is_empty()) {
+        let model_lower = model.to_lowercase();
+        let vendor_lower = vendor.to_lowercase();
+        let already_has_vendor = model_lower == vendor_lower
+            || model_lower.starts_with(&format!("{vendor_lower} "))
+            || model_lower.starts_with(&format!("{vendor_lower}-"))
+            || model_lower.starts_with(&format!("{vendor_lower},"));
+        if already_has_vendor {
+            return model.to_string();
+        }
+        return format!("{vendor} {model}");
+    }
+    model.to_string()
 }
 
 /// Detects the running desktop environment (e.g. "GNOME", "KDE") from the
@@ -1147,4 +1370,122 @@ fn parse_kv_file(content: &str) -> std::collections::HashMap<String, String> {
         }
     }
     values
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+
+    struct DmiFixture(PathBuf);
+
+    impl DmiFixture {
+        fn new(files: &[(&str, &str)]) -> Self {
+            let dir = std::env::temp_dir().join(format!(
+                "vamora-settings-dmi-{}-{}",
+                std::process::id(),
+                NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            for (name, content) in files {
+                fs::write(dir.join(name), content).unwrap();
+            }
+            Self(dir)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for DmiFixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn detects_dell_latitude_from_dmi() {
+        let fixture = DmiFixture::new(&[
+            ("sys_vendor", "Dell Inc.\n"),
+            ("product_name", "Latitude 5550\n"),
+            ("product_version", "\n"),
+        ]);
+        assert_eq!(
+            detect_dmi_model(fixture.path()).as_deref(),
+            Some("Dell Latitude 5550")
+        );
+    }
+
+    #[test]
+    fn does_not_repeat_vendor_already_in_product_name() {
+        let fixture = DmiFixture::new(&[
+            ("sys_vendor", "Dell Inc.\n"),
+            ("product_name", "Dell Latitude 5550\n"),
+        ]);
+        assert_eq!(
+            detect_dmi_model(fixture.path()).as_deref(),
+            Some("Dell Latitude 5550")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_board_name_when_product_name_is_placeholder() {
+        let fixture = DmiFixture::new(&[
+            ("sys_vendor", "ASUSTeK COMPUTER INC.\n"),
+            ("product_name", "System Product Name\n"),
+            ("product_version", "1.0\n"),
+            ("board_name", "ROG STRIX B650E-F GAMING WIFI\n"),
+        ]);
+        assert_eq!(
+            detect_dmi_model(fixture.path()).as_deref(),
+            Some("ASUS ROG STRIX B650E-F GAMING WIFI")
+        );
+    }
+
+    #[test]
+    fn ignores_all_placeholder_dmi_values() {
+        let fixture = DmiFixture::new(&[
+            ("sys_vendor", "To Be Filled By O.E.M.\n"),
+            ("product_name", "To Be Filled By O.E.M.\n"),
+            ("product_version", "Default string\n"),
+            ("board_name", "Default string\n"),
+        ]);
+        assert_eq!(detect_dmi_model(fixture.path()), None);
+    }
+
+    #[test]
+    fn strips_nul_from_device_tree_model() {
+        let fixture = DmiFixture::new(&[("model", "Purism Librem 5\0")]);
+        assert_eq!(
+            read_firmware_text(&fixture.path().join("model")).as_deref(),
+            Some("Purism Librem 5")
+        );
+    }
+
+    #[test]
+    fn explicit_release_device_is_used_when_not_placeholder() {
+        assert_eq!(resolve_device_model(Some("Custom Device")), "Custom Device");
+        assert_eq!(
+            resolve_device_model(Some("Unknown Device")),
+            detect_device_model().unwrap_or_else(|| "Unknown Device".to_string())
+        );
+    }
+
+    #[test]
+    fn reports_this_hosts_model_when_dmi_is_readable() {
+        if !Path::new("/sys/class/dmi/id").exists() {
+            return;
+        }
+        let Some(model) = detect_device_model() else {
+            return;
+        };
+        println!("Detected device model: {model}");
+        assert!(!is_placeholder_hardware(&model));
+    }
 }

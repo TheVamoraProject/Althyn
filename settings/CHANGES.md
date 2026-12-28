@@ -1,5 +1,11 @@
 # Vamora Settings refresh
 
+## Device model detection
+
+- About Device now reads the hardware model from DMI (`/sys/class/dmi/id`) or device-tree instead of showing "Unknown Device" when the release files omit `DEVICE`.
+- Vendor names are normalized and de-duplicated, so a Dell machine reports `Dell Latitude 5550` rather than a bare product name or a repeated vendor.
+- Placeholder firmware strings such as "System Product Name" and "To Be Filled By O.E.M." are ignored, with a fallback to the board name when needed.
+
 ## UI
 
 - Reworked the shell palette to use Vamora's zinc surfaces, true-black dark mode, softer 24px cards, and light-blue accent states.
