@@ -234,12 +234,15 @@ pub struct WmLook {
     /// The navigation bar is up (monocle).
     pub nav: bool,
     pub icon_radius: u32,
+    /// Locked or screen off (`Some(true)`): only the lock screen is drawn.
+    pub hidden: Option<bool>,
 }
 
 impl WmLook {
     pub fn new(config: &crate::config::Config, overview: &crate::shell::Overview, layout_mode: crate::config::WmMode) -> Self {
         let overview_t = overview.progress(crate::launch::clock(), config.animations);
         Self {
+            hidden: None,
             only_top: layout_mode == crate::config::WmMode::Monocle && overview_t == 0.0,
             monocle: layout_mode == crate::config::WmMode::Monocle,
             floating: layout_mode == crate::config::WmMode::Stacking,
@@ -433,6 +436,7 @@ smithay::backend::renderer::element::render_elements! {
     AnimatedFrame=RescaleRenderElement<PixelShaderElement>,
     CropWindow=CropRenderElement<RescaleRenderElement<RoundedSurfaceElement>>,
     CropTitle=CropRenderElement<RescaleRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>>,
+    Solid=smithay::backend::renderer::element::solid::SolidColorRenderElement,
     CropFrame=CropRenderElement<RescaleRenderElement<PixelShaderElement>>,
     Blur=crate::blur::BlurElement,
     Strip=crate::navigation::StripElement,
@@ -579,6 +583,47 @@ fn view_transform(
     (Point::from((o.0.round() as i32, o.1.round() as i32)), s)
 }
 
+/// Locked or screen off: the lock app's surfaces over solid black, nothing else.
+fn lock_elements(
+    renderer: &mut GlesRenderer,
+    output: &Output,
+    size: smithay::utils::Size<i32, Logical>,
+    scale: Scale<f64>,
+    screen_off: bool,
+) -> Vec<SceneElement> {
+    use smithay::backend::renderer::element::{Id, solid::SolidColorRenderElement, surface::render_elements_from_surface_tree};
+    use smithay::backend::renderer::utils::CommitCounter;
+    static BLACK: std::sync::OnceLock<Id> = std::sync::OnceLock::new();
+
+    let mut out: Vec<SceneElement> = Vec::new();
+    if !screen_off {
+        let map = layer_map_for_output(output);
+        for layer in map.layers().rev().filter(|l| crate::lock::is_lock_surface(l)) {
+            let Some(geo) = map.layer_geometry(layer) else { continue };
+            out.extend(
+                render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
+                    renderer,
+                    layer.wl_surface(),
+                    geo.loc.to_f64().to_physical(scale).to_i32_round(),
+                    scale,
+                    1.0,
+                    Kind::Unspecified,
+                )
+                .into_iter()
+                .map(SceneElement::Surface),
+            );
+        }
+    }
+    out.push(SceneElement::Solid(SolidColorRenderElement::new(
+        BLACK.get_or_init(Id::new).clone(),
+        Rectangle::from_size(size.to_f64().to_physical(scale).to_i32_round()),
+        CommitCounter::default(),
+        [0.0, 0.0, 0.0, 1.0],
+        Kind::Unspecified,
+    )));
+    out
+}
+
 /// Layer surfaces and windows of one output, front to back.
 pub fn scene_elements(
     renderer: &mut GlesRenderer,
@@ -591,6 +636,9 @@ pub fn scene_elements(
         return Vec::new();
     };
     let scale = Scale::from(output.current_scale().fractional_scale());
+    if let Some(screen_off) = look.hidden {
+        return lock_elements(renderer, output, output_geo.size, scale, screen_off);
+    }
     let program = rounded_program(renderer);
     let frame_prog = frame_program(renderer);
     crate::launch::tick();

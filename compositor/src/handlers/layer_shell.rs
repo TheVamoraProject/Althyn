@@ -44,8 +44,10 @@ impl WlrLayerShellHandler for State {
         };
         debug!(%namespace, ?layer, output = %output.name(), "new layer surface");
 
+        let layer_surface = LayerSurface::new(surface, namespace);
+        self.lock_claim(&layer_surface);
         let mut map = layer_map_for_output(&output);
-        if let Err(err) = map.map_layer(&LayerSurface::new(surface, namespace)) {
+        if let Err(err) = map.map_layer(&layer_surface) {
             warn!("could not map layer surface: {err}");
         }
     }

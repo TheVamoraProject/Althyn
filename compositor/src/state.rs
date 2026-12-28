@@ -21,6 +21,7 @@ use smithay::{
         cursor_shape::CursorShapeManagerState,
         pointer_gestures::PointerGesturesState,
         dmabuf::DmabufState,
+        idle_inhibit::IdleInhibitManagerState,
         foreign_toplevel_list::ForeignToplevelListState,
         image_capture_source::{ImageCaptureSourceState, OutputCaptureSourceState},
         image_copy_capture::ImageCopyCaptureState,
@@ -95,6 +96,7 @@ pub struct State {
     pub overview: crate::shell::Overview,
     /// Horizontal travel of a running 4-finger swipe (desktop switch).
     pub swipe: Option<f64>,
+    pub lock: crate::lock::Lock,
     pub next_seq: u64,
     /// Counts focus changes; the window with the highest `focus_seq` is the main one.
     pub focus_counter: u64,
@@ -207,6 +209,8 @@ impl State {
         let fractional_scale_state = FractionalScaleManagerState::new::<Self>(&dh);
         let cursor_shape_state = CursorShapeManagerState::new::<Self>(&dh);
         let pointer_gestures_state = PointerGesturesState::new::<Self>(&dh);
+        // lets video players keep the screen on (the global outlives this handle)
+        IdleInhibitManagerState::new::<Self>(&dh);
         let xdg_activation_state = XdgActivationState::new::<Self>(&dh);
         let foreign_toplevel_list = ForeignToplevelListState::new::<Self>(&dh);
         let xwayland_shell_state = smithay::wayland::xwayland_shell::XWaylandShellState::new::<Self>(&dh);
@@ -308,6 +312,7 @@ impl State {
                 m => m,
             },
             swipe: None,
+            lock: crate::lock::Lock::new(),
             overview: crate::shell::Overview {
                 // a stored "recents" is left over from last session: start on the home screen
                 open: config_mode == config::WmMode::Overview,

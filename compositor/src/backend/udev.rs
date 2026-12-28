@@ -93,6 +93,7 @@ const CLEAR_COLOR: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// How long to wait before looking for damage again when a repaint found none.
 const IDLE_REPAINT: Duration = Duration::from_millis(16);
+const BLANK_POLL: Duration = Duration::from_millis(100);
 
 type Compositor =
     DrmCompositor<GbmAllocator<DrmDeviceFd>, GbmFramebufferExporter<DrmDeviceFd>, (), DrmDeviceFd>;
@@ -114,6 +115,8 @@ struct Surface {
     frame_pending: bool,
     /// A repaint timer is already registered.
     render_scheduled: bool,
+    /// Switched off by the lock screen.
+    blanked: bool,
 }
 
 /// One opened DRM device.
@@ -607,6 +610,7 @@ impl State {
                     compositor,
                     frame_pending: false,
                     render_scheduled: false,
+                    blanked: false,
                 },
             );
         }
@@ -778,6 +782,7 @@ impl State {
                 layout_mode,
                 capture,
                 start_time,
+                lock,
                 ..
             } = self;
             let Backend::Udev(data) = backend else { return };
@@ -798,6 +803,27 @@ impl State {
             let Some(surface) = device.surfaces.get_mut(&crtc) else {
                 return;
             };
+            if lock.screen_off {
+                if !surface.blanked {
+                    match surface.compositor.clear() {
+                        Ok(()) => {
+                            surface.blanked = true;
+                            surface.frame_pending = false;
+                        }
+                        Err(err) => warn!("could not switch the screen off: {err}"),
+                    }
+                }
+                if surface.blanked {
+                    self.udev_schedule(node, crtc, BLANK_POLL);
+                    return;
+                }
+            } else if surface.blanked {
+                surface.blanked = false;
+                if let Err(err) = surface.compositor.reset_state() {
+                    warn!("could not switch the screen back on: {err}");
+                }
+                surface.compositor.reset_buffers();
+            }
             if surface.frame_pending {
                 return; // the vblank handler will call us
             }
@@ -875,7 +901,8 @@ impl State {
                 }
             }
 
-            let look = crate::render::WmLook::new(config, overview, *layout_mode);
+            let mut look = crate::render::WmLook::new(config, overview, *layout_mode);
+            look.hidden = (lock.locked || lock.screen_off).then_some(lock.screen_off);
             elements.extend(
                 crate::render::scene_elements(renderer, space, &output, &look)
                     .into_iter()

@@ -85,6 +85,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "althyn-lock"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+]
+
+[[package]]
 name = "althyn-power"
 version = "0.1.0"
 dependencies = [

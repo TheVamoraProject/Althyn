@@ -46,6 +46,15 @@ udev = [
     "smithay/renderer_multi",
 ]
 
+# Droidian phones: hwcomposer through libhybris (see src/backend/hwc.rs).
+hwc = [
+    "smithay/backend_egl",
+    "smithay/backend_libinput",
+    "smithay/backend_session_libseat",
+    "smithay/renderer_gl",
+    "smithay/use_system_lib",
+]
+
 [dependencies.smithay]
 git = "https://github.com/Smithay/smithay"
 rev = "65aa86fa5236e41775c313408102a5d5c2d1e2ca"

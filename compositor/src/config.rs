@@ -149,12 +149,17 @@ pub struct Config {
     /// `appearance.theme == "dark"`: the window frame turns dark.
     pub dark_theme: bool,
     pub keyboard: KeyboardConfig,
+    /// `lockscreen.idle_seconds` and `lockscreen.screen_off_seconds` (0 = never).
+    pub lock_idle: u64,
+    pub lock_screen_off: u64,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             focus_mode: FocusMode::Click,
+            lock_idle: 300,
+            lock_screen_off: 30,
             animations: true,
             display_scale_120: 120,
             transparency: false,
@@ -234,6 +239,8 @@ impl Config {
         };
 
         Config {
+            lock_idle: get_setting("lockscreen.idle_seconds").and_then(|v| v.parse().ok()).unwrap_or(d.lock_idle),
+            lock_screen_off: get_setting("lockscreen.screen_off_seconds").and_then(|v| v.parse().ok()).unwrap_or(d.lock_screen_off),
             focus_mode,
             animations: parse_bool(get_setting("wm.animations"), d.animations),
             display_scale_120: get_setting("display.scale")

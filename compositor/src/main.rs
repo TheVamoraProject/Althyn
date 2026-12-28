@@ -21,6 +21,7 @@ mod render;
 mod titlebar;
 mod launch;
 mod layout;
+mod lock;
 mod navigation;
 mod notify;
 mod notify_icons;
@@ -56,6 +57,7 @@ Set RUST_LOG (e.g. RUST_LOG=debug) for more logging.";
 enum BackendKind {
     Winit,
     Udev,
+    Hwc,
 }
 
 struct Args {
@@ -91,9 +93,10 @@ fn parse_args() -> Result<Args, String> {
                 args.backend = Some(match it.next().as_deref() {
                     Some("winit") => BackendKind::Winit,
                     Some("udev") => BackendKind::Udev,
+                    Some("hwc") => BackendKind::Hwc,
                     other => {
                         return Err(format!(
-                            "unknown backend {other:?} (expected winit or udev)"
+                            "unknown backend {other:?} (expected winit, udev or hwc)"
                         ));
                     }
                 });
@@ -134,12 +137,25 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some();
     let kind = args.backend.unwrap_or(if nested {
         BackendKind::Winit
+    } else if cfg!(feature = "hwc") && std::path::Path::new("/var/lib/lxc/android").exists() {
+        // Droidian (Halium): the screen belongs to Android's hwcomposer.
+        BackendKind::Hwc
     } else {
         BackendKind::Udev
     });
 
     let mut state = match kind {
         BackendKind::Winit => backend::winit::init(&mut event_loop, display, args.size)?,
+        BackendKind::Hwc => {
+            #[cfg(feature = "hwc")]
+            {
+                backend::hwc::init(&mut event_loop, display)?
+            }
+            #[cfg(not(feature = "hwc"))]
+            {
+                return Err("this build has no hwc backend (rebuild with --features hwc)".into());
+            }
+        }
         BackendKind::Udev => {
             #[cfg(feature = "udev")]
             {
@@ -162,6 +178,10 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
         std::env::set_var("XDG_SESSION_TYPE", "wayland");
         std::env::set_var("XDG_CURRENT_DESKTOP", "Vamora");
+        // we use libhybris' hwcomposer platform, our apps are Wayland clients of us
+        if state.backend.name() == "hwc" {
+            std::env::set_var("EGL_PLATFORM", "wayland");
+        }
         match xdisplay {
             Some(n) => std::env::set_var("DISPLAY", format!(":{n}")),
             // no XWayland: do not leave the host's display (nested runs) pointing at it
@@ -185,6 +205,9 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             Err(err) => warn!(%cmd, "could not launch the startup command: {err}"),
         }
     }
+
+    let real_session = state.backend.name() != "winit";
+    lock::init(&mut state, &event_loop.handle(), real_session);
 
     // Send queued events (input above all) to apps as soon as they're handled,
     // instead of holding them until the next repaint.

@@ -44,6 +44,33 @@ fn pinch_speed() -> f64 {
 
 impl State {
     pub fn process_input_event<I: InputBackend>(&mut self, event: InputEvent<I>) {
+        // Power key (evdev 116, xkb 124): lock + screen off, or wake.
+        if let InputEvent::Keyboard { event: key } = &event
+            && key.key_code().raw() == 124
+        {
+            if key.state() == KeyState::Pressed {
+                self.power_key();
+            }
+            return;
+        }
+        let user_input = !matches!(event, InputEvent::DeviceAdded { .. } | InputEvent::DeviceRemoved { .. });
+        // Touches never wake the screen (think pockets): use the power key.
+        if self.lock.screen_off
+            && matches!(
+                event,
+                InputEvent::TouchDown { .. }
+                    | InputEvent::TouchMotion { .. }
+                    | InputEvent::TouchUp { .. }
+                    | InputEvent::TouchCancel { .. }
+                    | InputEvent::TouchFrame { .. }
+            )
+        {
+            return;
+        }
+        // the press that wakes the screen is not passed on
+        if user_input && self.lock_activity() {
+            return;
+        }
         match event {
             InputEvent::Keyboard { event } => self.on_keyboard::<I>(event),
             InputEvent::PointerMotion { event } => self.on_pointer_motion::<I>(event),
@@ -58,7 +85,7 @@ impl State {
             // Touchpad gestures: 4-finger swipes switch desktops, everything else
             // (pinch to zoom, other swipes, holds) goes to the app under the pointer.
             InputEvent::GestureSwipeBegin { event } => {
-                if event.fingers() == 4 {
+                if event.fingers() == 4 && !self.lock.locked {
                     self.swipe = Some(0.0);
                 } else if let Some(pointer) = self.seat.get_pointer() {
                     let e = GestureSwipeBeginEvent {
@@ -174,6 +201,25 @@ impl State {
         // kernel-style VT switches (Ctrl+Alt+F1..F12), meaningless on a nested
         // window but essential on real hardware. Everything else goes to the
         // focused client.
+        if self.lock.locked {
+            // Everything goes to the lock screen; only VT switching stays.
+            self.lock_focus();
+            let vt = keyboard.input::<u32, _>(self, event.key_code(), key_state, serial, time, |_, _, handle| {
+                let sym = handle.modified_sym().raw();
+                if key_state == KeyState::Pressed
+                    && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym)
+                {
+                    FilterResult::Intercept(sym - keysyms::KEY_XF86Switch_VT_1 + 1)
+                } else {
+                    FilterResult::Forward
+                }
+            });
+            if let Some(vt) = vt {
+                self.backend.switch_vt(vt as i32);
+            }
+            return;
+        }
+        let mut lock_shortcut = false;
         let overview_open = self.overview.open;
         let prompt_open = crate::capture::prompt_open();
         let vt = keyboard.input::<u32, _>(
@@ -203,6 +249,13 @@ impl State {
                         return FilterResult::Intercept(if modifiers.shift { WS_CARRY } else { WS_PLAIN } .wrapping_add_signed(step));
                     }
                 }
+                if key_state == KeyState::Pressed
+                    && modifiers.logo && !modifiers.ctrl && !modifiers.alt
+                    && matches!(sym, keysyms::KEY_l | keysyms::KEY_L)
+                {
+                    lock_shortcut = true;
+                    return FilterResult::Intercept(0);
+                }
                 if crate::hotkeys::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt, modifiers.logo) {
                     return FilterResult::Intercept(0);
                 }
@@ -218,6 +271,10 @@ impl State {
                 }
             },
         );
+        if lock_shortcut {
+            self.lock_screen();
+            return;
+        }
         if vt == Some(u32::MAX - 1) {
             self.capture_answer(false);
             return;
@@ -277,6 +334,10 @@ impl State {
         let Some(pointer) = self.seat.get_pointer() else {
             return;
         };
+        if self.lock.locked {
+            self.lock_pointer_motion(pos, time);
+            return;
+        }
         self.nav_motion(pos, None);
         let serial = SERIAL_COUNTER.next_serial();
         let under = self.surface_under(pos);
@@ -371,6 +432,18 @@ impl State {
         };
         let serial = SERIAL_COUNTER.next_serial();
         let button_state = event.state();
+
+        if self.lock.locked {
+            let event = ButtonEvent {
+                button: event.button_code(),
+                state: button_state,
+                serial,
+                time: Event::<I>::time(&event),
+            };
+            pointer.button(self, &event);
+            pointer.frame(self);
+            return;
+        }
 
         // Screen-capture permission card: modal, only its two buttons do anything.
         if button_state == ButtonState::Pressed && crate::capture::prompt_open() {
@@ -522,15 +595,17 @@ impl State {
             return;
         };
 
-        if crate::capture::prompt_open() {
+        if !self.lock.locked && crate::capture::prompt_open() {
             self.capture_prompt_press(location);
             return;
         }
-        if self.nav_press(location, Some(i32::from(event.slot()) as u32)) {
+        if !self.lock.locked && self.nav_press(location, Some(i32::from(event.slot()) as u32)) {
             return;
         }
         let serial = SERIAL_COUNTER.next_serial();
-        self.focus_under(location);
+        if !self.lock.locked {
+            self.focus_under(location);
+        }
         let under = self.surface_under(location);
         touch.down(
             self,

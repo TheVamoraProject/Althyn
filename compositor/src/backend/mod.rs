@@ -13,11 +13,15 @@ use smithay::{
 #[cfg(feature = "udev")]
 pub mod udev;
 pub mod winit;
+#[cfg(feature = "hwc")]
+pub mod hwc;
 
 pub enum Backend {
     Winit(Box<winit::WinitData>),
     #[cfg(feature = "udev")]
     Udev(Box<udev::UdevData>),
+    #[cfg(feature = "hwc")]
+    Hwc(Box<hwc::HwcData>),
 }
 
 impl Backend {
@@ -26,6 +30,8 @@ impl Backend {
             Backend::Winit(_) => "winit",
             #[cfg(feature = "udev")]
             Backend::Udev(_) => "udev",
+            #[cfg(feature = "hwc")]
+            Backend::Hwc(_) => "hwc",
         }
     }
 
@@ -36,6 +42,9 @@ impl Backend {
             Backend::Winit(data) => data.import_dmabuf(&dmabuf),
             #[cfg(feature = "udev")]
             Backend::Udev(data) => data.import_dmabuf(global, dmabuf),
+            // no linux-dmabuf global there: clients use android_wlegl
+            #[cfg(feature = "hwc")]
+            Backend::Hwc(_) => false,
         }
     }
 
@@ -46,6 +55,8 @@ impl Backend {
             Backend::Winit(_) => {}
             #[cfg(feature = "udev")]
             Backend::Udev(data) => data.early_import(surface),
+            #[cfg(feature = "hwc")]
+            Backend::Hwc(_) => {}
         }
     }
 
@@ -56,6 +67,8 @@ impl Backend {
             Backend::Winit(_) => {}
             #[cfg(feature = "udev")]
             Backend::Udev(data) => data.switch_vt(vt),
+            #[cfg(feature = "hwc")]
+            Backend::Hwc(_) => {}
         }
     }
 }

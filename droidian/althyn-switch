@@ -1,0 +1,16 @@
+#!/bin/sh
+# Switch between Phosh and Althyn on Droidian.
+#   althyn-switch althyn     now; logout or reboot returns to Phosh
+#   althyn-switch phosh      back to Phosh
+#   althyn-switch default    also boot into Althyn from now on
+#   althyn-switch undefault  boot into Phosh again
+set -eu
+[ "$(id -u)" -eq 0 ] || exec pkexec "$(readlink -f "$0")" "$@"
+case "${1:-}" in
+  # --no-block: the terminal asking for this dies with Phosh
+  althyn) systemctl --no-block start althyn.service ;;
+  phosh) systemctl --no-block stop althyn.service && systemctl --no-block start phosh.service ;;
+  default) systemctl disable phosh.service && systemctl enable althyn.service ;;
+  undefault) systemctl disable althyn.service && systemctl enable phosh.service ;;
+  *) echo "usage: althyn-switch althyn|phosh|default|undefault" >&2; exit 2 ;;
+esac

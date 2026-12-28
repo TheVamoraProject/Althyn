@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Switch to Althyn
+Comment=Leave Phosh and start Althyn
+Exec=/usr/local/bin/althyn-switch althyn
+Icon=system-switch-user
+Categories=System;

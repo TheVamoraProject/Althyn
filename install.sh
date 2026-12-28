@@ -53,7 +53,7 @@ set -euo pipefail
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
-BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-setup)
+BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-setup althyn-lock)
 # Names used before the rename; removed from the install destination.
 LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu vamora-statusbar vamora-welcome vamora-compositor)
 
@@ -382,11 +382,18 @@ if [ "$WITH_COMPOSITOR" -eq 1 ]; then
     missing="$(compositor_missing_libs)"
     if [ -n "$missing" ]; then
       warn "the compositor needs these development libraries, not found: $missing"
-      note "Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libgbm-dev libdrm-dev libegl-dev libgles-dev xwayland"
+      note "Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libpam0g-dev libgbm-dev libdrm-dev libegl-dev libgles-dev xwayland"
       die "install them, or run with --no-compositor (only the X11 session will work then)."
     fi
-    info "building the compositor (cargo build --release --features udev)"
-    ( cd "$COMPOSITOR_DIR" && run cargo build --release --features udev )
+    features=udev
+    # Droidian: add the hwcomposer backend (needs the libhybris dev packages)
+    if [ -d /var/lib/lxc/android ]; then
+      pkg-config --exists android-headers hwcomposer-egl libhwc2 \
+        || die "Droidian: run: sudo apt install android-headers-30 libhybris-dev"
+      features=udev,hwc
+    fi
+    info "building the compositor (cargo build --release --features $features)"
+    ( cd "$COMPOSITOR_DIR" && run cargo build --release --features "$features" )
   fi
   if [ "$DRY_RUN" -eq 0 ] && [ ! -x "$COMPOSITOR_DIR/target/release/$COMPOSITOR_BIN" ]; then
     die "compositor/target/release/$COMPOSITOR_BIN is missing — build it first (drop --skip-build)."
@@ -440,6 +447,23 @@ if [ -x "$CALC_BUILT" ]; then
   put "$CALC_BUILT" "/usr/local/bin/althyn-calc" 755
 else
   note "Althyn Calculator is not built ($CALC_BUILT missing); install it from its own repository if you want the calculator key to launch it."
+fi
+# lock screen: check the password like a normal login
+put "lock/pam/althyn-lock" "/etc/pam.d/althyn-lock" 644
+# fingerprint unlock, if fprintd's PAM module is installed
+if ls /usr/lib/security/pam_fprintd.so /usr/lib/*/security/pam_fprintd.so /lib/*/security/pam_fprintd.so >/dev/null 2>&1; then
+  info "fprintd found: enabling fingerprint unlock on the lock screen"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    printf '#%%PAM-1.0\nauth required pam_fprintd.so max-tries=5 timeout=30\naccount required pam_permit.so\n' | $SUDO tee "$DESTROOT/etc/pam.d/althyn-lock-finger" >/dev/null
+  fi
+fi
+# face unlock: reuse the Howdy module line this system already has
+howdy="$(grep -rhE '^auth.*(pam_howdy\.so|pam_python\.so.*howdy)' /etc/pam.d/common-auth /etc/pam.d/sudo 2>/dev/null | head -n1 | grep -oE '[^[:space:]]*(pam_howdy|pam_python)\.so.*' || true)"
+if [ -n "$howdy" ]; then
+  info "Howdy found: enabling face unlock on the lock screen"
+  if [ "$DRY_RUN" -eq 0 ]; then
+    printf '#%%PAM-1.0\nauth required %s\naccount required pam_permit.so\n' "$howdy" | $SUDO tee "$DESTROOT/etc/pam.d/althyn-lock-face" >/dev/null
+  fi
 fi
 put "runner/althyn" "/usr/local/bin/althyn" 755
 put "runner/althyn-startmenu" "/usr/local/bin/althyn-startmenu" 755

@@ -849,6 +849,9 @@ impl State {
         &self,
         pos: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        if self.lock.locked {
+            return self.lock_surface_under(pos);
+        }
         let output = self.space.outputs().find(|o| {
             self.space
                 .output_geometry(o)

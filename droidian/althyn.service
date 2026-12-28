@@ -1,0 +1,30 @@
+[Unit]
+Description=Althyn session
+Conflicts=phosh.service
+After=lxc@android.service phosh.service systemd-user-sessions.service
+
+[Service]
+User=@USER@
+PAMName=login
+TTYPath=/dev/tty7
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty7
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland
+# The composer takes one client per process lifetime, so restart it. Killed
+# rather than `systemctl restart`, which can pull Phosh back in.
+ExecStartPre=+-/usr/bin/pkill -f graphics.composer
+ExecStartPre=+/bin/sleep 4
+ExecStartPre=+-/bin/chvt 7
+ExecStart=/usr/local/bin/althyn
+# logout, crash or switch: give the screen back to Phosh
+ExecStopPost=+-/usr/bin/pkill -f graphics.composer
+ExecStopPost=+/bin/sleep 4
+ExecStopPost=+-/bin/systemctl --no-block start phosh.service
+
+[Install]
+WantedBy=graphical.target

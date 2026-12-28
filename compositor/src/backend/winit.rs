@@ -194,7 +194,8 @@ impl State {
             return;
         };
         let output = data.output.clone();
-        let look = crate::render::WmLook::new(&self.config, &self.overview, self.layout_mode);
+        let mut look = crate::render::WmLook::new(&self.config, &self.overview, self.layout_mode);
+        look.hidden = (self.lock.locked || self.lock.screen_off).then_some(self.lock.screen_off);
         let size = data.backend.window_size();
         if size.w == 0 || size.h == 0 {
             return;

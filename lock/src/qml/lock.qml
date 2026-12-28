@@ -1,0 +1,292 @@
+import QtQuick
+import QtQuick.Window
+import Qt5Compat.GraphicalEffects
+import org.kde.layershell 1.0 as LayerShell
+import lib.vamora.althyn.lock
+
+// Two pages: the clock (name and picture at the bottom), and, after a swipe up,
+// unlocking: face and fingerprint start scanning, the password always works.
+Item {
+    id: root
+    property bool open: false
+    property string password: ""
+    property string error: ""
+    property bool shift: false
+    property bool symbols: false
+    readonly property color accent: auth.accent()
+    readonly property string name: auth.user()
+
+    Auth {
+        id: auth
+        onFailed: { root.password = ""; root.error = "Wrong password" }
+    }
+
+    function scan() { auth.scanFace(); auth.scanFinger() }
+    function reveal() {
+        idle.restart()
+        if (open) return
+        open = true
+        scan()
+    }
+    function close() { open = false; password = ""; error = "" }
+    function type(t) { reveal(); if (!auth.busy) { password += t; error = "" } }
+    function erase() { idle.restart(); if (!auth.busy) password = password.slice(0, -1) }
+    function submit() { idle.restart(); if (password.length) auth.submit(password); else scan() }
+
+    // back to the clock when nothing happens
+    Timer { id: idle; interval: 25000; running: root.open; onTriggered: root.close() }
+
+    Instantiator {
+        model: Qt.application.screens
+        delegate: Window {
+            id: win
+            required property var modelData
+            screen: modelData
+            visible: true
+            color: "black"
+            width: modelData.width
+            height: modelData.height
+
+            LayerShell.Window.scope: "vamora-lock"
+            LayerShell.Window.layer: LayerShell.Window.LayerOverlay
+            LayerShell.Window.anchors: LayerShell.Window.AnchorTop | LayerShell.Window.AnchorBottom
+                | LayerShell.Window.AnchorLeft | LayerShell.Window.AnchorRight
+            LayerShell.Window.keyboardInteractivity: LayerShell.Window.KeyboardInteractivityExclusive
+            LayerShell.Window.exclusionZone: -1
+
+            property date now: new Date()
+            property bool osk: height > width
+            property real lift: 0
+            Timer { interval: 1000; running: true; repeat: true; onTriggered: win.now = new Date() }
+
+            Image {
+                anchors.fill: parent
+                source: auth.wallpaper()
+                fillMode: Image.PreserveAspectCrop
+                layer.enabled: root.open
+                layer.effect: FastBlur { radius: 56 }
+            }
+            Rectangle {
+                anchors.fill: parent
+                color: "black"
+                opacity: root.open ? 0.5 : 0.2
+                Behavior on opacity { NumberAnimation { duration: 220 } }
+            }
+
+            Item {
+                anchors.fill: parent
+                focus: true
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Escape) root.close()
+                    else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.open ? root.submit() : root.reveal()
+                    else if (event.key === Qt.Key_Backspace) root.erase()
+                    else if (event.text.length && event.text > " ") root.type(event.text)
+                    else root.reveal()
+                    event.accepted = true
+                }
+
+                // swipe up (or a mouse click) to unlock
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !root.open
+                    property real from: 0
+                    onPressed: mouse => from = mouse.y
+                    onPositionChanged: mouse => win.lift = Math.max(0, from - mouse.y)
+                    onReleased: { if (win.lift > 80) root.reveal(); win.lift = 0 }
+                    onCanceled: win.lift = 0
+                }
+                TapHandler {
+                    enabled: !root.open
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onTapped: root.reveal()
+                }
+
+                // ── clock page ──
+                Item {
+                    width: parent.width
+                    height: parent.height
+                    y: -win.lift * 0.6
+                    opacity: root.open ? 0 : Math.max(0, 1 - win.lift / 300)
+                    visible: opacity > 0
+                    Behavior on y { enabled: win.lift === 0; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+
+                    Column {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: parent.height * 0.14
+                        spacing: 4
+                        Label { text: Qt.formatDate(win.now, "dddd, d MMMM"); font.pixelSize: 19 }
+                        Label { text: Qt.formatTime(win.now, "hh:mm"); font.pixelSize: 96; font.weight: Font.DemiBold }
+                    }
+                    Column {
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 28 }
+                        spacing: 10
+                        Avatar { size: 64; anchors.horizontalCenter: parent.horizontalCenter }
+                        Label { text: root.name; font.pixelSize: 17 }
+                        Label { text: "Swipe up to unlock"; font.pixelSize: 13; opacity: 0.65 }
+                    }
+                }
+
+                // ── unlock page ──
+                Column {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: win.height * (win.osk ? 0.09 : 0.24) + (root.open ? 0 : 60)
+                    opacity: root.open ? 1 : 0
+                    visible: opacity > 0
+                    spacing: 14
+                    Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 180 } }
+
+                    Avatar { size: 96; anchors.horizontalCenter: parent.horizontalCenter }
+                    Label { text: root.name; font.pixelSize: 20 }
+
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(300, win.width - 48)
+                        height: 48
+                        radius: 24
+                        color: "#40000000"
+                        border { width: 1; color: root.error ? "#ff6b6b" : "#50ffffff" }
+
+                        Text {
+                            anchors.centerIn: parent
+                            width: parent.width - 100
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideLeft
+                            text: auth.busy ? "Checking…" : root.password.length ? "●".repeat(root.password.length)
+                                : root.error || "Password"
+                            color: root.password.length ? "white" : "#aaffffff"
+                            font { family: "Instrument Sans"; pixelSize: 15 }
+                        }
+                        Rectangle {
+                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                            width: 36; height: 36; radius: 18
+                            color: root.accent
+                            Text { anchors.centerIn: parent; text: "→"; color: "white"; font.pixelSize: 18 }
+                            TapHandler { onTapped: root.submit() }
+                        }
+                        Text {
+                            anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
+                            text: "⌨"
+                            color: "white"
+                            font.pixelSize: 20
+                            TapHandler { margin: 10; onTapped: win.osk = !win.osk }
+                        }
+                    }
+
+                    // face / fingerprint state; tap one to try again
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 10
+                        Chip {
+                            visible: auth.hasFace()
+                            active: auth.scanning
+                            text: auth.scanning ? "Looking for you…" : "Retry face"
+                            onHit: { idle.restart(); auth.scanFace() }
+                        }
+                        Chip {
+                            visible: auth.hasFinger()
+                            active: auth.touching
+                            text: auth.touching ? "Touch the sensor" : "Retry fingerprint"
+                            onHit: { idle.restart(); auth.scanFinger() }
+                        }
+                    }
+                }
+
+                Column {
+                    id: keyboard
+                    visible: root.open && win.osk
+                    anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16 }
+                    spacing: 8
+                    readonly property real unit: Math.min(56, (win.width - 8) / 10)
+
+                    Repeater {
+                        model: root.symbols
+                            ? ["1234567890", "@#$_&-+()/", "*\"':;!?=%", ",.<>[]{}\\|~^`"]
+                            : ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"]
+                        delegate: Row {
+                            id: line
+                            required property string modelData
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            Repeater {
+                                model: line.modelData.split("")
+                                delegate: Key {
+                                    required property string modelData
+                                    label: root.shift ? modelData.toUpperCase() : modelData
+                                    width: Math.min(keyboard.unit, (win.width - 8) / line.modelData.length)
+                                    onHit: root.type(label)
+                                }
+                            }
+                        }
+                    }
+                    Row {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Key { label: "⇧"; width: keyboard.unit * 1.5; active: root.shift; onHit: root.shift = !root.shift }
+                        Key { label: root.symbols ? "abc" : "#+="; width: keyboard.unit * 1.5; onHit: root.symbols = !root.symbols }
+                        Key { label: "space"; width: keyboard.unit * 4; onHit: root.type(" ") }
+                        Key { label: "⌫"; width: keyboard.unit * 1.5; onHit: root.erase() }
+                        Key { label: "⏎"; width: keyboard.unit * 1.5; active: true; onHit: root.submit() }
+                    }
+                }
+            }
+        }
+    }
+
+    component Label: Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        color: "white"
+        font.family: "Instrument Sans"
+    }
+
+    component Avatar: Rectangle {
+        property int size: 64
+        width: size
+        height: size
+        radius: size / 2
+        color: root.accent
+        Text {
+            anchors.centerIn: parent
+            visible: picture.status !== Image.Ready
+            text: root.name.charAt(0).toUpperCase()
+            color: "white"
+            font { family: "Instrument Sans"; pixelSize: parent.size * 0.42; weight: Font.DemiBold }
+        }
+        Image {
+            id: picture
+            anchors.fill: parent
+            source: auth.avatar()
+            sourceSize: Qt.size(256, 256)
+            fillMode: Image.PreserveAspectCrop
+            visible: status === Image.Ready
+            layer.enabled: true
+            layer.effect: OpacityMask {
+                maskSource: Rectangle { width: picture.width; height: picture.height; radius: width / 2 }
+            }
+        }
+    }
+
+    component Chip: Rectangle {
+        property string text
+        property bool active: false
+        signal hit()
+        width: chip.implicitWidth + 24
+        height: 32
+        radius: 16
+        color: active ? "#40ffffff" : "#20ffffff"
+        Text { id: chip; anchors.centerIn: parent; text: parent.text; color: "white"; font { family: "Instrument Sans"; pixelSize: 13 } }
+        TapHandler { onTapped: if (!parent.active) parent.hit() }
+    }
+
+    component Key: Item {
+        property string label
+        property bool active: false
+        signal hit()
+        height: 46
+        Rectangle {
+            anchors { fill: parent; leftMargin: 2; rightMargin: 2 }
+            radius: 8
+            color: parent.active ? root.accent : tap.pressed ? "#60ffffff" : "#28ffffff"
+            Text { anchors.centerIn: parent; text: parent.parent.label; color: "white"; font { family: "Instrument Sans"; pixelSize: 17 } }
+        }
+        TapHandler { id: tap; onTapped: parent.hit() }
+    }
+}

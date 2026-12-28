@@ -1,0 +1,56 @@
+#!/bin/sh
+# Try Althyn on a Droidian phone for a few minutes, then go back to Phosh.
+#
+#   sudo ./droidian/althyn-try          # 3 minutes
+#   sudo ./droidian/althyn-try 600      # 10 minutes
+#
+# Phosh comes back when the time is up, if Althyn exits, or after a reboot.
+# Nothing is enabled or changed permanently. Log: /var/log/althyn-try.log
+set -u
+[ "$(id -u)" -eq 0 ] || { echo "run it with sudo" >&2; exit 1; }
+LOG=/var/log/althyn-try.log
+COMPOSER=android-service@hwcomposer.service
+
+# Stopping Phosh closes its terminal, so run detached from it first.
+if [ "${1:-}" != "--detached" ]; then
+  [ -x /usr/local/bin/althyn ] || { echo "Althyn is not installed (run ./install.sh)" >&2; exit 1; }
+  systemd-run --unit=althyn-try --collect "$(readlink -f "$0")" --detached "${1:-180}" "${SUDO_USER:-droidian}"
+  exit
+fi
+seconds=$2
+user=$3
+exec >"$LOG" 2>&1
+set -x
+
+# the composer accepts one client per process lifetime, so restart it each time
+composer() {
+  systemctl restart "$COMPOSER" || pkill -f graphics.composer
+  sleep 4
+}
+
+restore() {
+  trap - EXIT INT TERM
+  systemctl stop althyn-hwc.service
+  composer
+  systemctl start phosh.service
+}
+trap restore EXIT INT TERM
+
+systemctl stop phosh.service
+composer
+
+timeout "$seconds" systemd-run --unit=althyn-hwc --collect --wait \
+  -p User="$user" -p PAMName=login -p TTYPath=/dev/tty7 -p TTYReset=yes \
+  -p StandardInput=tty-fail -p StandardOutput=journal -p StandardError=journal \
+  -p UtmpIdentifier=tty7 -p UtmpMode=user \
+  -E XDG_SESSION_TYPE=wayland -E RUST_LOG=info \
+  /bin/sh -c 'chvt 7 2>/dev/null; exec /usr/local/bin/althyn' &
+sleep 2
+chvt 7
+wait
+
+set +x
+echo "---- journal ----"
+journalctl -u althyn-hwc.service --no-pager -b
+echo "---- session.log ----"
+tail -n 200 "$(getent passwd "$user" | cut -d: -f6)/.local/state/althyn/session.log"
