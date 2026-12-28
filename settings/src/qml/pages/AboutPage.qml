@@ -312,18 +312,15 @@ Item {
                 // small VamoraOS lockup anchored to the bottom. After two
                 // seconds the lockup glides to the centre and scales into the
                 // resting VamoraOS banner, while the device identity fades
-                // away. With appearance.osbanner = 0 (default) the resting
-                // VamoraOS banner is shown directly with a single fade-in when
-                // the app starts.
+                // away. With appearance.osbanner = 0 (default) the card and
+                // its background are always visible; only its inner content
+                // starts invisible and fades in once when the app starts.
                 Rectangle {
                     id: bannerCard
                     Layout.fillWidth: true
                     height: 260
                     radius: 24
                     clip: true
-                    opacity: aboutPage.osBannerEnabled || aboutPage.bannerRevealed ? 1 : 0
-
-                    Behavior on opacity { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
 
                     readonly property real finalWordmarkWidth: Math.min(360, Math.max(120, aboutPage.width - 80))
                     readonly property real introWordmarkWidth: Math.max(96, Math.min(150, finalWordmarkWidth * 0.46))
@@ -381,6 +378,15 @@ Item {
                             GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, aboutPage.bannerIsLight ? 0.03 : 0.14) }
                         }
                     }
+
+                    // Card content: hidden at first and faded in once on startup
+                    // only when osbanner is off. The gradient above stays put.
+                    Item {
+                        id: bannerContent
+                        anchors.fill: parent
+                        opacity: aboutPage.osBannerEnabled || aboutPage.bannerRevealed ? 1 : 0
+
+                        Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
 
                     // Manufacturer mark floating directly on the card.
                     Item {
@@ -478,6 +484,7 @@ Item {
                             italic: true
                             letterSpacing: 0.3
                         }
+                    }
                     }
 
                     // Hairline inner stroke keeps the card crisp on any accent.
