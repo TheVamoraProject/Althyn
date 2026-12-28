@@ -21,6 +21,10 @@ Item {
         onFailed: { root.password = ""; root.error = "Wrong password" }
     }
 
+    // PC-like: not a phone/tablet, or a keyboard or mouse is plugged in
+    property bool desk: auth.desk()
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.desk = auth.desk() }
+
     function scan() { auth.scanFace(); auth.scanFinger() }
     function reveal() {
         idle.restart()
@@ -77,6 +81,7 @@ Item {
                 anchors.fill: parent
                 focus: true
                 Keys.onPressed: event => {
+                    if (!root.desk && !root.open) { event.accepted = true; return }
                     if (event.key === Qt.Key_Escape) root.close()
                     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.open ? root.submit() : root.reveal()
                     else if (event.key === Qt.Key_Backspace) root.erase()
@@ -85,7 +90,7 @@ Item {
                     event.accepted = true
                 }
 
-                // swipe up (or a mouse click) to unlock
+                // swipe up everywhere; click and scroll on PC-like setups
                 MouseArea {
                     anchors.fill: parent
                     enabled: !root.open
@@ -94,11 +99,16 @@ Item {
                     onPositionChanged: mouse => win.lift = Math.max(0, from - mouse.y)
                     onReleased: { if (win.lift > 80) root.reveal(); win.lift = 0 }
                     onCanceled: win.lift = 0
+                    TapHandler {
+                        enabled: !root.open && root.desk
+                        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                        onTapped: root.reveal()
+                    }
                 }
-                TapHandler {
-                    enabled: !root.open
+                WheelHandler {
+                    enabled: !root.open && root.desk
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                    onTapped: root.reveal()
+                    onWheel: root.reveal()
                 }
 
                 // ── clock page ──
@@ -122,7 +132,12 @@ Item {
                         spacing: 10
                         Avatar { size: 64; anchors.horizontalCenter: parent.horizontalCenter }
                         Label { text: root.name; font.pixelSize: 17 }
-                        Label { text: "Swipe up to unlock"; font.pixelSize: 13; opacity: 0.65 }
+                        Label {
+                            text: root.desk ? "Click anywhere to unlock" : "Swipe up to unlock"
+                            horizontalAlignment: Text.AlignHCenter
+                            font.pixelSize: 13
+                            opacity: 0.65
+                        }
                     }
                 }
 

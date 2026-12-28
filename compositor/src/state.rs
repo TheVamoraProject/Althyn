@@ -467,6 +467,24 @@ impl State {
         self.relayout();
     }
 
+    /// Super+Y: the next (or previous) window mode. Overview and recents are
+    /// views, not modes, so they are left out.
+    fn step_mode(current: config::WmMode, back: bool) -> config::WmMode {
+        use config::WmMode::*;
+        const MODES: [config::WmMode; 4] = [Stacking, Tiling, MasterStack, Monocle];
+        let at = MODES.iter().position(|m| *m == current).unwrap_or(0);
+        MODES[(at + if back { MODES.len() - 1 } else { 1 }) % MODES.len()]
+    }
+
+    pub fn cycle_wm_mode(&mut self, back: bool) {
+        let mode = Self::step_mode(self.layout_mode, back);
+        self.config.wm_mode = mode;
+        self.apply_wm_mode();
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new("vamorasys").args(["settings", "set", "wm.mode", mode.as_str()]).status();
+        });
+    }
+
     /// Leaves the overview (a window was picked, empty space was clicked, Escape).
     pub fn close_overview(&mut self, pick: Option<Window>) {
         if !self.overview.open {
@@ -553,4 +571,19 @@ pub struct ClientState {
 impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+#[cfg(test)]
+mod mode_cycle_tests {
+    use super::{State, config::WmMode::*};
+
+    #[test]
+    fn cycles_both_ways_without_views() {
+        let mut mode = Stacking;
+        for want in [Tiling, MasterStack, Monocle, Stacking] {
+            mode = State::step_mode(mode, false);
+            assert_eq!(mode, want);
+        }
+        assert_eq!(State::step_mode(Stacking, true), Monocle);
+    }
 }

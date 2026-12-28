@@ -28,6 +28,9 @@ use crate::{config::FocusMode, state::State};
 /// Filter results of the desktop-switch shortcuts (plain / with Shift), +-1 for the direction.
 const WS_PLAIN: u32 = 0x7000_0000;
 const WS_CARRY: u32 = 0x7100_0000;
+/// Filter results of Super+Y / Super+Shift+Y (window mode forwards / backwards).
+const MODE_NEXT: u32 = 0x7200_0000;
+const MODE_PREV: u32 = 0x7200_0001;
 
 /// Pinch zoom speed: 1.0 is the raw touchpad, higher zooms faster.
 /// Override with `ALTHYN_PINCH_SPEED`.
@@ -246,6 +249,7 @@ impl State {
                         _ => None,
                     };
                     if let Some(step) = step {
+                        crate::shortcut::cancel_tap();
                         return FilterResult::Intercept(if modifiers.shift { WS_CARRY } else { WS_PLAIN } .wrapping_add_signed(step));
                     }
                 }
@@ -253,8 +257,16 @@ impl State {
                     && modifiers.logo && !modifiers.ctrl && !modifiers.alt
                     && matches!(sym, keysyms::KEY_l | keysyms::KEY_L)
                 {
+                    crate::shortcut::cancel_tap();
                     lock_shortcut = true;
                     return FilterResult::Intercept(0);
+                }
+                if key_state == KeyState::Pressed
+                    && modifiers.logo && !modifiers.ctrl && !modifiers.alt
+                    && matches!(sym, keysyms::KEY_y | keysyms::KEY_Y)
+                {
+                    crate::shortcut::cancel_tap();
+                    return FilterResult::Intercept(if modifiers.shift { MODE_PREV } else { MODE_NEXT });
                 }
                 if crate::hotkeys::on_key(sym, handle.raw_code().raw(), key_state == KeyState::Pressed, modifiers.ctrl, modifiers.alt, modifiers.logo) {
                     return FilterResult::Intercept(0);
@@ -273,6 +285,10 @@ impl State {
         );
         if lock_shortcut {
             self.lock_screen();
+            return;
+        }
+        if let Some(code @ (MODE_NEXT | MODE_PREV)) = vt {
+            self.cycle_wm_mode(code == MODE_PREV);
             return;
         }
         if vt == Some(u32::MAX - 1) {

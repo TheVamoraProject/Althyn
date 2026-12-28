@@ -33,6 +33,9 @@ pub mod qobject {
         fn has_finger(self: &Auth) -> bool;
 
         #[qinvokable]
+        fn desk(self: &Auth) -> bool;
+
+        #[qinvokable]
         fn avatar(self: &Auth) -> QString;
 
         #[qinvokable]
@@ -66,7 +69,41 @@ unsafe extern "C" {
     fn _exit(status: i32) -> !;
 }
 
+/// A real keyboard (has EV_REP, unlike power/volume buttons) or a mouse/touchpad.
+fn has_peripheral(devices: &str) -> bool {
+    devices.split("\n\n").any(|block| {
+        let handlers = block.lines().find_map(|l| l.strip_prefix("H: Handlers=")).unwrap_or("");
+        let events = block
+            .lines()
+            .find_map(|l| l.strip_prefix("B: EV="))
+            .and_then(|v| u64::from_str_radix(v.trim(), 16).ok())
+            .unwrap_or(0);
+        let has = |p: &str| handlers.split_whitespace().any(|h| h.starts_with(p));
+        (has("kbd") && events & (1 << 20) != 0) || has("mouse")
+    })
+}
+
+/// Asked once: the form factor doesn't change while locked.
+fn is_mobile() -> bool {
+    static MOBILE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MOBILE.get_or_init(|| {
+        std::process::Command::new("vamorasys")
+            .args(["device", "get", "form_factor"])
+            .output()
+            .is_ok_and(|o| {
+                let form = String::from_utf8_lossy(&o.stdout);
+                let form = form.trim();
+                form.ends_with("phone") || form.ends_with("tablet") || form == "watch"
+            })
+    })
+}
+
 impl qobject::Auth {
+    pub fn desk(&self) -> bool {
+        !is_mobile()
+            || std::fs::read_to_string("/proc/bus/input/devices").is_ok_and(|d| has_peripheral(&d))
+    }
+
     pub fn submit(mut self: Pin<&mut Self>, password: &QString) {
         if self.rust().busy {
             return;
@@ -158,5 +195,17 @@ impl qobject::Auth {
             .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
             .filter(|v| v.len() == 7 && v.starts_with('#'));
         QString::from(value.as_deref().unwrap_or("#2563eb"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_peripheral;
+
+    #[test]
+    fn power_buttons_are_not_a_keyboard() {
+        assert!(!has_peripheral("H: Handlers=kbd event0\nB: EV=3\n\nH: Handlers=event2\nB: EV=b\n"));
+        assert!(has_peripheral("H: Handlers=sysrq kbd event3 leds\nB: EV=120013\n"));
+        assert!(has_peripheral("H: Handlers=mouse0 event5\nB: EV=17\n"));
     }
 }

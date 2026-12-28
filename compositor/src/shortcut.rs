@@ -87,6 +87,12 @@ fn open_start_menu() {
     });
 }
 
+/// The compositor used the held modifier for its own shortcut, so letting go
+/// of it must not count as a tap (which would open the start menu).
+pub fn cancel_tap() {
+    TAP_ALONE.store(false, Ordering::Relaxed);
+}
+
 /// Feeds one key event; returns true when the key was the start-menu shortcut
 /// and must not reach the focused client.
 pub fn on_key(sym: u32, code: u32, pressed: bool, ctrl: bool, alt: bool) -> bool {

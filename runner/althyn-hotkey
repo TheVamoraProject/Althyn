@@ -100,7 +100,7 @@ case "$action" in
     exit 127 ;;
   copilot)
     if command -v vamora-ai >/dev/null 2>&1; then
-      exec vamora-ai
+      exec vamora-ai --mini
     fi
     notify "Vamora AI" "Vamora AI is not installed yet"
     exit 127 ;;

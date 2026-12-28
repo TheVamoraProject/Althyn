@@ -42,6 +42,8 @@ pub struct WindowData {
     /// Closed by swiping its recents card away: it has already left the screen, so no
     /// fold-into-the-icon animation.
     pub skip_close_anim: bool,
+    /// The Vamora AI mini window: closes without the app close animation.
+    pub ai_mini: bool,
     pub minimized: bool,
     /// Where the window was before it was minimized.
     pub unminimized_loc: Option<Point<i32, Logical>>,
@@ -346,8 +348,10 @@ impl State {
 
         self.space
             .map_element(window.clone(), zone.loc + Point::from((x, y + tb)), false);
+        let ai_mini = self.is_ai_mini(window);
         {
             let mut data = window_data(window).borrow_mut();
+            data.ai_mini = ai_mini;
             data.placed = true;
             data.workspace = current_workspace();
             data.seq = self.next_seq;
@@ -357,6 +361,29 @@ impl State {
             tracing::info!(hint = data.open_from.is_some(), icon = data.open_from.as_ref().is_some_and(|h| h.icon.is_some()), "window placed");
         }
         self.relayout();
+    }
+
+    /// `vamora-ai --mini`, told by its command line (or its parent's, for a
+    /// wrapper), else by an app id / title naming it. Asked while the process
+    /// is still alive, not at close time.
+    fn is_ai_mini(&self, window: &Window) -> bool {
+        use smithay::reexports::wayland_server::Resource;
+        let pid = crate::xwin::wl_surface(window)
+            .and_then(|s| s.client())
+            .and_then(|c| c.get_credentials(&self.display_handle).ok())
+            .map(|c| c.pid);
+        let parent = |pid: i32| {
+            std::fs::read_to_string(format!("/proc/{pid}/stat"))
+                .ok()
+                .and_then(|s| s.rsplit_once(')')?.1.split_whitespace().nth(1)?.parse::<i32>().ok())
+        };
+        let by_cmdline = pid.into_iter().chain(pid.and_then(parent)).any(|pid| {
+            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| is_mini_cmdline(&c))
+        });
+        let label = format!("{} {}", crate::render::app_id(window), crate::titlebar::title_of(window))
+            .to_lowercase()
+            .replace([' ', '_', '.'], "-");
+        by_cmdline || (label.contains("vamora-ai") && label.contains("mini"))
     }
 
     /// Windows a layout mode arranges: mapped, not minimized, not maximized / fullscreen, oldest first.
@@ -685,7 +712,7 @@ impl State {
             }
             (d.open_from.clone(), d.last_rect)
         };
-        if window_data(window).borrow().skip_close_anim {
+        if window_data(window).borrow().skip_close_anim || window_data(window).borrow().ai_mini {
             return;
         }
         let hint = hint
@@ -1042,4 +1069,22 @@ pub enum WindowHit {
     /// Frame edge or corner of a compositor-decorated window (resize).
     Edge(Window, crate::grabs::resize_grab::ResizeEdge),
     None,
+}
+
+fn is_mini_cmdline(cmdline: &[u8]) -> bool {
+    let args: Vec<_> = cmdline.split(|b| *b == 0).map(String::from_utf8_lossy).collect();
+    args.iter().any(|a| a.contains("vamora-ai")) && args.iter().any(|a| a == "--mini")
+}
+
+#[cfg(test)]
+mod ai_mini_tests {
+    use super::is_mini_cmdline;
+
+    #[test]
+    fn only_the_mini_window_matches() {
+        assert!(is_mini_cmdline(b"/usr/bin/vamora-ai\0--mini\0"));
+        assert!(is_mini_cmdline(b"python3\0/usr/bin/vamora-ai\0--mini\0"));
+        assert!(!is_mini_cmdline(b"/usr/bin/vamora-ai\0"));
+        assert!(!is_mini_cmdline(b"other\0--mini\0"));
+    }
 }
