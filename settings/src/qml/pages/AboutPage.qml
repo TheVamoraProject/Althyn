@@ -41,6 +41,39 @@ Item {
         : Qt.hsla(bannerHue, bannerSat * 0.45, 0.95, 0.72)
     property var hardwareRows: []
     property string hardwareError: ""
+    // Opt-in manufacturer/device intro banner (off by default). Settings-only
+    // key with no GUI toggle: `vamorasys settings set appearance.osbanner 1`.
+    readonly property bool osBannerEnabled: textOr(SysInfo.getSetting("appearance.osbanner"), "0") === "1"
+    property bool bannerIntroDone: !osBannerEnabled
+    readonly property string deviceModel: textOr(SysInfo.device, "Unknown Device")
+    readonly property string manufacturerKey: {
+        var model = str(SysInfo.device).trim().toLowerCase()
+        if (model.indexOf("dell") !== -1)
+            return "dell"
+        if (model.indexOf("redmi") !== -1 || model.indexOf("xiaomi") !== -1)
+            return "redmi"
+        if (model === "hp" || model.indexOf("hp ") === 0 || model.indexOf("hewlett") !== -1)
+            return "hp"
+        return ""
+    }
+    readonly property string manufacturerLogo: {
+        if (manufacturerKey === "dell")
+            return "../assets/manufacturers/dell.png"
+        if (manufacturerKey === "redmi")
+            return "../assets/manufacturers/redmi.svg"
+        if (manufacturerKey === "hp")
+            return "../assets/manufacturers/hp.svg"
+        return ""
+    }
+    // Logo artwork has different proportions (HP is a square badge, while the
+    // Dell and Redmi marks are wide wordmarks), so keep every mark a common
+    // optical height and let the width follow the artwork.
+    readonly property real manufacturerLogoWidth: manufacturerKey === "hp" ? 28
+        : (manufacturerKey === "redmi" ? 112 : 92)
+    readonly property real manufacturerLogoHeight: 28
+    // The manufacturer mark already carries the brand name, so do not repeat
+    // it in the headline ("Dell" logo + "Latitude 5550").
+    readonly property string bannerDeviceModel: stripManufacturer(deviceModel, manufacturerKey)
     readonly property bool isVamoraDesktop: {
         var environment = str(SysInfo.environment).trim().toLowerCase()
         return environment === "vamora" || environment === "althyn"
@@ -100,6 +133,23 @@ Item {
         return text.length > 0 ? text : fallback
     }
 
+    function stripManufacturer(model, key) {
+        var text = str(model).trim()
+        var names = []
+        if (key === "dell") names = ["dell"]
+        else if (key === "hp") names = ["hewlett-packard", "hewlett packard", "hp"]
+        else if (key === "redmi") names = ["xiaomi", "redmi"]
+        var lower = text.toLowerCase()
+        for (var i = 0; i < names.length; i++) {
+            var name = names[i]
+            if (lower === name)
+                return text
+            if (lower.indexOf(name + " ") === 0)
+                return text.slice(name.length).trim()
+        }
+        return text
+    }
+
     function refreshHardwareInfo() {
         hardwareError = ""
         try {
@@ -151,6 +201,16 @@ Item {
         repeat: true
         running: aboutPage.activeSection === "hardware"
         onTriggered: aboutPage.refreshHardwareUsage()
+    }
+
+    Timer {
+        id: bannerIntroTimer
+        interval: 2000
+        repeat: false
+        running: aboutPage.activeSection === "overview"
+            && aboutPage.osBannerEnabled
+            && !aboutPage.bannerIntroDone
+        onTriggered: aboutPage.bannerIntroDone = true
     }
 
     readonly property var infoRows: {
@@ -237,15 +297,31 @@ Item {
                 spacing: 14
 
                 // ── Banner ────────────────────────────────────────────────────
-                // Taller, ColorOS-style hero: big wordmark image (recolored to
-                // match the banner text color the same way the accent-driven
-                // gradient picks its text color) with the version caption
-                // underneath.
+                // Optional (appearance.osbanner = 1): centered hero with the
+                // manufacturer mark up top, the device name below it, and a
+                // small VamoraOS lockup anchored to the bottom. After two
+                // seconds the lockup glides to the centre and scales into the
+                // resting VamoraOS banner, while the device identity fades
+                // away. With appearance.osbanner = 0 (default) the resting
+                // VamoraOS banner is shown immediately.
                 Rectangle {
+                    id: bannerCard
                     Layout.fillWidth: true
                     height: 260
                     radius: 24
                     clip: true
+
+                    readonly property real finalWordmarkWidth: Math.min(360, Math.max(120, aboutPage.width - 80))
+                    readonly property real introWordmarkWidth: Math.max(96, Math.min(150, finalWordmarkWidth * 0.46))
+                    readonly property real wordmarkAspect: 700 / 3079
+                    readonly property real finalWordmarkHeight: finalWordmarkWidth * wordmarkAspect
+                    readonly property real introWordmarkHeight: introWordmarkWidth * wordmarkAspect
+                    readonly property real wordmarkWidth: aboutPage.bannerIntroDone
+                        ? finalWordmarkWidth
+                        : introWordmarkWidth
+                    readonly property real wordmarkHeight: wordmarkWidth * wordmarkAspect
+                    readonly property real finalWordmarkY: Math.round((height - finalWordmarkHeight - 30) / 2)
+                    readonly property real introWordmarkY: height - 20 - 30 - introWordmarkHeight
 
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -254,51 +330,149 @@ Item {
                         GradientStop { position: 1.0; color: Qt.darker(aboutPage.bannerAccent, 1.35) }
                     }
 
+                    // Soft ambient rings rather than heavy decorative blobs.
                     Rectangle {
-                        width: 180; height: 180; radius: 90
-                        color: Qt.rgba(1,1,1,0.05)
-                        anchors { right: parent.right; rightMargin: -40; top: parent.top; topMargin: -40 }
+                        width: 220; height: 220; radius: 110
+                        color: Qt.rgba(1, 1, 1, 0.05)
+                        border.color: Qt.rgba(1, 1, 1, 0.07)
+                        border.width: 1
+                        anchors { right: parent.right; rightMargin: -74; top: parent.top; topMargin: -96 }
                     }
                     Rectangle {
-                        width: 120; height: 120; radius: 60
-                        color: Qt.rgba(1,1,1,0.05)
-                        anchors { left: parent.left; leftMargin: -30; bottom: parent.bottom; bottomMargin: -30 }
+                        width: 168; height: 168; radius: 84
+                        color: Qt.rgba(1, 1, 1, 0.03)
+                        border.color: Qt.rgba(1, 1, 1, 0.06)
+                        border.width: 1
+                        anchors { left: parent.left; leftMargin: -68; bottom: parent.bottom; bottomMargin: -82 }
                     }
 
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 10
+                    // Light sheen along the top edge for a little depth.
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; top: parent.top }
+                        height: 112
+                        topLeftRadius: 24; topRightRadius: 24
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.16) }
+                            GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.0) }
+                        }
+                    }
 
-                        Item {
-                            id: bannerWordmarkBox
-                            Layout.alignment: Qt.AlignHCenter
-                            Layout.preferredWidth: Math.min(360, aboutPage.width - 80)
-                            Layout.preferredHeight: bannerWordmark.implicitWidth > 0
-                                ? Layout.preferredWidth * (bannerWordmark.implicitHeight / bannerWordmark.implicitWidth)
-                                : 64
+                    // Gentle bottom vignette so the lockup sits on the card.
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: 88
+                        bottomLeftRadius: 24; bottomRightRadius: 24
+                        gradient: Gradient {
+                            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0) }
+                            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, aboutPage.bannerIsLight ? 0.03 : 0.14) }
+                        }
+                    }
 
-                            Image {
-                                id: bannerWordmark
-                                anchors.fill: parent
-                                source: "../assets/text-branding/vamoraostext.png"
-                                fillMode: Image.PreserveAspectFit
-                                smooth: true
-                                visible: false
-                            }
+                    // Manufacturer mark floating directly on the card.
+                    Item {
+                        id: bannerBrandMark
+                        visible: aboutPage.manufacturerLogo.length > 0
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: aboutPage.manufacturerLogoWidth
+                        height: aboutPage.manufacturerLogoHeight
+                        y: aboutPage.bannerIntroDone ? 14 : 26
+                        opacity: aboutPage.bannerIntroDone ? 0 : 1
+                        scale: aboutPage.bannerIntroDone ? 0.94 : 1
 
-                            ColorOverlay {
-                                anchors.fill: bannerWordmark
-                                source: bannerWordmark
-                                color: aboutPage.bannerText
-                            }
+                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                        Behavior on y { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
+
+                        Image {
+                            id: bannerManufacturerLogo
+                            anchors.fill: parent
+                            source: aboutPage.manufacturerLogo
+                            sourceSize.width: Math.round(width * 2)
+                            sourceSize.height: Math.round(height * 2)
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            mipmap: true
+                            visible: false
                         }
 
-                        Text {
-                            Layout.alignment: Qt.AlignHCenter
-                            text: SysInfo.version
-                             color: aboutPage.bannerTextMuted
-                            font { pixelSize: 15; italic: true; letterSpacing: 0.3 }
+                        ColorOverlay {
+                            anchors.fill: bannerManufacturerLogo
+                            source: bannerManufacturerLogo
+                            color: aboutPage.bannerText
                         }
+                    }
+
+                    // Device model (without the repeated manufacturer name).
+                    Text {
+                        id: bannerDeviceName
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: aboutPage.bannerIntroDone ? 86 : (bannerBrandMark.visible ? 88 : 102)
+                        width: Math.min(parent.width - 48, 640)
+                        horizontalAlignment: Text.AlignHCenter
+                        text: aboutPage.bannerDeviceModel
+                        color: aboutPage.bannerText
+                        opacity: aboutPage.bannerIntroDone ? 0 : 1
+                        elide: Text.ElideRight
+                        font {
+                            pixelSize: Math.max(24, Math.min(33, Math.round(bannerCard.width / 11.5)))
+                            weight: Font.DemiBold
+                            letterSpacing: -0.5
+                        }
+
+                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
+                        Behavior on y { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
+                    }
+
+                    // VamoraOS lockup: starts small at the bottom, then grows
+                    // and rises to the centre. The version caption rides along.
+                    Item {
+                        id: bannerWordmarkBox
+                        width: bannerCard.wordmarkWidth
+                        height: bannerCard.wordmarkHeight
+                        x: (bannerCard.width - width) / 2
+                        y: aboutPage.bannerIntroDone
+                           ? bannerCard.finalWordmarkY
+                           : bannerCard.introWordmarkY
+
+                        Behavior on width { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
+                        Behavior on y { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
+
+                        Image {
+                            id: bannerWordmark
+                            anchors.fill: parent
+                            source: "../assets/text-branding/vamoraostext.png"
+                            fillMode: Image.PreserveAspectFit
+                            smooth: true
+                            visible: false
+                        }
+
+                        ColorOverlay {
+                            anchors.fill: bannerWordmark
+                            source: bannerWordmark
+                            color: aboutPage.bannerText
+                        }
+                    }
+
+                    Text {
+                        id: bannerVersion
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: bannerWordmarkBox.y + bannerWordmarkBox.height + 10
+                        text: SysInfo.version
+                        color: aboutPage.bannerTextMuted
+                        font {
+                            pixelSize: aboutPage.bannerIntroDone ? 15 : 13
+                            italic: true
+                            letterSpacing: 0.3
+                        }
+                    }
+
+                    // Hairline inner stroke keeps the card crisp on any accent.
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Qt.rgba(aboutPage.bannerText.r, aboutPage.bannerText.g, aboutPage.bannerText.b, 0.16)
                     }
                 }
 
