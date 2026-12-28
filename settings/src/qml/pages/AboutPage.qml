@@ -45,7 +45,15 @@ Item {
     // key with no GUI toggle: `vamorasys settings set appearance.osbanner 1`.
     readonly property bool osBannerEnabled: textOr(SysInfo.getSetting("appearance.osbanner"), "0") === "1"
     property bool bannerIntroDone: !osBannerEnabled
-    // With osbanner off, the banner simply fades in once when Settings starts.
+    // 0 = intro layout, 1 = resting VamoraOS banner. The animation is driven
+    // only by this value flipping once (osbanner = 1); it is never triggered
+    // by layout/window changes, so osbanner = 0 has no movement at all.
+    property real bannerTransition: bannerIntroDone ? 1 : 0
+    Behavior on bannerTransition {
+        enabled: aboutPage.osBannerEnabled
+        NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic }
+    }
+    // With osbanner off, the banner content simply fades in once at startup.
     property bool bannerRevealed: false
     readonly property string deviceModel: textOr(SysInfo.device, "Unknown Device")
     readonly property string manufacturerKey: {
@@ -327,12 +335,13 @@ Item {
                     readonly property real wordmarkAspect: 700 / 3079
                     readonly property real finalWordmarkHeight: finalWordmarkWidth * wordmarkAspect
                     readonly property real introWordmarkHeight: introWordmarkWidth * wordmarkAspect
-                    readonly property real wordmarkWidth: aboutPage.bannerIntroDone
-                        ? finalWordmarkWidth
-                        : introWordmarkWidth
-                    readonly property real wordmarkHeight: wordmarkWidth * wordmarkAspect
                     readonly property real finalWordmarkY: Math.round((height - finalWordmarkHeight - 30) / 2)
                     readonly property real introWordmarkY: height - 20 - 30 - introWordmarkHeight
+                    readonly property real wordmarkWidth: introWordmarkWidth
+                        + (finalWordmarkWidth - introWordmarkWidth) * aboutPage.bannerTransition
+                    readonly property real wordmarkHeight: wordmarkWidth * wordmarkAspect
+                    readonly property real wordmarkY: introWordmarkY
+                        + (finalWordmarkY - introWordmarkY) * aboutPage.bannerTransition
 
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
@@ -386,22 +395,21 @@ Item {
                         anchors.fill: parent
                         opacity: aboutPage.osBannerEnabled || aboutPage.bannerRevealed ? 1 : 0
 
-                        Behavior on opacity { NumberAnimation { duration: 500; easing.type: Easing.OutCubic } }
+                        Behavior on opacity {
+                            enabled: !aboutPage.osBannerEnabled
+                            NumberAnimation { duration: 550; easing.type: Easing.Linear }
+                        }
 
                     // Manufacturer mark floating directly on the card.
                     Item {
                         id: bannerBrandMark
-                        visible: aboutPage.manufacturerLogo.length > 0
+                        visible: aboutPage.osBannerEnabled && aboutPage.manufacturerLogo.length > 0
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: aboutPage.manufacturerLogoWidth
                         height: aboutPage.manufacturerLogoHeight
-                        y: aboutPage.bannerIntroDone ? 14 : 26
-                        opacity: aboutPage.bannerIntroDone ? 0 : 1
-                        scale: aboutPage.bannerIntroDone ? 0.94 : 1
-
-                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                        Behavior on y { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
-                        Behavior on scale { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
+                        y: 26 - 12 * aboutPage.bannerTransition
+                        opacity: aboutPage.osBannerEnabled ? 1 - aboutPage.bannerTransition : 0
+                        scale: 1 - 0.06 * aboutPage.bannerTransition
 
                         Image {
                             id: bannerManufacturerLogo
@@ -425,22 +433,20 @@ Item {
                     // Device model (without the repeated manufacturer name).
                     Text {
                         id: bannerDeviceName
+                        readonly property real introY: aboutPage.manufacturerLogo.length > 0 ? 88 : 102
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: aboutPage.bannerIntroDone ? 86 : (bannerBrandMark.visible ? 88 : 102)
+                        y: introY + (86 - introY) * aboutPage.bannerTransition
                         width: Math.min(parent.width - 48, 640)
                         horizontalAlignment: Text.AlignHCenter
                         text: aboutPage.bannerDeviceModel
                         color: aboutPage.bannerText
-                        opacity: aboutPage.bannerIntroDone ? 0 : 1
+                        opacity: aboutPage.osBannerEnabled ? 1 - aboutPage.bannerTransition : 0
                         elide: Text.ElideRight
                         font {
                             pixelSize: Math.max(24, Math.min(33, Math.round(bannerCard.width / 11.5)))
                             weight: Font.DemiBold
                             letterSpacing: -0.5
                         }
-
-                        Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
-                        Behavior on y { NumberAnimation { duration: 900; easing.type: Easing.InOutCubic } }
                     }
 
                     // VamoraOS lockup: starts small at the bottom, then grows
@@ -450,12 +456,7 @@ Item {
                         width: bannerCard.wordmarkWidth
                         height: bannerCard.wordmarkHeight
                         x: (bannerCard.width - width) / 2
-                        y: aboutPage.bannerIntroDone
-                           ? bannerCard.finalWordmarkY
-                           : bannerCard.introWordmarkY
-
-                        Behavior on width { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
-                        Behavior on y { NumberAnimation { duration: 1000; easing.type: Easing.InOutCubic } }
+                        y: bannerCard.wordmarkY
 
                         Image {
                             id: bannerWordmark
@@ -480,7 +481,7 @@ Item {
                         text: SysInfo.version
                         color: aboutPage.bannerTextMuted
                         font {
-                            pixelSize: aboutPage.bannerIntroDone ? 15 : 13
+                            pixelSize: 13 + 2 * aboutPage.bannerTransition
                             italic: true
                             letterSpacing: 0.3
                         }
