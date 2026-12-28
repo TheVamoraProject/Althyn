@@ -13,6 +13,23 @@ Window {
     readonly property real animSlow: appList.animSlow()
     visible: true; width: Screen.width; height: Math.max(0,Screen.height-statusBarHeight); x: 0; y: statusBarHeight
     title: "Vamora Homescreen"; color: "transparent"
+
+    // `--paint-wallpaper=<file>` (Droidian, see runner/althyn): this window is
+    // not see-through there, so draw what would be behind it.
+    Image {
+        readonly property string file: {
+            const prefix = "--paint-wallpaper="
+            const arg = Qt.application.arguments.find(a => a.startsWith(prefix))
+            return arg ? arg.substring(prefix.length) : ""
+        }
+        visible: file !== ""
+        source: file !== "" ? "file://" + file : ""
+        y: parent.height - Screen.height
+        width: Screen.width
+        height: Screen.height
+        z: -100
+        fillMode: Image.PreserveAspectCrop
+    }
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnBottomHint
 
     // Wayland (layer-shell). Bottom layer (above the wallpaper, below every

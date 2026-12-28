@@ -366,6 +366,8 @@ fi
 # ───────────────────────────── build ─────────────────────────────
 if [ "$SKIP_BUILD" -eq 0 ]; then
   command -v cargo >/dev/null 2>&1 || die "cargo not found on PATH — can't build. Use --skip-build if target/release is already built."
+  [ -f /usr/include/security/pam_appl.h ] \
+    || die "the lock screen needs the PAM headers: sudo apt install libpam0g-dev"
   info "building Althyn (cargo build --release --workspace)"
   run cargo build --release --workspace
 fi

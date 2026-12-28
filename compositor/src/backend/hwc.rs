@@ -84,6 +84,61 @@ pub struct HwcData {
     changes: OutputDamageTracker,
     powered: bool,
     active: bool,
+    backlight: Option<Backlight>,
+}
+
+/// Powering the panel off through hwcomposer can leave the LCD's light on, so
+/// it is also dimmed to zero, through logind (no root needed).
+struct Backlight {
+    subsystem: &'static str,
+    name: String,
+    /// Level to restore; set while the screen is dark.
+    saved: Option<u32>,
+}
+
+impl Backlight {
+    fn find() -> Option<Self> {
+        let (subsystem, name) = std::fs::read_dir("/sys/class/backlight")
+            .ok()
+            .and_then(|mut dir| dir.find_map(|e| e.ok()))
+            .map(|e| ("backlight", e.file_name().to_string_lossy().into_owned()))
+            .or_else(|| {
+                std::path::Path::new("/sys/class/leds/lcd-backlight")
+                    .exists()
+                    .then(|| ("leds", "lcd-backlight".to_string()))
+            })?;
+        let backlight = Self { subsystem, name, saved: None };
+        // left dark by a crash while the screen was off
+        if backlight.read("brightness") == Some(0) {
+            backlight.write(backlight.read("max_brightness").unwrap_or(255) / 2);
+        }
+        Some(backlight)
+    }
+
+    fn read(&self, file: &str) -> Option<u32> {
+        let path = format!("/sys/class/{}/{}/{file}", self.subsystem, self.name);
+        std::fs::read_to_string(path).ok()?.trim().parse().ok()
+    }
+
+    fn write(&self, level: u32) {
+        let done = std::process::Command::new("busctl")
+            .args(["call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto"])
+            .args(["org.freedesktop.login1.Session", "SetBrightness", "ssu", self.subsystem, &self.name])
+            .arg(level.to_string())
+            .status();
+        if !done.is_ok_and(|s| s.success()) {
+            warn!("could not set the backlight");
+        }
+    }
+
+    fn set_dark(&mut self, dark: bool) {
+        if dark && self.saved.is_none() {
+            self.saved = self.read("brightness").filter(|v| *v > 0);
+            self.write(0);
+        } else if !dark && let Some(level) = self.saved.take() {
+            self.write(level);
+        }
+    }
 }
 
 pub fn init(
@@ -118,6 +173,7 @@ pub fn init(
     let scale = std::env::var("ALTHYN_SCALE")
         .ok()
         .and_then(|v| v.parse::<f64>().ok())
+        .or_else(|| crate::config::get_setting("display.scale").and_then(|v| v.parse().ok()))
         .unwrap_or_else(|| if screen.dpi > 0.0 { (f64::from(screen.dpi) / 160.0 * 4.0).round() / 4.0 } else { 2.0 })
         .clamp(1.0, 4.0);
     let output = Output::new(
@@ -146,6 +202,7 @@ pub fn init(
         output: output.clone(),
         powered: true,
         active: true,
+        backlight: Backlight::find(),
     };
     let mut state = State::new(event_loop, display, Backend::Hwc(Box::new(data)), &seat);
     output.create_global::<State>(&state.display_handle);
@@ -196,6 +253,9 @@ impl State {
         if !data.active {
             return IDLE;
         }
+        if let Some(backlight) = data.backlight.as_mut() {
+            backlight.set_dark(self.lock.screen_off);
+        }
         if self.lock.screen_off == data.powered {
             // SAFETY: the display was opened in `init`.
             if unsafe { althyn_hwc_power((!self.lock.screen_off) as c_int) } != 0 {
@@ -212,7 +272,9 @@ impl State {
         let elements = scene_elements(&mut data.renderer, &self.space, &output, &look);
         let changed = data.changes.damage_output(1, &elements).is_ok_and(|(damage, _)| damage.is_some());
         if changed {
-            let age = data.surface.buffer_age().unwrap_or(0).max(0) as usize;
+            // Always repaint everything: libhybris' buffer ages cannot be trusted,
+            // and a wrong one shows up as black flashes.
+            let age = 0;
             let damage = match data.renderer.bind(&mut data.surface) {
                 Ok(mut frame) => data
                     .tracker

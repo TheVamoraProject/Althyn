@@ -34,6 +34,43 @@ use crate::state::State;
 /// Exit status of `althyn-lock` after the password was accepted.
 const UNLOCKED: i32 = 42;
 
+/// The lock screen falls in from the top over the desktop, once per lock.
+#[derive(Clone, Copy)]
+enum Drop {
+    /// Waiting for the lock app's first frame.
+    Waiting(Instant),
+    Falling(Instant),
+    Done,
+}
+
+thread_local!(static DROP: std::cell::Cell<Drop> = const { std::cell::Cell::new(Drop::Done) });
+
+const FALL: Duration = Duration::from_millis(450);
+/// The desktop is never left showing longer than this for a slow or crashed app.
+const PATIENCE: Duration = Duration::from_secs(3);
+
+/// How far the lock screen has come down (0 = above the screen), or `None`
+/// once only the lock screen may be shown.
+pub fn drop_progress(has_frame: bool) -> Option<f64> {
+    DROP.with(|drop| match drop.get() {
+        Drop::Waiting(since) if since.elapsed() < PATIENCE => {
+            if has_frame {
+                drop.set(Drop::Falling(Instant::now()));
+            }
+            Some(0.0)
+        }
+        Drop::Falling(start) if start.elapsed() < FALL => {
+            let t = start.elapsed().as_secs_f64() / FALL.as_secs_f64();
+            // ease out: fast from the top, soft landing
+            Some(1.0 - (1.0 - t).powi(3))
+        }
+        _ => {
+            drop.set(Drop::Done);
+            None
+        }
+    })
+}
+
 /// Marks the layer surfaces that belong to the running lock app.
 pub struct LockSurface;
 
@@ -161,6 +198,7 @@ impl State {
             return;
         }
         self.lock.locked = true;
+        DROP.set(Drop::Waiting(Instant::now()));
         self.lock.last_input = Instant::now();
         self.swipe = None;
 
@@ -250,6 +288,8 @@ impl State {
     /// scans a face or finger while the screen is dark.
     fn screen_off(&mut self) {
         self.lock.screen_off = true;
+        // waking up must never show the desktop
+        DROP.set(Drop::Done);
         if self.lock.spawned_at.elapsed() > Duration::from_secs(2)
             && let Some(child) = self.lock.child.as_mut()
         {

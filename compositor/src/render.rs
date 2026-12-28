@@ -583,28 +583,42 @@ fn view_transform(
     (Point::from((o.0.round() as i32, o.1.round() as i32)), s)
 }
 
-/// Locked or screen off: the lock app's surfaces over solid black, nothing else.
-fn lock_elements(
+/// Everything on one output, front to back. Locked or screen off, that is only
+/// the lock app's surfaces over black, except while they fall into place.
+pub fn scene_elements(
     renderer: &mut GlesRenderer,
+    space: &Space<Window>,
     output: &Output,
-    size: smithay::utils::Size<i32, Logical>,
-    scale: Scale<f64>,
-    screen_off: bool,
+    look: &WmLook,
 ) -> Vec<SceneElement> {
     use smithay::backend::renderer::element::{Id, solid::SolidColorRenderElement, surface::render_elements_from_surface_tree};
     use smithay::backend::renderer::utils::CommitCounter;
     static BLACK: std::sync::OnceLock<Id> = std::sync::OnceLock::new();
 
-    let mut out: Vec<SceneElement> = Vec::new();
+    let Some(screen_off) = look.hidden else {
+        return desktop_elements(renderer, space, output, look);
+    };
+    let Some(size) = space.output_geometry(output).map(|g| g.size) else {
+        return Vec::new();
+    };
+    let scale = Scale::from(output.current_scale().fractional_scale());
+
+    let mut surfaces = Vec::new();
     if !screen_off {
         let map = layer_map_for_output(output);
         for layer in map.layers().rev().filter(|l| crate::lock::is_lock_surface(l)) {
             let Some(geo) = map.layer_geometry(layer) else { continue };
+            surfaces.push((layer.wl_surface().clone(), geo.loc));
+        }
+    }
+    let mut draw = |renderer: &mut GlesRenderer, lift: i32| {
+        let mut out: Vec<SceneElement> = Vec::new();
+        for (surface, loc) in &surfaces {
             out.extend(
                 render_elements_from_surface_tree::<_, WaylandSurfaceRenderElement<GlesRenderer>>(
                     renderer,
-                    layer.wl_surface(),
-                    geo.loc.to_f64().to_physical(scale).to_i32_round(),
+                    surface,
+                    (*loc - Point::from((0, lift))).to_f64().to_physical(scale).to_i32_round(),
                     scale,
                     1.0,
                     Kind::Unspecified,
@@ -613,7 +627,17 @@ fn lock_elements(
                 .map(SceneElement::Surface),
             );
         }
+        out
+    };
+    let has_frame = !draw(renderer, 0).is_empty();
+
+    if !screen_off && let Some(fallen) = crate::lock::drop_progress(has_frame) {
+        let lift = (f64::from(size.h) * (1.0 - fallen)).round() as i32;
+        let mut out = draw(renderer, lift);
+        out.extend(desktop_elements(renderer, space, output, look));
+        return out;
     }
+    let mut out = draw(renderer, 0);
     out.push(SceneElement::Solid(SolidColorRenderElement::new(
         BLACK.get_or_init(Id::new).clone(),
         Rectangle::from_size(size.to_f64().to_physical(scale).to_i32_round()),
@@ -625,7 +649,7 @@ fn lock_elements(
 }
 
 /// Layer surfaces and windows of one output, front to back.
-pub fn scene_elements(
+fn desktop_elements(
     renderer: &mut GlesRenderer,
     space: &Space<Window>,
     output: &Output,
@@ -636,9 +660,6 @@ pub fn scene_elements(
         return Vec::new();
     };
     let scale = Scale::from(output.current_scale().fractional_scale());
-    if let Some(screen_off) = look.hidden {
-        return lock_elements(renderer, output, output_geo.size, scale, screen_off);
-    }
     let program = rounded_program(renderer);
     let frame_prog = frame_program(renderer);
     crate::launch::tick();
@@ -692,6 +713,10 @@ pub fn scene_elements(
             (1.0, 1.0)
         };
         for layer in layer_map.layers_on(which).rev() {
+            // the lock screen is drawn by `scene_elements`, never as a normal layer
+            if crate::lock::is_lock_surface(layer) {
+                continue;
+            }
             if hide_dock && layer.namespace() == "althyn-dock" {
                 continue;
             }
