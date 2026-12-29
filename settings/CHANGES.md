@@ -1,5 +1,18 @@
 # Vamora Settings refresh
 
+## Connected Devices is live Althyn Interconnectivity
+
+- Connected Devices now shows a live mini view of Althyn Interconnectivity instead of a copy of Network & Connections: paired devices, nearby devices, pairing prompts, active transfers and progress.
+- The page talks to the real Althyn Interconnectivity backend over its local socket. When the full app is closed, Settings starts a headless `vamora-share --service`; opening the app by hand hands that same engine over to the full window.
+- The "Open app" button launches Althyn Interconnectivity, and opening the page keeps discovery running while it is visible.
+
+## Advanced Features, Accessibility and Help & Support
+
+- Advanced Features is now its own bundled page with a dummy design for developer options, system behaviour and system tools instead of being a copy of Security & Privacy.
+- Accessibility was rebuilt to match the current Settings design with Vision, Screen reader, Hearing and Dexterity cards, choice rows and sliders.
+- Help & Support is now a native page with searchable help topics, expandable answers and support tools. It no longer embeds Qt WebView, and the settings backend no longer exposes the WebView installer.
+
+
 ## About Device banner
 
 - Optional manufacturer/device intro on the About Device banner, controlled by `appearance.osbanner` in VamoraSys (`0` = off, default; `1` = on; no GUI toggle). When off, the banner card and background are visible immediately and only its inner content fades in once when Settings starts.
@@ -17,17 +30,6 @@
 - Added a clearer settings sidebar header and improved application/device lists.
 - Replaced emoji UI icons with the bundled line/icon assets.
 - Updated About, Applications, Connections, and Help surfaces to follow the system theme instead of forcing dark-only cards.
-
-## Qt WebView recovery
-
-- Help now loads Qt WebView lazily, so the settings app can still open when the QML module is missing.
-- The Help page shows an install dialog when the module is unavailable.
-- On Debian-family systems it offers:
-
-  `sudo apt-get install qml6-module-qtwebview`
-
-  The password is sent only to `sudo` over stdin for that install attempt and is not saved or passed as a command-line argument.
-- On other systems it identifies the environment as a custom/non-Debian VamoraOS build and directs the user to install the Qt 6 WebView QML module manually.
 
 ## Skill
 

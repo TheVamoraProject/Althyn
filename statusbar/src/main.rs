@@ -15,6 +15,8 @@ mod x11key;
 mod x11luma;
 mod theme;
 mod tiles;
+mod tray;
+mod traybus;
 mod userinfo;
 mod x11strut;
 
@@ -26,6 +28,8 @@ fn main() {
     // Only Openbox (X11) needs the EWMH strut poked in manually; on Wayland
     // the bar is a layer-shell surface that reserves its own space.
     let run_x11 = althyn_common::session::init();
+
+    traybus::start();
 
     let mut app = QGuiApplication::new();
 

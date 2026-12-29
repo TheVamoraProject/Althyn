@@ -10,7 +10,7 @@ Window {
     id: trayWindow
 
     width: 290
-    height: 244
+    height: content.implicitHeight + 32
     visible: true
     color: "transparent"
     title: "System Tray"
@@ -48,6 +48,23 @@ Window {
 
     ThemeManager { id: themeManager }
 
+    Tray { id: tray }
+    property var items: []
+    property string menuFor: ""     // item whose menu is unfolded
+    property var entries: []
+
+    function refresh() {
+        items = JSON.parse(tray.items())
+        if (menuFor !== "" && !items.some(i => i.id === menuFor)) menuFor = ""
+    }
+    function toggleMenu(id) {
+        if (menuFor === id) { menuFor = ""; return }
+        entries = JSON.parse(tray.menu(id))
+        menuFor = id
+    }
+    Component.onCompleted: { isDark = themeManager.refresh(); refresh() }
+    Timer { interval: 1000; running: true; repeat: true; onTriggered: trayWindow.refresh() }
+
     // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
     ThemeWatcher {
         onChanged: {
@@ -77,9 +94,9 @@ Window {
             offsetY: Math.max(0, posY)
         }
         Column {
-            anchors.fill: parent
-            anchors.margins: 16
-            spacing: 10
+            id: content
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 16 }
+            spacing: 6
 
             Text {
                 text: "SYSTEM TRAY"
@@ -91,65 +108,127 @@ Window {
             }
 
             Text {
-                text: "Quick access to background tools"
+                visible: trayWindow.items.length === 0
+                text: "No apps running in the tray"
                 color: trayWindow.cMuted
-                font.pixelSize: 10
+                font.pixelSize: 11
                 font.family: "Instrument Sans"
             }
 
-            Repeater {
-                model: [
-                    { label: "Clipboard", icon: "../../assets/icons/folder.svg" },
-                    { label: "Downloads", icon: "../../assets/icons/download.svg" },
-                    { label: "Night light", icon: "../../assets/icons/crescent moon.svg" }
-                ]
+            Flickable {
+                width: parent.width
+                height: Math.min(list.implicitHeight, 420)
+                contentHeight: list.implicitHeight
+                clip: true
 
-                delegate: Rectangle {
+                Column {
+                    id: list
                     width: parent.width
-                    height: 34
-                    radius: 9
-                    color: trayMouse.containsMouse
-                        ? trayWindow.cHover : trayWindow.cSurface
+                    spacing: 4
 
-                    Image {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 16
-                        height: 16
-                        source: modelData.icon
-                        smooth: false
-                        sourceSize.width: 64
-                        sourceSize.height: 64
-                        layer.enabled: true
-                        layer.effect: ColorOverlay {
-                            color: trayWindow.cText
+                    Repeater {
+                        model: trayWindow.items
+                        delegate: Column {
+                            id: row
+                            required property var modelData
+                            width: list.width
+                            spacing: 2
+
+                            Rectangle {
+                                width: parent.width
+                                height: 36
+                                radius: 9
+                                color: itemMouse.containsMouse ? trayWindow.cHover : trayWindow.cSurface
+
+                                Text {   // no icon found: the first letter
+                                    anchors { left: parent.left; leftMargin: 14; verticalCenter: parent.verticalCenter }
+                                    visible: trayIcon.status !== Image.Ready
+                                    text: row.modelData.title.charAt(0).toUpperCase()
+                                    color: trayWindow.cText
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                }
+                                Image {
+                                    id: trayIcon
+                                    anchors { left: parent.left; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                                    width: 18
+                                    height: 18
+                                    source: row.modelData.icon
+                                    sourceSize: Qt.size(64, 64)
+                                }
+                                Text {
+                                    anchors { left: parent.left; leftMargin: 38; right: parent.right; rightMargin: 36; verticalCenter: parent.verticalCenter }
+                                    text: row.modelData.title
+                                    elide: Text.ElideRight
+                                    color: trayWindow.cText
+                                    font.pixelSize: 12
+                                    font.family: "Instrument Sans"
+                                }
+                                // left click opens the app, right click its menu
+                                MouseArea {
+                                    id: itemMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: mouse => {
+                                        const item = row.modelData
+                                        if (mouse.button === Qt.RightButton || item.menuOnly || !tray.activate(item.id))
+                                            trayWindow.toggleMenu(item.id)
+                                        else
+                                            trayWindow.close()
+                                    }
+                                    onPressAndHold: trayWindow.toggleMenu(row.modelData.id)
+                                }
+                                Text {
+                                    visible: row.modelData.hasMenu
+                                    anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                                    text: trayWindow.menuFor === row.modelData.id ? "⌄" : "›"
+                                    color: trayWindow.cMuted
+                                    font.pixelSize: 16
+                                    MouseArea {
+                                        anchors { fill: parent; margins: -10 }
+                                        onClicked: trayWindow.toggleMenu(row.modelData.id)
+                                    }
+                                }
+                            }
+
+                            Repeater {
+                                model: trayWindow.menuFor === row.modelData.id ? trayWindow.entries : []
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    width: list.width
+                                    height: modelData.separator ? 7 : 28
+                                    radius: 7
+                                    color: entryMouse.containsMouse && entryMouse.enabled ? trayWindow.cHover : "transparent"
+
+                                    Rectangle {
+                                        visible: modelData.separator
+                                        anchors.centerIn: parent
+                                        width: parent.width - 20
+                                        height: 1
+                                        color: trayWindow.cBorder
+                                    }
+                                    Text {
+                                        anchors { left: parent.left; leftMargin: 14 + modelData.depth * 12; right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                                        text: (modelData.checked ? "✓ " : "") + modelData.label
+                                        elide: Text.ElideRight
+                                        color: modelData.enabled ? trayWindow.cText : trayWindow.cMuted
+                                        font.pixelSize: 11
+                                        font.family: "Instrument Sans"
+                                    }
+                                    MouseArea {
+                                        id: entryMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: modelData.enabled && !modelData.separator && !modelData.submenu
+                                        onClicked: {
+                                            tray.menuClick(row.modelData.id, modelData.id)
+                                            trayWindow.close()
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
-
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 36
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.label
-                        color: trayWindow.cText
-                        font.pixelSize: 11
-                        font.family: "Instrument Sans"
-                    }
-
-                    Text {
-                        anchors.right: parent.right
-                        anchors.rightMargin: 10
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "›"
-                        color: trayWindow.cMuted
-                        font.pixelSize: 16
-                    }
-
-                    MouseArea {
-                        id: trayMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
                     }
                 }
             }

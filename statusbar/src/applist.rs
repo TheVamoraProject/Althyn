@@ -402,7 +402,7 @@ fn quick_settings_layout_path() -> PathBuf {
 }
 
 /// Try to resolve an icon name or path to a file:// URL QML can load.
-fn resolve_icon(icon: &str) -> String {
+pub(crate) fn resolve_icon(icon: &str) -> String {
     if icon.is_empty() {
         return String::new();
     }

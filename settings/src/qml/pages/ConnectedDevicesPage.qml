@@ -1,838 +1,1090 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Qt5Compat.GraphicalEffects
 import dev.vamoraos.SysInfo 1.0
 import "../components"
 
 Item {
-    id: connectionsPage
-
-    property string activeSection: "overview"
+    id: page
+    anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
+    readonly property color pageCard: dark ? "#18181b" : "#ffffff"
+    readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
+    readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
+    readonly property color pageMuted: dark ? "#a1a1aa" : "#71717a"
+    readonly property color pageHover: dark ? "#27272a" : "#f4f4f5"
+    readonly property color accentColor: settingsWindow && settingsWindow.accentColor !== undefined
+                                        ? settingsWindow.accentColor : "#7dd3fc"
+    readonly property color accentText: {
+        var c = accentColor
+        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.6 ? "#09090b" : "#ffffff"
+    }
+    readonly property color accentTint: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, dark ? 0.16 : 0.12)
 
-    property string currentTheme: {
-        var value = SysInfo.getAppearanceTheme()
-        return value === "light" || value === "dark" ? value : "dark"
+    property var snapshot: ({ devices: [], prompts: [], transfers: [], settings: {}, errors: [] })
+    property bool snapshotReady: false
+    property bool loading: true
+    property string errorText: ""
+    property string notice: ""
+    property bool noticeIsError: false
+    property bool opening: false
+    property string pairingKey: ""
+
+    readonly property var devices: snapshot && snapshot.devices ? snapshot.devices : []
+    readonly property var prompts: snapshot && snapshot.prompts ? snapshot.prompts : []
+    readonly property var transfers: snapshot && snapshot.transfers ? snapshot.transfers : []
+    readonly property var activeTransfers: transfers.filter(function(t) {
+        return t && (t.state === "waiting" || t.state === "active")
+    })
+    readonly property var mine: devices.filter(function(d) {
+        return d && (d.paired === true || d.mine === true)
+    })
+    readonly property var nearby: devices.filter(function(d) {
+        return d && !(d.paired === true || d.mine === true)
+    })
+
+    function extractError(result) {
+        var text = String(result || "")
+        return text.indexOf("error:") === 0 ? text.substring(6).trim() : text
     }
 
-    property string accentColor: {
-        var value = SysInfo.getAccentColor()
-        return value.indexOf("error") !== 0 ? value : "#3b82f6"
+    function setNotice(message, isError) {
+        notice = String(message || "")
+        noticeIsError = !!isError
+        if (notice !== "")
+            noticeTimer.restart()
     }
 
-    readonly property color pageCard:
-        currentTheme === "light" ? "#ffffff" : "#1e1e1e"
+    function refresh() {
+        var raw = SysInfo.connectedDevicesSnapshot()
+        var parsed
+        try {
+            parsed = JSON.parse(raw)
+        } catch (e) {
+            errorText = "Invalid response from Althyn Interconnectivity"
+            loading = false
+            return
+        }
+        if (parsed && parsed.starting) {
+            if (!snapshotReady)
+                loading = true
+            return
+        }
+        if (parsed && parsed.error) {
+            errorText = String(parsed.error)
+            loading = false
+            snapshotReady = false
+            return
+        }
+        errorText = ""
+        snapshot = parsed
+        loading = false
+        snapshotReady = true
+        if (pairingKey !== "") {
+            var current = parsed.devices || []
+            for (var i = 0; i < current.length; i++) {
+                if (current[i].key === pairingKey && current[i].paired) {
+                    pairingKey = ""
+                    break
+                }
+            }
+        }
+    }
 
-    readonly property color pageText:
-        currentTheme === "light" ? "#1b1d22" : "#f0f0f0"
+    function openApp() {
+        opening = true
+        var result = SysInfo.openInterconnectivity()
+        if (result !== "ok") {
+            opening = false
+            setNotice(extractError(result), true)
+            return
+        }
+        setNotice("Opening Althyn Interconnectivity…", false)
+        openingTimer.restart()
+        refreshTimer.restart()
+    }
 
-    readonly property color pageMuted:
-        currentTheme === "light" ? "#68717e" : "#777777"
+    function pairDevice(key) {
+        var result = SysInfo.connectedDevicesPair(String(key))
+        if (result !== "ok") {
+            setNotice(extractError(result), true)
+            return
+        }
+        pairingKey = String(key)
+        pairingTimer.restart()
+        refresh()
+    }
 
-    readonly property color pageBorder:
-        currentTheme === "light" ? "#d7dbe2" : "#2c2c2c"
+    function answerPrompt(id, yes) {
+        var result = SysInfo.connectedDevicesAnswer(id, yes)
+        if (result !== "ok") {
+            setNotice(extractError(result), true)
+            return
+        }
+        refresh()
+    }
 
-    readonly property color pageHover:
-        currentTheme === "light" ? "#eef0f3" : "#252525"
+    function cancelTransfer(id) {
+        var result = SysInfo.connectedDevicesCancel(id)
+        if (result !== "ok") {
+            setNotice(extractError(result), true)
+            return
+        }
+        refresh()
+    }
 
-    property bool wifiEnabled: true
-    property bool bluetoothEnabled: true
-    property bool airplaneMode: false
-    property bool ethernetConnected: true
+    function kindLabel(kind) {
+        switch (String(kind || "")) {
+        case "phone": return "Phone"
+        case "tablet": return "Tablet"
+        case "laptop": return "Laptop"
+        case "desktop": return "Desktop"
+        case "tv": return "TV"
+        default: return "Device"
+        }
+    }
 
-    property bool vpnConnected: false
-    property bool privateDnsEnabled: false
-    property bool printingEnabled: true
+    function iconForKind(kind) {
+        switch (String(kind || "")) {
+        case "phone":
+        case "tablet":
+            return "app-window"
+        case "laptop":
+        case "desktop":
+            return "computer"
+        case "tv":
+            return "monitor"
+        default:
+            return "unknown"
+        }
+    }
+
+    function deviceSubtitle(device, own) {
+        if (!device)
+            return ""
+        if (!device.online)
+            return own ? "Offline · paired" : "Offline"
+        var parts = []
+        if (own)
+            parts.push(device.mine ? "Yours" : "Paired")
+        else
+            parts.push(kindLabel(device.kind))
+        if (device.transport)
+            parts.push(String(device.transport))
+        if (device.best)
+            parts.push(String(device.best))
+        else if (device.why)
+            parts.push(String(device.why))
+        return parts.join(" · ")
+    }
+
+    function appSubtitle() {
+        var settings = snapshot && snapshot.settings ? snapshot.settings : ({})
+        if (snapshotReady && settings.name) {
+            var visibility = settings.visibility === "paired"
+                    ? "visible to paired devices"
+                    : settings.visibility === "hidden"
+                      ? "hidden"
+                      : "visible to nearby devices"
+            return "This device is “" + settings.name + "” · " + visibility
+        }
+        return "Nearby devices, file sharing and casting on VamoraOS."
+    }
+
+    function formatBytes(bytes) {
+        var n = Number(bytes || 0)
+        var units = ["B", "KB", "MB", "GB", "TB"]
+        var index = 0
+        while (n >= 1000 && index < units.length - 1) {
+            n /= 1000
+            index++
+        }
+        return (index > 0 ? n.toFixed(1) : String(Math.round(n))) + " " + units[index]
+    }
+
+    function transferFraction(transfer) {
+        if (!transfer || !(transfer.bytes > 0))
+            return 0
+        return Math.min(1, Math.max(0, Number(transfer.done || 0) / Number(transfer.bytes)))
+    }
+
+    function transferState(transfer) {
+        if (!transfer)
+            return ""
+        if (transfer.state === "waiting")
+            return transfer.incoming ? "Waiting for your approval" : "Waiting for the other device"
+        if (transfer.state === "active") {
+            var percent = transfer.bytes > 0
+                    ? " " + Math.round(transferFraction(transfer) * 100) + "%"
+                    : ""
+            return (transfer.incoming ? "Receiving" : "Sending") + percent
+        }
+        return String(transfer.state || "")
+    }
+
+    function promptTitle(prompt) {
+        if (!prompt)
+            return ""
+        if (prompt.type === "pair")
+            return "Pair with " + (prompt.from || "nearby device")
+        return String(prompt.from || "Nearby device")
+    }
+
+    function promptDescription(prompt) {
+        if (!prompt)
+            return ""
+        if (prompt.type === "pair")
+            return "Check that both devices show this code, then confirm."
+        if (prompt.type === "cast")
+            return "Wants to show its screen on this device."
+        if (prompt.type === "receive") {
+            var count = Number(prompt.count || 0)
+            var filesLabel = count === 1 ? "1 file" : count + " files"
+            var size = prompt.bytes > 0 ? " · " + formatBytes(prompt.bytes) : ""
+            var via = prompt.protocolLabel ? " via " + prompt.protocolLabel : ""
+            var first = ""
+            if (prompt.files && prompt.files.length > 0) {
+                first = " — " + prompt.files[0]
+                if (prompt.files.length > 1)
+                    first += " +" + (prompt.files.length - 1)
+            }
+            return "Wants to send " + filesLabel + size + via + first
+        }
+        return ""
+    }
+
+    function promptIcon(prompt) {
+        if (!prompt)
+            return "info"
+        if (prompt.type === "pair")
+            return "pin"
+        if (prompt.type === "cast")
+            return "Cast"
+        return "download"
+    }
 
     Timer {
-        interval: 1500
+        id: refreshTimer
+        interval: 700
         running: true
         repeat: true
+        triggeredOnStart: true
+        onTriggered: page.refresh()
+    }
 
-        onTriggered: {
-            var theme = SysInfo.getAppearanceTheme()
+    Timer {
+        id: noticeTimer
+        interval: 5000
+        onTriggered: page.notice = ""
+    }
 
-            if (theme === "light" || theme === "dark")
-                connectionsPage.currentTheme = theme
+    Timer {
+        id: openingTimer
+        interval: 2600
+        onTriggered: page.opening = false
+    }
 
-            var accent = SysInfo.getAccentColor()
+    Timer {
+        id: pairingTimer
+        interval: 60000
+        onTriggered: page.pairingKey = ""
+    }
 
-            if (accent.indexOf("error") !== 0)
-                connectionsPage.accentColor = accent
+    Component.onCompleted: {
+        page.refresh()
+        var result = SysInfo.connectedDevicesSetSearching(true)
+        if (result !== "ok")
+            page.setNotice(page.extractError(result), true)
+    }
+
+    Component.onDestruction: SysInfo.releaseInterconnectivity()
+
+    component Glyph: Item {
+        id: glyph
+        property string name: ""
+        property int glyphSize: 18
+        property color tint: page.pageText
+        width: glyphSize
+        height: glyphSize
+
+        Image {
+            id: glyphSource
+            anchors.fill: parent
+            source: "../assets/icons/" + glyph.name + ".svg"
+            sourceSize: Qt.size(glyph.width * 2, glyph.height * 2)
+            visible: false
+        }
+        ColorOverlay {
+            anchors.fill: glyphSource
+            source: glyphSource
+            color: glyph.tint
         }
     }
 
-    component Card: Rectangle {
-        default property alias contentData: cardContent.data
-
-        Layout.fillWidth: true
-        radius: 14
-        color: connectionsPage.pageCard
-        border.color: connectionsPage.pageBorder
-        border.width: 1
-        clip: true
-
-        implicitHeight: cardContent.implicitHeight
-
-        Column {
-            id: cardContent
-
-            anchors.left: parent.left
-            anchors.right: parent.right
-
-            spacing: 0
+    component GlyphBox: Rectangle {
+        id: box
+        property string name: ""
+        property color tint: page.pageText
+        implicitWidth: 36
+        implicitHeight: 36
+        radius: 10
+        color: page.dark ? "#27272a" : "#eef0f3"
+        Glyph {
+            anchors.centerIn: parent
+            name: box.name
+            glyphSize: 18
+            tint: box.tint
         }
     }
 
-    component ConnectionToggleRow: Item {
-        id: connectionRow
+    component PillButton: Rectangle {
+        id: button
+        property string label: ""
+        property bool primary: false
+        property bool destructive: false
+        property bool compact: false
+        signal clicked()
 
-        property string rowLabel: ""
-        property string rowSub: ""
-        property bool rowOn: false
-        property string targetSection: ""
+        readonly property bool hovered: buttonMouse.containsMouse
+        implicitWidth: buttonText.implicitWidth + (compact ? 24 : 32)
+        implicitHeight: compact ? 30 : 36
+        radius: height / 2
+        opacity: enabled ? 1 : 0.55
+        color: primary
+               ? (hovered ? Qt.lighter(page.accentColor, 1.08) : page.accentColor)
+               : destructive
+                 ? (hovered ? (page.dark ? "#3b1717" : "#fee2e2") : "transparent")
+                 : (hovered ? page.pageHover : "transparent")
+        border.width: primary ? 0 : 1
+        border.color: destructive
+                      ? (page.dark ? "#7f1d1d" : "#fecaca")
+                      : page.pageBorder
+        scale: buttonMouse.pressed ? 0.96 : 1
 
-        width: parent ? parent.width : 0
-        height: toggleRow.height
+        Behavior on color { ColorAnimation { duration: 100 } }
+        Behavior on scale { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
 
-        ToggleRow {
-            id: toggleRow
-
-            width: parent.width
-
-            rowLabel: connectionRow.rowLabel
-            rowSub: connectionRow.rowSub
-            on_: connectionRow.rowOn
-            isFirst: true
-
-            onToggled: function(value) {
-                connectionRow.rowOn = value
-            }
+        Text {
+            id: buttonText
+            anchors.centerIn: parent
+            text: button.label
+            color: button.primary
+                   ? page.accentText
+                   : button.destructive
+                     ? (page.dark ? "#fca5a5" : "#b91c1c")
+                     : page.pageText
+            font.pixelSize: button.compact ? 12 : 13
+            font.weight: Font.Medium
         }
 
         MouseArea {
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.right: parent.right
-            anchors.rightMargin: 70
-
-            cursorShape: Qt.PointingHandCursor
-
-            onClicked: {
-                connectionsPage.activeSection =
-                        connectionRow.targetSection
-            }
+            id: buttonMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: button.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: if (button.enabled) button.clicked()
         }
     }
 
-    function sectionTitle() {
-        switch (activeSection) {
-        case "wifi":
-            return "Wi-Fi"
+    component DeviceRow: Rectangle {
+        id: row
+        property var device: ({})
+        property bool isFirst: false
+        property bool isLast: false
+        readonly property bool online: !!device && device.online === true
+        readonly property bool own: !!device && (device.paired === true || device.mine === true)
+        readonly property bool canPair: !!device && device.pairable === true && device.paired !== true && online
+        readonly property bool pairing: !!device && page.pairingKey === device.key
+        signal pairRequested()
 
-        case "bluetooth":
-            return "Bluetooth"
+        width: parent ? parent.width : 0
+        implicitHeight: 64
+        height: 64
+        color: "transparent"
+        topLeftRadius: isFirst ? 14 : 0
+        topRightRadius: isFirst ? 14 : 0
+        bottomLeftRadius: isLast ? 14 : 0
+        bottomRightRadius: isLast ? 14 : 0
 
-        case "vpn":
-            return "VPN"
-
-        case "privateDns":
-            return "Private DNS"
-
-        case "printing":
-            return "Printing"
-
-        case "airplane":
-            return "Airplane Mode"
-
-        default:
-            return "Connections"
+        Rectangle {
+            visible: !row.isFirst
+            anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }
+            height: 1
+            color: page.pageBorder
         }
-    }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 24
-
-        spacing: 18
-
-        // ================================================================
-        // HEADER
-        // ================================================================
-
-        // The app-level mobile header (in main.qml) already shows this
-        // page's title and back button on mobile, so this in-page header
-        // would just duplicate it. Only render it in the wide desktop
-        // layout — same pattern as AboutPage and VamifyPage.
         RowLayout {
-            visible: !connectionsPage.settingsWindow || !connectionsPage.settingsWindow.isMobile
-            Layout.fillWidth: true
+            anchors { fill: parent; leftMargin: 16; rightMargin: 14 }
             spacing: 12
 
-            ToolButton {
-                id: backButton
+            GlyphBox {
+                name: page.iconForKind(row.device ? row.device.kind : "unknown")
+                tint: row.online ? page.pageText : page.pageMuted
+                opacity: row.online ? 1 : 0.65
+            }
 
-                visible: connectionsPage.activeSection !== "overview"
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
 
-                text: "‹"
-
-                font.pixelSize: 32
-                font.bold: false
-
-                implicitWidth: 42
-                implicitHeight: 42
-
-                contentItem: Text {
-                    text: backButton.text
-
-                    color: connectionsPage.pageText
-
-                    font: backButton.font
-
-                    horizontalAlignment: Text.AlignHCenter
-                    verticalAlignment: Text.AlignVCenter
+                Text {
+                    Layout.fillWidth: true
+                    text: row.device ? String(row.device.name || "Unnamed device") : ""
+                    color: row.online ? page.pageText : page.pageMuted
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
                 }
 
-                background: Rectangle {
-                    color: backButton.hovered
-                           ? connectionsPage.pageHover
-                           : "transparent"
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 5
 
-                    radius: 10
-                }
+                    Rectangle {
+                        visible: row.own
+                        width: 7
+                        height: 7
+                        radius: 4
+                        color: row.online ? "#22c55e" : page.pageMuted
+                        opacity: row.online ? 1 : 0.7
+                    }
 
-                onClicked: {
-                    connectionsPage.activeSection = "overview"
+                    Text {
+                        Layout.fillWidth: true
+                        text: page.deviceSubtitle(row.device, row.own)
+                        color: page.pageMuted
+                        font.pixelSize: 12
+                        elide: Text.ElideRight
+                    }
                 }
             }
 
-            Label {
+            PillButton {
+                visible: row.canPair
+                compact: true
+                label: row.pairing ? "Pairing…" : "Pair"
+                enabled: !row.pairing
+                onClicked: row.pairRequested()
+            }
+        }
+    }
+
+    ScrollView {
+        id: pageScroll
+        SmoothScroll { target: pageScroll.contentItem }
+
+        Component.onCompleted: {
+            contentItem.boundsBehavior = Flickable.DragAndOvershootBounds
+            contentItem.bottomMargin = Qt.binding(function() { return Window.window ? Window.window.navInset : 0 })
+            contentItem.maximumFlickVelocity = 2500
+            contentItem.flickDeceleration = 1500
+        }
+        anchors.fill: parent
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        ColumnLayout {
+            width: parent.width
+            spacing: 0
+
+            Item { height: 28 }
+
+            Text {
                 Layout.fillWidth: true
-
-                text: connectionsPage.sectionTitle()
-
-                color: connectionsPage.pageText
-
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                text: "Connected Devices"
+                color: page.pageText
                 font.pixelSize: 26
                 font.bold: true
             }
-        }
 
-        // ================================================================
-        // PAGES
-        // ================================================================
+            Item { height: 4 }
 
-        StackLayout {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            currentIndex: {
-                switch (connectionsPage.activeSection) {
-                case "wifi":
-                    return 1
-
-                case "bluetooth":
-                    return 2
-
-                case "vpn":
-                    return 3
-
-                case "privateDns":
-                    return 4
-
-                case "printing":
-                    return 5
-
-                case "airplane":
-                    return 6
-
-                default:
-                    return 0
-                }
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                text: "Nearby devices and sharing, powered by Althyn Interconnectivity."
+                color: page.pageMuted
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
 
-            // ============================================================
-            // OVERVIEW
-            // ============================================================
+            Item { height: 14 }
 
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: overviewColumn.implicitHeight
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                spacing: 14
 
-                clip: true
+                // ── App card ─────────────────────────────────────────────
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: appRow.implicitHeight + 28
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
 
-                ScrollBar.vertical: ScrollBar {}
+                    RowLayout {
+                        id: appRow
+                        x: 16
+                        y: 14
+                        width: parent.width - 30
+                        spacing: 12
 
-                ColumnLayout {
-                    id: overviewColumn
+                        Rectangle {
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 44
+                            radius: 12
+                            color: page.accentTint
 
-                    width: parent.width
-                    spacing: 14
-
-                    // ----------------------------------------------------
-                    // Main connections
-                    // ----------------------------------------------------
-
-                    Card {
-
-                        ConnectionToggleRow {
-                            rowLabel: "Wi-Fi"
-
-                            rowSub: connectionsPage.wifiEnabled
-                                     ? "On"
-                                     : "Off"
-
-                            rowOn: connectionsPage.wifiEnabled
-
-                            targetSection: "wifi"
-
-                            onRowOnChanged: {
-                                connectionsPage.wifiEnabled = rowOn
+                            Glyph {
+                                anchors.centerIn: parent
+                                name: "usb"
+                                glyphSize: 21
+                                tint: page.accentColor
                             }
                         }
 
-                        ConnectionToggleRow {
-                            rowLabel: "Bluetooth"
-
-                            rowSub: connectionsPage.bluetoothEnabled
-                                     ? "On"
-                                     : "Off"
-
-                            rowOn: connectionsPage.bluetoothEnabled
-
-                            targetSection: "bluetooth"
-
-                            onRowOnChanged: {
-                                connectionsPage.bluetoothEnabled = rowOn
-                            }
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Ethernet"
-
-                            rowValue: connectionsPage.ethernetConnected
-                                      ? "Connected"
-                                      : "Not connected"
-
-                            rowIcon: ""
-
-                            tappable: false
-                        }
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "Airplane Mode"
-
-                            rowSub: connectionsPage.airplaneMode
-                                     ? "On"
-                                     : "Off"
-
-                            on_: connectionsPage.airplaneMode
-
-                            onToggled: function(value) {
-                                connectionsPage.airplaneMode = value
-                            }
-                        }
-                    }
-
-                    // ----------------------------------------------------
-                    // Other connections
-                    // ----------------------------------------------------
-
-                    Card {
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "VPN"
-
-                            isFirst: true
-
-                            rowValue: connectionsPage.vpnConnected
-                                      ? "Connected"
-                                      : "Not connected"
-
-                            rowIcon: "shield-check"
-
-                            tappable: true
-
-                            onTapped: {
-                                connectionsPage.activeSection = "vpn"
-                            }
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Private DNS"
-
-                            rowValue: connectionsPage.privateDnsEnabled
-                                      ? "Enabled"
-                                      : "Automatic"
-
-                            rowIcon: "settings"
-
-                            tappable: true
-
-                            onTapped: {
-                                connectionsPage.activeSection =
-                                        "privateDns"
-                            }
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Printing"
-
-                            isLast: true
-
-                            rowValue: connectionsPage.printingEnabled
-                                      ? "On"
-                                      : "Off"
-
-                            rowIcon: "hard-drive"
-
-                            tappable: true
-
-                            onTapped: {
-                                connectionsPage.activeSection =
-                                        "printing"
-                            }
-                        }
-                    }
-                }
-            }
-
-            // ============================================================
-            // WI-FI
-            // ============================================================
-
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: wifiColumn.implicitHeight
-
-                clip: true
-
-                ScrollBar.vertical: ScrollBar {}
-
-                ColumnLayout {
-                    id: wifiColumn
-
-                    width: parent.width
-                    spacing: 14
-
-                    Card {
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "Wi-Fi"
-
-                            rowSub: connectionsPage.wifiEnabled
-                                     ? "Enabled"
-                                     : "Disabled"
-
-                            on_: connectionsPage.wifiEnabled
-
-                            isFirst: true
-
-                            onToggled: function(value) {
-                                connectionsPage.wifiEnabled = value
-                            }
-                        }
-                    }
-
-                    Card {
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Available networks"
-                            isFirst: true
-                            rowValue: "Scan"
-                            rowIcon: "search"
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Saved networks"
-                            rowValue: ""
-                            rowIcon: ""
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Wi-Fi preferences"
-                            isLast: true
-                            rowValue: ""
-                            rowIcon: "settings"
-
-                            tappable: true
-                        }
-                    }
-                }
-            }
-
-            // ============================================================
-            // BLUETOOTH
-            // ============================================================
-
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: bluetoothColumn.implicitHeight
-
-                clip: true
-
-                ScrollBar.vertical: ScrollBar {}
-
-                ColumnLayout {
-                    id: bluetoothColumn
-
-                    width: parent.width
-                    spacing: 14
-
-                    Card {
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "Bluetooth"
-
-                            rowSub: connectionsPage.bluetoothEnabled
-                                     ? "Enabled"
-                                     : "Disabled"
-
-                            on_: connectionsPage.bluetoothEnabled
-
-                            isFirst: true
-
-                            onToggled: function(value) {
-                                connectionsPage.bluetoothEnabled = value
-                            }
-                        }
-                    }
-
-                    Card {
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Pair new device"
-                            isFirst: true
-                            rowValue: ""
-                            rowIcon: ""
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Paired devices"
-                            rowValue: ""
-                            rowIcon: "computer"
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Bluetooth preferences"
-                            isLast: true
-                            rowValue: ""
-                            rowIcon: "settings"
-
-                            tappable: true
-                        }
-                    }
-                }
-            }
-
-            // ============================================================
-            // VPN
-            // ============================================================
-
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: vpnColumn.implicitHeight
-
-                clip: true
-
-                ScrollBar.vertical: ScrollBar {}
-
-                ColumnLayout {
-                    id: vpnColumn
-
-                    width: parent.width
-                    spacing: 14
-
-                    Card {
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "VPN"
-
-                            rowSub: connectionsPage.vpnConnected
-                                     ? "Connected"
-                                     : "Not connected"
-
-                            on_: connectionsPage.vpnConnected
-
-                            isFirst: true
-
-                            onToggled: function(value) {
-                                connectionsPage.vpnConnected = value
-                            }
-                        }
-                    }
-
-                    Card {
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Add VPN"
-                            isFirst: true
-                            rowValue: ""
-                            rowIcon: ""
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "VPN preferences"
-                            isLast: true
-                            rowValue: ""
-                            rowIcon: "settings"
-
-                            tappable: true
-                        }
-                    }
-                }
-            }
-
-            // ============================================================
-            // PRIVATE DNS
-            // ============================================================
-
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: privateDnsColumn.implicitHeight
-
-                clip: true
-
-                ScrollBar.vertical: ScrollBar {}
-
-                ColumnLayout {
-                    id: privateDnsColumn
-
-                    width: parent.width
-                    spacing: 14
-
-                    Card {
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "Private DNS"
-
-                            rowSub: connectionsPage.privateDnsEnabled
-                                     ? "Enabled"
-                                     : "Automatic"
-
-                            on_: connectionsPage.privateDnsEnabled
-
-                            isFirst: true
-
-                            onToggled: function(value) {
-                                connectionsPage.privateDnsEnabled = value
-                            }
-                        }
-                    }
-
-                    Card {
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Private DNS mode"
-
-                            isFirst: true
-
-                            rowValue: connectionsPage.privateDnsEnabled
-                                      ? "Provider"
-                                      : "Automatic"
-
-                            rowIcon: "settings"
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "DNS provider"
-
-                            isLast: true
-
-                            rowValue: ""
-                            rowIcon: ""
-
-                            tappable: true
-                        }
-                    }
-                }
-            }
-
-            // ============================================================
-            // PRINTING
-            // ============================================================
-
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: printingColumn.implicitHeight
-
-                clip: true
-
-                ScrollBar.vertical: ScrollBar {}
-
-                ColumnLayout {
-                    id: printingColumn
-
-                    width: parent.width
-                    spacing: 14
-
-                    Card {
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "Printing"
-
-                            rowSub: connectionsPage.printingEnabled
-                                     ? "Enabled"
-                                     : "Disabled"
-
-                            on_: connectionsPage.printingEnabled
-
-                            isFirst: true
-
-                            onToggled: function(value) {
-                                connectionsPage.printingEnabled = value
-                            }
-                        }
-                    }
-
-                    Card {
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Default printer"
-
-                            isFirst: true
-
-                            rowValue: "None"
-
-                            rowIcon: "hard-drive"
-
-                            tappable: true
-                        }
-
-                        SettingsRow {
-                            width: parent.width
-
-                            rowLabel: "Add printer"
-
-                            isLast: true
-
-                            rowValue: ""
-                            rowIcon: ""
-
-                            tappable: true
-                        }
-                    }
-                }
-            }
-
-            // ============================================================
-            // AIRPLANE MODE
-            // ============================================================
-
-            Flickable {
-                bottomMargin: Window.window ? Window.window.navInset : 0
-                contentWidth: width
-                contentHeight: airplaneColumn.implicitHeight
-
-                clip: true
-
-                ScrollBar.vertical: ScrollBar {}
-
-                ColumnLayout {
-                    id: airplaneColumn
-
-                    width: parent.width
-                    spacing: 14
-
-                    Card {
-
-                        ToggleRow {
-                            width: parent.width
-
-                            rowLabel: "Airplane Mode"
-
-                            rowSub: connectionsPage.airplaneMode
-                                     ? "On"
-                                     : "Off"
-
-                            on_: connectionsPage.airplaneMode
-
-                            isFirst: true
-
-                            onToggled: function(value) {
-                                connectionsPage.airplaneMode = value
-                            }
-                        }
-                    }
-
-                    Card {
-
-                        Label {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            Layout.margins: 18
+                            spacing: 2
 
-                            text: "Airplane Mode disables wireless connections such as Wi-Fi and Bluetooth."
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Althyn Interconnectivity"
+                                color: page.pageText
+                                font.pixelSize: 14
+                                font.weight: Font.Medium
+                                elide: Text.ElideRight
+                            }
 
-                            wrapMode: Text.WordWrap
+                            Text {
+                                Layout.fillWidth: true
+                                text: page.appSubtitle()
+                                color: page.pageMuted
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                        }
 
-                            color: connectionsPage.pageMuted
-
-                            font.pixelSize: 14
+                        PillButton {
+                            label: page.opening ? "Opening…" : "Open app"
+                            primary: true
+                            enabled: !page.opening
+                            onClicked: page.openApp()
                         }
                     }
                 }
+
+                // ── Transient notice ─────────────────────────────────────
+                Rectangle {
+                    visible: page.notice !== ""
+                    Layout.fillWidth: true
+                    implicitHeight: noticeRow.implicitHeight + 24
+                    radius: 12
+                    color: page.noticeIsError
+                           ? (page.dark ? "#2a1515" : "#fef2f2")
+                           : page.pageCard
+                    border.color: page.noticeIsError
+                                  ? (page.dark ? "#7f1d1d" : "#fecaca")
+                                  : page.pageBorder
+                    border.width: 1
+
+                    RowLayout {
+                        id: noticeRow
+                        x: 14
+                        y: 12
+                        width: parent.width - 28
+                        spacing: 8
+
+                        Glyph {
+                            name: page.noticeIsError ? "exclamation" : "info"
+                            glyphSize: 16
+                            tint: page.noticeIsError
+                                  ? (page.dark ? "#fca5a5" : "#b91c1c")
+                                  : page.pageMuted
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: page.notice
+                            color: page.noticeIsError
+                                   ? (page.dark ? "#fecaca" : "#991b1b")
+                                   : page.pageText
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
+                // ── Backend error ────────────────────────────────────────
+                Rectangle {
+                    visible: page.errorText !== ""
+                    Layout.fillWidth: true
+                    implicitHeight: errorRow.implicitHeight + 32
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.dark ? "#7f1d1d" : "#fecaca"
+                    border.width: 1
+
+                    RowLayout {
+                        id: errorRow
+                        x: 16
+                        y: 16
+                        width: parent.width - 32
+                        spacing: 12
+
+                        GlyphBox {
+                            name: "exclamation"
+                            tint: page.dark ? "#fca5a5" : "#b91c1c"
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Althyn Interconnectivity is unavailable"
+                                color: page.pageText
+                                font.pixelSize: 14
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: page.errorText
+                                color: page.pageMuted
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        PillButton {
+                            label: "Retry"
+                            onClicked: page.refresh()
+                        }
+                    }
+                }
+
+                // ── Loading ──────────────────────────────────────────────
+                Rectangle {
+                    visible: page.loading && !page.snapshotReady && page.errorText === ""
+                    Layout.fillWidth: true
+                    implicitHeight: loadingRow.implicitHeight + 32
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+
+                    RowLayout {
+                        id: loadingRow
+                        x: 16
+                        y: 16
+                        width: parent.width - 32
+                        spacing: 12
+
+                        Rectangle {
+                            width: 36
+                            height: 36
+                            radius: 10
+                            color: page.accentTint
+
+                            Rectangle {
+                                id: loadingDot
+                                anchors.centerIn: parent
+                                width: 8
+                                height: 8
+                                radius: 4
+                                color: page.accentColor
+                                SequentialAnimation on opacity {
+                                    running: parent.visible
+                                    loops: Animation.Infinite
+                                    NumberAnimation { from: 0.35; to: 1; duration: 650; easing.type: Easing.InOutSine }
+                                    NumberAnimation { from: 1; to: 0.35; duration: 650; easing.type: Easing.InOutSine }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Starting Althyn Interconnectivity…"
+                                color: page.pageText
+                                font.pixelSize: 14
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Connecting to the local sharing service."
+                                color: page.pageMuted
+                                font.pixelSize: 12
+                            }
+                        }
+                    }
+                }
+
+                // ── Prompts ──────────────────────────────────────────────
+                SectionHeader {
+                    visible: page.snapshotReady && page.prompts.length > 0
+                    label: "Needs your attention"
+                }
+
+                Repeater {
+                    model: page.snapshotReady ? page.prompts : []
+
+                    delegate: Rectangle {
+                        required property var modelData
+                        readonly property var prompt: modelData
+
+                        Layout.fillWidth: true
+                        implicitHeight: promptColumn.implicitHeight + 32
+                        radius: 14
+                        color: page.pageCard
+                        border.color: page.dark ? "#3f3f46" : "#d4d4d8"
+                        border.width: 1
+                        clip: true
+
+                        ColumnLayout {
+                            id: promptColumn
+                            x: 16
+                            y: 16
+                            width: parent.width - 32
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                GlyphBox {
+                                    name: page.promptIcon(prompt)
+                                    tint: page.accentColor
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: page.promptTitle(prompt)
+                                        color: page.pageText
+                                        font.pixelSize: 14
+                                        font.weight: Font.Medium
+                                        elide: Text.ElideRight
+                                    }
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: page.promptDescription(prompt)
+                                        color: page.pageMuted
+                                        font.pixelSize: 12
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                            }
+
+                            Text {
+                                visible: prompt.type === "pair"
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                text: prompt.type === "pair" ? String(prompt.code || "") : ""
+                                color: page.pageText
+                                font.pixelSize: 30
+                                font.weight: Font.Bold
+                                font.letterSpacing: 5
+                                horizontalAlignment: Text.AlignHCenter
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 10
+                                spacing: 8
+
+                                Item { Layout.fillWidth: true }
+
+                                PillButton {
+                                    compact: true
+                                    label: prompt.type === "pair" ? "Cancel" : "Decline"
+                                    onClicked: page.answerPrompt(prompt.id, false)
+                                }
+
+                                PillButton {
+                                    compact: true
+                                    primary: true
+                                    label: prompt.type === "pair" ? "Codes match" : "Accept"
+                                    onClicked: page.answerPrompt(prompt.id, true)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Active transfers ─────────────────────────────────────
+                SectionHeader {
+                    visible: page.snapshotReady && page.activeTransfers.length > 0
+                    label: "Transfers"
+                }
+
+                Rectangle {
+                    visible: page.snapshotReady && page.activeTransfers.length > 0
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: transferColumn.implicitHeight
+
+                    Column {
+                        id: transferColumn
+                        anchors { left: parent.left; right: parent.right }
+
+                        Repeater {
+                            model: page.activeTransfers
+
+                            delegate: Rectangle {
+                                id: transferRow
+                                required property var modelData
+                                required property int index
+                                readonly property var transfer: modelData
+
+                                width: parent ? parent.width : 0
+                                implicitHeight: 78
+                                height: 78
+                                color: "transparent"
+
+                                Rectangle {
+                                    visible: transferRow.index > 0
+                                    anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }
+                                    height: 1
+                                    color: page.pageBorder
+                                }
+
+                                RowLayout {
+                                    anchors { fill: parent; leftMargin: 16; rightMargin: 14; topMargin: 10; bottomMargin: 10 }
+                                    spacing: 12
+
+                                    GlyphBox {
+                                        name: transferRow.transfer.incoming ? "download" : "folder"
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 5
+
+                                        RowLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 8
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: String(transferRow.transfer.title || "File")
+                                                color: page.pageText
+                                                font.pixelSize: 13
+                                                font.weight: Font.Medium
+                                                elide: Text.ElideRight
+                                            }
+
+                                            PillButton {
+                                                compact: true
+                                                label: "Cancel"
+                                                onClicked: page.cancelTransfer(transferRow.transfer.id)
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: page.transferState(transferRow.transfer)
+                                                  + " · " + (transferRow.transfer.incoming ? "From " : "To ")
+                                                  + String(transferRow.transfer.device || "")
+                                                  + (transferRow.transfer.protocolLabel
+                                                     ? " · " + transferRow.transfer.protocolLabel : "")
+                                            color: page.pageMuted
+                                            font.pixelSize: 11
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            height: 4
+                                            radius: 2
+                                            color: page.pageBorder
+
+                                            Rectangle {
+                                                height: parent.height
+                                                radius: 2
+                                                color: page.accentColor
+                                                width: parent.width * page.transferFraction(transferRow.transfer)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── My devices ───────────────────────────────────────────
+                SectionHeader {
+                    visible: page.snapshotReady
+                    label: "My devices"
+                }
+
+                Rectangle {
+                    visible: page.snapshotReady
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: page.mine.length > 0 ? mineColumn.implicitHeight : 76
+
+                    Column {
+                        id: mineColumn
+                        anchors { left: parent.left; right: parent.right }
+
+                        Repeater {
+                            model: page.mine
+
+                            delegate: DeviceRow {
+                                required property var modelData
+                                required property int index
+                                device: modelData
+                                isFirst: index === 0
+                                isLast: index === page.mine.length - 1
+                                onPairRequested: page.pairDevice(modelData.key)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        visible: page.mine.length === 0
+                        anchors.fill: parent
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        spacing: 12
+
+                        GlyphBox {
+                            name: "account"
+                            tint: page.pageMuted
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "No paired devices yet"
+                                color: page.pageText
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Pair a nearby device to keep it in your list."
+                                color: page.pageMuted
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                }
+
+                // ── Nearby ───────────────────────────────────────────────
+                SectionHeader {
+                    visible: page.snapshotReady
+                    label: "Nearby devices"
+                }
+
+                Rectangle {
+                    visible: page.snapshotReady
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: page.nearby.length > 0 ? nearbyColumn.implicitHeight : 84
+
+                    Column {
+                        id: nearbyColumn
+                        anchors { left: parent.left; right: parent.right }
+
+                        Repeater {
+                            model: page.nearby
+
+                            delegate: DeviceRow {
+                                required property var modelData
+                                required property int index
+                                device: modelData
+                                isFirst: index === 0
+                                isLast: index === page.nearby.length - 1
+                                onPairRequested: page.pairDevice(modelData.key)
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        visible: page.nearby.length === 0
+                        anchors.fill: parent
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        spacing: 12
+
+                        GlyphBox {
+                            name: "search"
+                            tint: page.pageMuted
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Looking for devices…"
+                                color: page.pageText
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Keep both devices on the same Wi-Fi network or turn Bluetooth on."
+                                color: page.pageMuted
+                                font.pixelSize: 12
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    visible: page.snapshotReady
+                    Layout.fillWidth: true
+                    Layout.topMargin: 2
+                    text: "Open Althyn Interconnectivity to send files, sync your clipboard or cast a screen."
+                    color: page.pageMuted
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                }
+
+                Item { height: 28 }
             }
         }
     }

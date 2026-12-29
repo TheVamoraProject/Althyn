@@ -2,6 +2,7 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl, QFont, QString};
 
 mod apps;
 mod controls;
+mod interconnect;
 mod sysinfo_bridge;
 
 fn main() {

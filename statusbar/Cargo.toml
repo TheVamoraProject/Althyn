@@ -14,6 +14,7 @@ althyn-common = { path = "../common" }
 # Notification centre: talks to the compositor's service.vamora.althyn.notifications service
 zbus = "5"
 serde = "1"
+serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [build-dependencies]

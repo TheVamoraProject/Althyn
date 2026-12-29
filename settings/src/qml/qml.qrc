@@ -22,8 +22,8 @@
         <file>pages/DisplayPage.qml</file>
         <file>pages/LicensesPage.qml</file>
         <file>pages/AccessibilityPage.qml</file>
+        <file>pages/AdvancedPage.qml</file>
         <file>pages/HelpPage.qml</file>
-        <file>pages/HelpWebView.qml</file>
         <file>pages/AppsPage.qml</file>
         <file>pages/AppSettingsPage.qml</file>
         <file>assets/vamify-wallpaper.svg</file>

@@ -11,6 +11,7 @@ fn main() {
         .file("src/theme.rs")
         .file("src/device.rs")
         .file("src/tiles.rs")
+        .file("src/tray.rs")
         .file("src/menuapi.rs")
         .file("src/x11maximize.rs")
         .file("src/x11luma.rs")

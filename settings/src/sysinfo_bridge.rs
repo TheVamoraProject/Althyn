@@ -249,23 +249,43 @@ pub mod qobject {
         #[qinvokable]
         fn is_vamora_sys_installed(self: &SysInfo) -> bool;
 
-        /// Returns whether apt is available on a Debian-family OS.
-        #[cxx_name = "isDebianBased"]
-        #[qinvokable]
-        fn is_debian_based(self: &SysInfo) -> bool;
+        // ── Connected Devices: live Althyn Interconnectivity backend ──
 
-        /// Installs the Qt 6 WebView QML module without putting the password
-        /// in command-line arguments or persisting it anywhere.
-        #[cxx_name = "installQtWebView"]
+        /// JSON snapshot from the real Althyn Interconnectivity engine.
+        #[cxx_name = "connectedDevicesSnapshot"]
         #[qinvokable]
-        fn install_qt_webview(self: &SysInfo, password: QString) -> QString;
+        fn connected_devices_snapshot(self: &SysInfo) -> QString;
+
+        #[cxx_name = "connectedDevicesSetSearching"]
+        #[qinvokable]
+        fn connected_devices_set_searching(self: &SysInfo, on: bool) -> QString;
+
+        #[cxx_name = "connectedDevicesPair"]
+        #[qinvokable]
+        fn connected_devices_pair(self: &SysInfo, device: QString) -> QString;
+
+        #[cxx_name = "connectedDevicesAnswer"]
+        #[qinvokable]
+        fn connected_devices_answer(self: &SysInfo, prompt: i32, yes: bool) -> QString;
+
+        #[cxx_name = "connectedDevicesCancel"]
+        #[qinvokable]
+        fn connected_devices_cancel(self: &SysInfo, transfer: i32) -> QString;
+
+        /// Opens the full Althyn Interconnectivity window.
+        #[cxx_name = "openInterconnectivity"]
+        #[qinvokable]
+        fn open_interconnectivity(self: &SysInfo) -> QString;
+
+        /// Stops the headless backend service when the page closes.
+        #[cxx_name = "releaseInterconnectivity"]
+        #[qinvokable]
+        fn release_interconnectivity(self: &SysInfo);
     }
 }
 
 use core::pin::Pin;
 use cxx_qt_lib::QString;
-use std::io::Write;
-use std::process::{Command, Stdio};
 
 use crate::controls;
 
@@ -706,57 +726,28 @@ impl qobject::SysInfo {
             .is_ok()
     }
 
-    pub fn is_debian_based(&self) -> bool {
-        if !Command::new("apt-get").arg("--version").output().is_ok() {
-            return false;
-        }
+    // ── Connected Devices (Althyn Interconnectivity backend) ──
 
-        let release = std::fs::read_to_string("/etc/os-release")
-            .or_else(|_| std::fs::read_to_string("/usr/lib/os-release"))
-            .unwrap_or_default();
-        let values = parse_kv_file(&release);
-        let id_like = values.get("ID_LIKE").cloned().unwrap_or_default();
-        let id = values.get("ID").cloned().unwrap_or_default();
-
-        id == "debian"
-            || id == "ubuntu"
-            || id == "linuxmint"
-            || id_like.split_whitespace().any(|value| value == "debian" || value == "ubuntu")
+    pub fn connected_devices_snapshot(&self) -> QString {
+        qs(&crate::interconnect::snapshot())
     }
-
-    pub fn install_qt_webview(&self, password: QString) -> QString {
-        if !self.is_debian_based() {
-            return qs("This build is not Debian-based. Install qml6-module-qtwebview manually.");
-        }
-
-        let password = password.to_string();
-        if password.trim().is_empty() {
-            return qs("Enter your administrator password to continue.");
-        }
-
-        let child = Command::new("sudo")
-            .args(["-S", "-p", "", "apt-get", "install", "-y", "qml6-module-qtwebview"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn();
-
-        let mut child = match child {
-            Ok(child) => child,
-            Err(error) => return qs(&format!("Could not start sudo: {error}")),
-        };
-
-        if let Some(stdin) = child.stdin.as_mut() {
-            if stdin.write_all(password.as_bytes()).is_err() || stdin.write_all(b"\n").is_err() {
-                return qs("Could not send the administrator password to sudo.");
-            }
-        }
-
-        match child.wait_with_output() {
-            Ok(output) if output.status.success() => qs("installed"),
-            Ok(_) => qs("Installation failed. Check your password and apt package sources."),
-            Err(error) => qs(&format!("Installation could not be completed: {error}")),
-        }
+    pub fn connected_devices_set_searching(&self, on: bool) -> QString {
+        qs(&crate::interconnect::set_searching(on))
+    }
+    pub fn connected_devices_pair(&self, device: QString) -> QString {
+        qs(&crate::interconnect::pair(&device.to_string()))
+    }
+    pub fn connected_devices_answer(&self, prompt: i32, yes: bool) -> QString {
+        qs(&crate::interconnect::answer(prompt, yes))
+    }
+    pub fn connected_devices_cancel(&self, transfer: i32) -> QString {
+        qs(&crate::interconnect::cancel(transfer))
+    }
+    pub fn open_interconnectivity(&self) -> QString {
+        qs(&crate::interconnect::open_app())
+    }
+    pub fn release_interconnectivity(&self) {
+        crate::interconnect::release();
     }
 }
 

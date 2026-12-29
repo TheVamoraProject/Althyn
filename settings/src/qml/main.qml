@@ -403,12 +403,12 @@ ApplicationWindow {
         id: settingsList
         ListElement { settingId: "about-device";   title: "About Device";       subtitle: "System info, kernel, build";        icon: "info";         page: "pages/AboutPage.qml" }
         ListElement { settingId: "network";        title: "Network & Connections"; subtitle: "Wi-Fi, Bluetooth, VPN";         icon: "wifi";         page: "pages/ConnectionsPage.qml" }
-        ListElement { settingId: "devices";        title: "Connected Devices";  subtitle: "Peripherals & Althyn Share";        icon: "usb";          page: "pages/ConnectedDevicesPage.qml" }
+        ListElement { settingId: "devices";        title: "Connected Devices";  subtitle: "Nearby devices & sharing";        icon: "usb";          page: "pages/ConnectedDevicesPage.qml" }
         ListElement { settingId: "sound";        title: "Sound and vibration";  subtitle: "Sound mode & Volume";        icon: "volume/high";          page: "pages/SoundPage.qml" }
         ListElement { settingId: "display";        title: "Display";  subtitle: "Scale & layout";        icon: "settings";          page: "pages/DisplayPage.qml" }
         ListElement { settingId: "personalization"; title: "Vamify";   subtitle: "Theme, accent, wallpaper";          icon: "palette";      page: "pages/VamifyPage.qml" }
         ListElement { settingId: "security";       title: "Security & Privacy"; subtitle: "Lock screen, permissions, firewall"; icon: "shield-check"; page: "pages/SecurityPage.qml" }
-        ListElement { settingId: "advanced";        title: "Advanced Features";  subtitle: "advanced";        icon: "settings";          page: "pages/AdvancedPage.qml" }
+        ListElement { settingId: "advanced";        title: "Advanced Features";  subtitle: "Developer tools & system options";        icon: "sliders-horizontal";          page: "pages/AdvancedPage.qml" }
         ListElement { settingId: "apps";           title: "Apps";               subtitle: "Installed apps & permissions";      icon: "apps";         page: "pages/AppsPage.qml" }
         ListElement { settingId: "accessibility";  title: "Accessibility";      subtitle: "Vision, hearing, dexterity";        icon: "accessibility"; page: "pages/AccessibilityPage.qml" }
         ListElement { settingId: "support";        title: "Help & Support";     subtitle: "Docs, diagnostics, updates";        icon: "help-circle";  page: "pages/HelpPage.qml" }

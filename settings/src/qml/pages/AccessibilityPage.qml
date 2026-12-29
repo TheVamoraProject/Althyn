@@ -4,39 +4,104 @@ import QtQuick.Layouts
 import "../components"
 
 Item {
+    id: page
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
-    readonly property color pageCard: dark ? "#1e1e1e" : "#ffffff"
-    readonly property color pageText: dark ? "#f0f0f0" : "#18181b"
-    readonly property color pageDivider: dark ? "#252525" : "#e4e4e7"
-    readonly property color pageInputBg: dark ? "#2a2a2a" : "#f4f4f5"
+    readonly property color pageCard: dark ? "#18181b" : "#ffffff"
+    readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
+    readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
+    readonly property color pageMuted: dark ? "#a1a1aa" : "#71717a"
+    readonly property color accentColor: settingsWindow && settingsWindow.accentColor !== undefined
+                                        ? settingsWindow.accentColor : "#7dd3fc"
 
-    // Mock state
-    property bool   highContrast:    false
-    property bool   largeText:       false
-    property real   textScale:       1.0
-    property bool   reduceMotion:    false
-    property bool   magnifier:       false
-    property string colorBlindMode:  "None"
-    property bool   screenReader:    false
-    property real   readerSpeed:     1.0
-    property bool   visualAlerts:    false
-    property bool   monoAudio:       false
-    property bool   stickyKeys:      false
-    property bool   slowKeys:        false
-    property bool   bounceKeys:      false
-    property bool   onscreenKb:      false
-    property bool   mouseKeys:       false
-    property real   pointerSpeed:    0.5
+    // Mock state for the dummy design.
+    property bool highContrast: false
+    property bool reduceMotion: false
+    property bool magnifier: false
+    property real textScale: 1.0
+    property string colorFilter: "None"
+    property bool screenReader: false
+    property string readerVoice: "Vamora Voice"
+    property real speechRate: 1.0
+    property bool visualAlerts: false
+    property bool monoAudio: false
+    property bool liveCaptions: false
+    property bool stickyKeys: false
+    property bool slowKeys: false
+    property bool bounceKeys: false
+    property bool onscreenKb: false
+    property bool mouseKeys: false
+    property real pointerSpeed: 0.5
+
+    ChoiceDialog {
+        id: choiceDialog
+        card: page.pageCard
+        text: page.pageText
+        muted: page.pageMuted
+        border: page.pageBorder
+        accent: page.accentColor
+        dark: page.dark
+    }
+
+    component SliderRow: Rectangle {
+        id: row
+        property string label: ""
+        property string valueText: ""
+        property real from: 0
+        property real to: 1
+        property real stepSize: 0.05
+        property real value: 0
+        property bool isFirst: false
+        signal moved(real value)
+
+        width: parent ? parent.width : 0
+        height: 76
+        color: "transparent"
+
+        Rectangle {
+            visible: !row.isFirst
+            anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }
+            height: 1
+            color: page.pageBorder
+        }
+
+        ColumnLayout {
+            anchors { fill: parent; leftMargin: 16; rightMargin: 16; topMargin: 10 }
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                Text {
+                    text: row.label
+                    color: page.pageText
+                    font.pixelSize: 14
+                    Layout.fillWidth: true
+                }
+                Text {
+                    text: row.valueText
+                    color: page.accentColor
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                }
+            }
+
+            StyledSlider {
+                Layout.fillWidth: true
+                from: row.from
+                to: row.to
+                stepSize: row.stepSize
+                value: row.value
+                onMoved: row.moved(value)
+            }
+        }
+    }
 
     ScrollView {
         id: pageScroll
-
-        // Kinetic/touch scrolling: rubber-band overshoot + tuned flick
-        // feel so dragging with a finger (VamoraFold, touch panels) works
-        // like a native scroller, not just mouse-wheel/scrollbar drag.
         SmoothScroll { target: pageScroll.contentItem }
 
         Component.onCompleted: {
@@ -45,10 +110,13 @@ Item {
             contentItem.maximumFlickVelocity = 2500
             contentItem.flickDeceleration = 1500
         }
-        anchors.fill: parent; contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        anchors.fill: parent
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
         ColumnLayout {
-            width: parent.width; spacing: 0
+            width: parent.width
+            spacing: 0
             Item { height: 28 }
 
             Text {
@@ -56,77 +124,138 @@ Item {
                 Layout.leftMargin: 28
                 Layout.rightMargin: 28
                 text: "Accessibility"
-                color: pageText
+                color: page.pageText
                 font.pixelSize: 26
                 font.bold: true
+            }
+
+            Item { height: 4 }
+
+            Text {
+                Layout.fillWidth: true
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                text: "Make VamoraOS easier to see, hear and use."
+                color: page.pageMuted
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
             }
 
             Item { height: 14 }
 
             ColumnLayout {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; spacing: 14
+                Layout.fillWidth: true
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                spacing: 14
 
                 SectionHeader { label: "Vision" }
 
                 Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
                     implicitHeight: visionGroup.implicitHeight
+
                     Column {
-                        id: visionGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "High Contrast"; rowSub: "Increase colour contrast for readability"; on_: highContrast; isFirst: true; onToggled: function(v){ highContrast=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Large Text"; on_: largeText; onToggled: function(v){ largeText=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Reduce Motion"; rowSub: "Limit interface animations"; on_: reduceMotion; onToggled: function(v){ reduceMotion=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Screen Magnifier"; rowSub: "Zoom in with keyboard shortcut"; on_: magnifier; onToggled: function(v){ magnifier=v } }
+                        id: visionGroup
+                        anchors { left: parent.left; right: parent.right }
 
-                        // Text scale slider
-                        Rectangle {
-                            width: parent.width; height: 76; color: "transparent"
-                            Rectangle { anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }; height: 1; color: pageDivider }
-                            ColumnLayout { anchors { fill: parent; leftMargin: 16; rightMargin: 16; topMargin: 10 }; spacing: 6
-                                RowLayout {
-                                    Text { text: "Text Scale"; color: pageText; font.pixelSize: 14; Layout.fillWidth: true }
-                                    Text { text: Math.round(textScale*100)+"%"; color: ApplicationWindow.window.accentColor; font { pixelSize: 13; weight: Font.Medium } }
-                                }
-                                StyledSlider { Layout.fillWidth: true; from: 0.75; to: 2.0; stepSize: 0.05; value: textScale; onMoved: textScale=value }
-                            }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "High contrast"
+                            rowSub: "Increase contrast for text and interface elements"
+                            on_: page.highContrast
+                            isFirst: true
+                            onToggled: function(v) { page.highContrast = v }
                         }
-
-                        // Colour blindness
-                        Rectangle {
-                            width: parent.width; height: 52; color: "transparent"
-                            Rectangle { anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }; height: 1; color: pageDivider }
-                            RowLayout { anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
-                                Text { text: "Colour Blindness Filter"; color: pageText; font.pixelSize: 14; Layout.fillWidth: true }
-                                ComboBox {
-                                    model: ["None","Deuteranopia","Protanopia","Tritanopia"]
-                                    currentIndex: 0
-                                    background: Rectangle { color: pageInputBg; radius: 8 }
-                                    contentItem: Text { text: parent.displayText; color: pageText; font.pixelSize: 12; leftPadding: 10; verticalAlignment: Text.AlignVCenter }
-                                    onActivated: colorBlindMode = currentText
-                                }
-                            }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Reduce motion"
+                            rowSub: "Limit interface animations and transitions"
+                            on_: page.reduceMotion
+                            onToggled: function(v) { page.reduceMotion = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Screen magnifier"
+                            rowSub: "Zoom in with Super and +"
+                            on_: page.magnifier
+                            onToggled: function(v) { page.magnifier = v }
+                        }
+                        SliderRow {
+                            label: "Text size"
+                            valueText: Math.round(page.textScale * 100) + "%"
+                            from: 0.85
+                            to: 1.5
+                            stepSize: 0.05
+                            value: page.textScale
+                            onMoved: function(v) { page.textScale = v }
+                        }
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Colour filter"
+                            rowValue: page.colorFilter
+                            rowIcon: "palette"
+                            tappable: true
+                            isLast: true
+                            onTapped: choiceDialog.openFor("Colour filter", [
+                                {"value": "None", "label": "None"},
+                                {"value": "Deuteranopia", "label": "Deuteranopia — green weak"},
+                                {"value": "Protanopia", "label": "Protanopia — red weak"},
+                                {"value": "Tritanopia", "label": "Tritanopia — blue weak"},
+                                {"value": "Grayscale", "label": "Grayscale"}
+                            ], page.colorFilter, function(v) { page.colorFilter = v })
                         }
                     }
                 }
 
-                SectionHeader { label: "Screen Reader" }
+                SectionHeader { label: "Screen reader" }
 
                 Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: srGroup.implicitHeight
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: readerGroup.implicitHeight
+
                     Column {
-                        id: srGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Screen Reader"; rowSub: "Read aloud interface elements"; on_: screenReader; isFirst: true; onToggled: function(v){ screenReader=v } }
-                        Rectangle {
-                            width: parent.width; height: 76; color: "transparent"
-                            Rectangle { anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }; height: 1; color: pageDivider }
-                            ColumnLayout { anchors { fill: parent; leftMargin: 16; rightMargin: 16; topMargin: 10 }; spacing: 6
-                                RowLayout {
-                                    Text { text: "Reading Speed"; color: pageText; font.pixelSize: 14; Layout.fillWidth: true }
-                                    Text { text: Math.round(readerSpeed*100)+"%"; color: ApplicationWindow.window.accentColor; font { pixelSize: 13; weight: Font.Medium } }
-                                }
-                                StyledSlider { Layout.fillWidth: true; from: 0.5; to: 2.0; stepSize: 0.1; value: readerSpeed; onMoved: readerSpeed=value }
-                            }
+                        id: readerGroup
+                        anchors { left: parent.left; right: parent.right }
+
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Screen reader"
+                            rowSub: "Read interface elements aloud"
+                            on_: page.screenReader
+                            isFirst: true
+                            onToggled: function(v) { page.screenReader = v }
+                        }
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Voice"
+                            rowValue: page.readerVoice
+                            rowIcon: "volume/high"
+                            tappable: true
+                            onTapped: choiceDialog.openFor("Screen reader voice", [
+                                {"value": "Vamora Voice", "label": "Vamora Voice — natural"},
+                                {"value": "Vamora Voice Soft", "label": "Vamora Voice — soft"},
+                                {"value": "Vamora Voice Clear", "label": "Vamora Voice — clear"}
+                            ], page.readerVoice, function(v) { page.readerVoice = v })
+                        }
+                        SliderRow {
+                            label: "Speech rate"
+                            valueText: Math.round(page.speechRate * 100) + "%"
+                            from: 0.5
+                            to: 2.0
+                            stepSize: 0.1
+                            value: page.speechRate
+                            onMoved: function(v) { page.speechRate = v }
                         }
                     }
                 }
@@ -134,37 +263,102 @@ Item {
                 SectionHeader { label: "Hearing" }
 
                 Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: hearGroup.implicitHeight
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: hearingGroup.implicitHeight
+
                     Column {
-                        id: hearGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Visual Alerts"; rowSub: "Flash screen for audio notifications"; on_: visualAlerts; isFirst: true; onToggled: function(v){ visualAlerts=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Mono Audio"; rowSub: "Mix stereo audio into a single channel"; on_: monoAudio; onToggled: function(v){ monoAudio=v } }
+                        id: hearingGroup
+                        anchors { left: parent.left; right: parent.right }
+
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Visual alerts"
+                            rowSub: "Flash the screen for notifications"
+                            on_: page.visualAlerts
+                            isFirst: true
+                            onToggled: function(v) { page.visualAlerts = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Mono audio"
+                            rowSub: "Combine stereo audio into one channel"
+                            on_: page.monoAudio
+                            onToggled: function(v) { page.monoAudio = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Live captions"
+                            rowSub: "Show captions for audio playing on this device"
+                            on_: page.liveCaptions
+                            onToggled: function(v) { page.liveCaptions = v }
+                        }
                     }
                 }
 
                 SectionHeader { label: "Dexterity" }
 
                 Rectangle {
-                    Layout.fillWidth: true; radius: 14; color: pageCard; clip: true
-                    implicitHeight: dexGroup.implicitHeight
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: dexterityGroup.implicitHeight
+
                     Column {
-                        id: dexGroup; anchors { left: parent.left; right: parent.right }
-                        ToggleRow { width: parent.width; rowLabel: "Sticky Keys"; rowSub: "Press modifier keys one at a time"; on_: stickyKeys; isFirst: true; onToggled: function(v){ stickyKeys=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Slow Keys"; rowSub: "Delay before a key press is accepted"; on_: slowKeys; onToggled: function(v){ slowKeys=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Bounce Keys"; rowSub: "Ignore rapid repeated key presses"; on_: bounceKeys; onToggled: function(v){ bounceKeys=v } }
-                        ToggleRow { width: parent.width; rowLabel: "On-Screen Keyboard"; on_: onscreenKb; onToggled: function(v){ onscreenKb=v } }
-                        ToggleRow { width: parent.width; rowLabel: "Mouse Keys"; rowSub: "Control pointer with keyboard numpad"; on_: mouseKeys; onToggled: function(v){ mouseKeys=v } }
-                        Rectangle {
-                            width: parent.width; height: 76; color: "transparent"
-                            Rectangle { anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }; height: 1; color: pageDivider }
-                            ColumnLayout { anchors { fill: parent; leftMargin: 16; rightMargin: 16; topMargin: 10 }; spacing: 6
-                                RowLayout {
-                                    Text { text: "Pointer Speed"; color: pageText; font.pixelSize: 14; Layout.fillWidth: true }
-                                    Text { text: Math.round(pointerSpeed*100)+"%"; color: ApplicationWindow.window.accentColor; font { pixelSize: 13; weight: Font.Medium } }
-                                }
-                                StyledSlider { Layout.fillWidth: true; from: 0; to: 1; stepSize: 0.05; value: pointerSpeed; onMoved: pointerSpeed=value }
-                            }
+                        id: dexterityGroup
+                        anchors { left: parent.left; right: parent.right }
+
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Sticky keys"
+                            rowSub: "Press modifier keys one at a time"
+                            on_: page.stickyKeys
+                            isFirst: true
+                            onToggled: function(v) { page.stickyKeys = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Slow keys"
+                            rowSub: "Require keys to be held briefly before they register"
+                            on_: page.slowKeys
+                            onToggled: function(v) { page.slowKeys = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Bounce keys"
+                            rowSub: "Ignore accidental repeated key presses"
+                            on_: page.bounceKeys
+                            onToggled: function(v) { page.bounceKeys = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "On-screen keyboard"
+                            rowSub: "Show a virtual keyboard when typing"
+                            on_: page.onscreenKb
+                            onToggled: function(v) { page.onscreenKb = v }
+                        }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Mouse keys"
+                            rowSub: "Control the pointer with the numeric keypad"
+                            on_: page.mouseKeys
+                            onToggled: function(v) { page.mouseKeys = v }
+                        }
+                        SliderRow {
+                            label: "Pointer speed"
+                            valueText: Math.round(page.pointerSpeed * 100) + "%"
+                            from: 0
+                            to: 1
+                            stepSize: 0.05
+                            value: page.pointerSpeed
+                            onMoved: function(v) { page.pointerSpeed = v }
                         }
                     }
                 }

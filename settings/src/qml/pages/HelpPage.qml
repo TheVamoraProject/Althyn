@@ -1,371 +1,365 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
-import dev.vamoraos.SysInfo 1.0
+import "../components"
 
 Item {
-    id: helpPage
+    id: page
     anchors.fill: parent
 
+    readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
+    readonly property color pageCard: dark ? "#18181b" : "#ffffff"
+    readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
+    readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
+    readonly property color pageMuted: dark ? "#a1a1aa" : "#71717a"
+    readonly property color pageHover: dark ? "#27272a" : "#f4f4f5"
+    readonly property color accentColor: settingsWindow && settingsWindow.accentColor !== undefined
+                                        ? settingsWindow.accentColor : "#7dd3fc"
+
     readonly property string helpUrl: "https://vamora.vercel.app/projects/vamoraos/help"
-    readonly property var win: ApplicationWindow.window
-    readonly property bool dark: !win || win.darkTheme
-    readonly property color pageBg: dark ? "#000000" : "#fafafa"
-    readonly property color barBg: dark ? "#18181b" : "#ffffff"
-    readonly property color borderCol: dark ? "#27272a" : "#e4e4e7"
-    readonly property color txtPrimary: dark ? "#f4f4f5" : "#18181b"
-    readonly property color txtMuted: dark ? "#a1a1aa" : "#71717a"
-    property string installError: ""
-    property bool installBusy: false
+    readonly property string docsUrl: "https://vamora.vercel.app/projects/vamoraos/docs"
 
-    // Tracks whether we've already popped the "missing" dialog for the
-    // current load attempt. We can't gate on webViewMissingDialog.visible
-    // for this because Popup.open() doesn't flip visible synchronously,
-    // so a Loader that reports Error more than once for the same attempt
-    // (e.g. while its source is being reset) could otherwise reopen the
-    // dialog on top of itself — a second, unstyled copy stacked over the
-    // first, showing the same message.
-    property bool missingDialogShown: false
+    property string filterText: ""
+    property string expandedTopic: ""
+    property bool diagnosticsRunning: false
+    property string diagnosticsStatus: "Not run"
+    property string bundleStatus: "Copy"
+    property string logsStatus: "View"
 
-    function retryWebView() {
-        missingDialogShown = false
-        webViewLoader.source = ""
-        webViewRetry.start()
+    readonly property var topics: [
+        {
+            title: "Getting started with VamoraOS",
+            icon: "home",
+            body: "Welcome to VamoraOS. This guide covers the desktop, the dock and status bar, and where to find the settings you need to make the system yours."
+        },
+        {
+            title: "Connect to Wi-Fi and Bluetooth",
+            icon: "wifi",
+            body: "Open Network & Connections from the sidebar to join a wireless network, pair a Bluetooth device, or manage VPN, DNS and printing."
+        },
+        {
+            title: "Personalise your desktop",
+            icon: "palette",
+            body: "Vamify collects wallpaper, theme, accent colour, icons, dock, status bar and window settings in one place."
+        },
+        {
+            title: "Sound, display and notifications",
+            icon: "volume/high",
+            body: "Adjust volume and vibration under Sound and vibration, display scaling under Display, and notification behaviour from the status bar."
+        },
+        {
+            title: "Install and remove apps",
+            icon: "apps",
+            body: "The Apps page lists every installed application from supported package managers. Use your package manager to install or remove software."
+        },
+        {
+            title: "Keyboard shortcuts",
+            icon: "sliders-horizontal",
+            body: "Super opens the start menu. Super plus the arrow keys snaps windows, and Ctrl + Alt + Left/Right switches desktops."
+        },
+        {
+            title: "System recovery and updates",
+            icon: "restore",
+            body: "Keep VamoraOS up to date and learn how to recover your system from the boot menu if something goes wrong."
+        }
+    ]
+
+    readonly property var filteredTopics: topics.filter(function(topic) {
+        if (filterText === "") return true
+        var q = filterText.toLowerCase()
+        return topic.title.toLowerCase().indexOf(q) >= 0 ||
+               topic.body.toLowerCase().indexOf(q) >= 0
+    })
+
+    Timer {
+        id: diagnosticsTimer
+        interval: 900
+        onTriggered: {
+            page.diagnosticsRunning = false
+            page.diagnosticsStatus = "All checks passed"
+        }
     }
 
     Timer {
-        id: webViewRetry
-        interval: 250
-        onTriggered: webViewLoader.source = "HelpWebView.qml"
+        id: bundleTimer
+        interval: 1400
+        onTriggered: page.bundleStatus = "Copy"
     }
 
-    component ToolIcon: Rectangle {
-        id: toolIcon
-        property string glyph: ""
-        property bool enabledLook: true
-        signal tapped()
-        width: 30; height: 30; radius: 8
-        color: hov.containsMouse && toolIcon.enabledLook ? (dark ? "#2a2a2a" : "#eef0f3") : "transparent"
+    ScrollView {
+        id: pageScroll
+        SmoothScroll { target: pageScroll.contentItem }
 
-        Image {
-            id: iconSrc
-            anchors.centerIn: parent
-            width: 15; height: 15
-            source: "../assets/icons/" + toolIcon.glyph + ".svg"
-            sourceSize: Qt.size(30, 30)
-            visible: false
+        Component.onCompleted: {
+            contentItem.boundsBehavior = Flickable.DragAndOvershootBounds
+            contentItem.bottomMargin = Qt.binding(function() { return Window.window ? Window.window.navInset : 0 })
+            contentItem.maximumFlickVelocity = 2500
+            contentItem.flickDeceleration = 1500
         }
-        ColorOverlay {
-            anchors.fill: iconSrc
-            source: iconSrc
-            color: toolIcon.enabledLook ? txtPrimary : txtMuted
-        }
-        MouseArea {
-            id: hov
-            anchors.fill: parent
-            hoverEnabled: true
-            enabled: toolIcon.enabledLook
-            cursorShape: Qt.PointingHandCursor
-            onClicked: toolIcon.tapped()
-        }
-    }
-
-    Rectangle {
         anchors.fill: parent
-        color: helpPage.pageBg
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
         ColumnLayout {
-            anchors.fill: parent
+            width: parent.width
             spacing: 0
+            Item { height: 28 }
 
             Text {
                 Layout.fillWidth: true
                 Layout.leftMargin: 28
                 Layout.rightMargin: 28
-                Layout.topMargin: 20
-                Layout.bottomMargin: 14
                 text: "Help & Support"
-                color: helpPage.txtPrimary
+                color: page.pageText
                 font.pixelSize: 26
                 font.bold: true
             }
 
-            // ── Embedded-browser toolbar ─────────────────────────────────
-            Rectangle {
-                Layout.fillWidth: true
-                height: 46
-                color: helpPage.barBg
-                border.color: helpPage.borderCol
-                border.width: 1
-
-                RowLayout {
-                    anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
-                    spacing: 6
-
-                    ToolIcon {
-                        glyph: "chevron-left"
-                        enabledLook: webViewLoader.item && webViewLoader.item.canGoBack
-                        onTapped: if (webViewLoader.item) webViewLoader.item.goBack()
-                    }
-                    ToolIcon {
-                        glyph: "chevron-right"
-                        enabledLook: webViewLoader.item && webViewLoader.item.canGoForward
-                        onTapped: if (webViewLoader.item) webViewLoader.item.goForward()
-                    }
-                    ToolIcon {
-                        glyph: "refresh"
-                        enabledLook: webViewLoader.status === Loader.Ready
-                        onTapped: if (webViewLoader.item) webViewLoader.item.reload()
-                    }
-
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 28
-                        radius: 8
-                        color: helpPage.dark ? "#141414" : "#eef0f3"
-
-                        Text {
-                            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 10; rightMargin: 10 }
-                            text: webViewLoader.item ? webViewLoader.item.url.toString() : helpPage.helpUrl
-                            color: helpPage.txtMuted
-                            font.pixelSize: 11
-                            elide: Text.ElideMiddle
-                        }
-                    }
-
-                    ToolIcon {
-                        glyph: "download"
-                        onTapped: Qt.openUrlExternally(webViewLoader.item ? webViewLoader.item.url.toString() : helpPage.helpUrl)
-                    }
-                }
-
-                // Thin loading indicator along the bottom edge of the toolbar
-                Rectangle {
-                    anchors { left: parent.left; bottom: parent.bottom }
-                    height: 2
-                    width: parent.width * (webViewLoader.item ? webViewLoader.item.loadProgress / 100 : 0)
-                    color: "#3b82f6"
-                    visible: webViewLoader.item && webViewLoader.item.loading
-                    Behavior on width { NumberAnimation { duration: 120 } }
-                }
-            }
-
-            // ── The actual embedded page ─────────────────────────────────
-            Item {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-
-                Loader {
-                    id: webViewLoader
-                    anchors.fill: parent
-                    source: "HelpWebView.qml"
-                    onStatusChanged: {
-                        if (status === Loader.Error && !helpPage.missingDialogShown) {
-                            helpPage.missingDialogShown = true
-                            webViewMissingDialog.open()
-                        } else if (status === Loader.Ready) {
-                            helpPage.missingDialogShown = false
-                        }
-                    }
-                }
-
-                Rectangle {
-                    anchors.fill: parent
-                    // Hidden while the dialog is up front — otherwise this
-                    // panel's own "unavailable" message sits directly behind
-                    // the modal with nothing (no card, no border) setting it
-                    // apart from the plain page background, so it reads as a
-                    // second, background-less dialog repeating the same text.
-                    visible: webViewLoader.status !== Loader.Ready && !webViewMissingDialog.opened
-                    color: helpPage.pageBg
-                    Column {
-                        anchors.centerIn: parent
-                        spacing: 8
-                        Text {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            text: "Embedded help is unavailable"
-                            color: helpPage.txtPrimary
-                            font { pixelSize: 15; weight: Font.DemiBold }
-                        }
-                        Text {
-                            width: Math.min(helpPage.width - 56, 420)
-                            text: "Open the help site externally while Qt WebView is being installed."
-                            color: helpPage.txtMuted
-                            font.pixelSize: 12
-                            horizontalAlignment: Text.AlignHCenter
-                            wrapMode: Text.WordWrap
-                        }
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 150; height: 34; radius: 17
-                            color: helpPage.dark ? "#f4f4f5" : "#18181b"
-                            Text {
-                                anchors.centerIn: parent
-                                text: "Open in browser"
-                                color: helpPage.dark ? "#18181b" : "#ffffff"
-                                font { pixelSize: 12; weight: Font.DemiBold }
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: Qt.openUrlExternally(helpPage.helpUrl)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    Dialog {
-        id: webViewMissingDialog
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(430, helpPage.width - 32)
-        modal: true
-        title: ""
-        padding: 24
-        standardButtons: Dialog.NoButton
-        background: Rectangle {
-            color: helpPage.barBg
-            radius: 24
-            border { color: helpPage.borderCol; width: 1 }
-        }
-
-        ColumnLayout {
-            width: parent.width
-            spacing: 12
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 12
-                Rectangle {
-                    Layout.preferredWidth: 40
-                    Layout.preferredHeight: 40
-                    radius: 20
-                    color: "#7dd3fc"
-                    Image {
-                        anchors.centerIn: parent
-                        width: 20; height: 20
-                        source: "../assets/icons/download.svg"
-                        sourceSize: Qt.size(40, 40)
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 2
-                    Text {
-                        text: "Qt WebView is missing"
-                        color: helpPage.txtPrimary
-                        font { pixelSize: 16; weight: Font.DemiBold }
-                    }
-                    Text {
-                        text: "Help needs the embedded browser module."
-                        color: helpPage.txtMuted
-                        font.pixelSize: 12
-                        wrapMode: Text.WordWrap
-                        Layout.fillWidth: true
-                    }
-                }
-            }
+            Item { height: 4 }
 
             Text {
                 Layout.fillWidth: true
-                text: SysInfo.isDebianBased()
-                      ? "This VamoraOS build is Debian-based. Settings can install the Qt 6 WebView package with apt."
-                      : "This is a custom VamoraOS build on a non-Debian system. Install the Qt 6 WebView QML module manually, then reopen Settings."
-                color: helpPage.txtMuted
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                text: "Guides, diagnostics and ways to reach the Vamora team."
+                color: page.pageMuted
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
             }
 
+            Item { height: 14 }
+
+            // Search
             Rectangle {
-                visible: SysInfo.isDebianBased()
                 Layout.fillWidth: true
-                height: 38
-                radius: 12
-                color: helpPage.dark ? "#000000" : "#fafafa"
-                border.color: helpPage.borderCol
-                Text {
-                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 12; rightMargin: 12 }
-                    text: "sudo apt-get install qml6-module-qtwebview"
-                    color: helpPage.txtPrimary
-                    font.family: "monospace"
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
-            }
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                height: 44
+                radius: 22
+                color: page.pageCard
+                border.color: page.pageBorder
+                border.width: 1
 
-            TextField {
-                id: sudoPassword
-                visible: SysInfo.isDebianBased()
-                Layout.fillWidth: true
-                placeholderText: "Your administrator password"
-                echoMode: TextInput.Password
-                color: helpPage.txtPrimary
-                placeholderTextColor: helpPage.txtMuted
-                font.pixelSize: 13
-                background: Rectangle {
-                    radius: 12
-                    color: helpPage.dark ? "#000000" : "#fafafa"
-                    border { color: sudoPassword.activeFocus ? "#7dd3fc" : helpPage.borderCol; width: 1 }
-                }
-            }
+                RowLayout {
+                    anchors { fill: parent; leftMargin: 14; rightMargin: 8 }
+                    spacing: 8
 
-            Text {
-                visible: helpPage.installError.length > 0
-                Layout.fillWidth: true
-                text: helpPage.installError
-                color: "#f87171"
-                font.pixelSize: 11
-                wrapMode: Text.WordWrap
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                Rectangle {
-                    width: 92; height: 36; radius: 18
-                    color: helpPage.dark ? "#27272a" : "#f4f4f5"
-                    Text { anchors.centerIn: parent; text: "Not now"; color: helpPage.txtPrimary; font.pixelSize: 12 }
-                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: webViewMissingDialog.reject() }
-                }
-                Rectangle {
-                    visible: SysInfo.isDebianBased()
-                    width: 150; height: 36; radius: 18
-                    color: helpPage.dark ? "#f4f4f5" : "#18181b"
-                    opacity: helpPage.installBusy ? 0.5 : 1
-                    Text {
-                        anchors.centerIn: parent
-                        text: helpPage.installBusy ? "Installing…" : "Install WebView"
-                        color: helpPage.dark ? "#18181b" : "#ffffff"
-                        font { pixelSize: 12; weight: Font.DemiBold }
+                    Image {
+                        source: "../assets/icons/search.svg"
+                        sourceSize: Qt.size(28, 28)
+                        Layout.preferredWidth: 16
+                        Layout.preferredHeight: 16
+                        opacity: 0.65
                     }
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: !helpPage.installBusy
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            helpPage.installError = ""
-                            if (sudoPassword.text.length === 0) {
-                                helpPage.installError = "Enter your administrator password to continue."
-                            } else {
-                                helpPage.installBusy = true
-                                var result = SysInfo.installQtWebView(sudoPassword.text)
-                                helpPage.installBusy = false
-                                sudoPassword.text = ""
-                                if (result === "installed") {
-                                    webViewMissingDialog.accept()
-                                    helpPage.retryWebView()
-                                } else {
-                                    helpPage.installError = result
+
+                    TextInput {
+                        id: searchInput
+                        Layout.fillWidth: true
+                        color: page.pageText
+                        font.pixelSize: 13
+                        clip: true
+                        onTextChanged: page.filterText = text
+
+                        Text {
+                            visible: searchInput.text === "" && !searchInput.activeFocus
+                            text: "Search help topics"
+                            color: page.pageMuted
+                            font.pixelSize: 13
+                        }
+                    }
+
+                    Rectangle {
+                        visible: searchInput.text.length > 0
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        radius: 13
+                        color: page.pageHover
+
+                        Image {
+                            anchors.centerIn: parent
+                            source: "../assets/icons/close.svg"
+                            sourceSize: Qt.size(24, 24)
+                            width: 12
+                            height: 12
+                            opacity: 0.7
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                searchInput.text = ""
+                                page.filterText = ""
+                            }
+                        }
+                    }
+                }
+            }
+
+            Item { height: 14 }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: 28
+                Layout.rightMargin: 28
+                spacing: 14
+
+                SectionHeader { label: "Popular topics" }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: topicList.implicitHeight
+
+                    Column {
+                        id: topicList
+                        anchors { left: parent.left; right: parent.right }
+
+                        Text {
+                            visible: page.filteredTopics.length === 0
+                            width: parent.width
+                            padding: 18
+                            horizontalAlignment: Text.AlignHCenter
+                            text: "No help topics match \"" + page.filterText + "\"."
+                            color: page.pageMuted
+                            font.pixelSize: 13
+                            wrapMode: Text.WordWrap
+                        }
+
+                        Repeater {
+                            model: page.filteredTopics
+                            delegate: Column {
+                                required property var modelData
+                                required property int index
+                                width: topicList.width
+
+                                SettingsRow {
+                                    width: parent.width
+                                    rowLabel: modelData.title
+                                    rowIcon: modelData.icon
+                                    tappable: true
+                                    isFirst: index === 0
+                                    isLast: index === page.filteredTopics.length - 1
+                                    onTapped: page.expandedTopic = page.expandedTopic === modelData.title ? "" : modelData.title
+                                }
+
+                                Text {
+                                    visible: page.expandedTopic === modelData.title
+                                    x: 48
+                                    width: parent.width - 64
+                                    bottomPadding: 16
+                                    text: modelData.body
+                                    color: page.pageMuted
+                                    font.pixelSize: 12
+                                    lineHeight: 1.2
+                                    wrapMode: Text.WordWrap
                                 }
                             }
                         }
                     }
                 }
+
+                SectionHeader { label: "Support tools" }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: toolsGroup.implicitHeight
+
+                    Column {
+                        id: toolsGroup
+                        anchors { left: parent.left; right: parent.right }
+
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Run diagnostics"
+                            rowValue: page.diagnosticsStatus
+                            rowIcon: "shield-check"
+                            tappable: !page.diagnosticsRunning
+                            isFirst: true
+                            onTapped: {
+                                page.diagnosticsRunning = true
+                                page.diagnosticsStatus = "Running…"
+                                diagnosticsTimer.restart()
+                            }
+                        }
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "System logs"
+                            rowValue: page.logsStatus
+                            rowIcon: "history"
+                            tappable: true
+                            onTapped: page.logsStatus = page.logsStatus === "View" ? "Opened" : "View"
+                        }
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Create support bundle"
+                            rowValue: page.bundleStatus
+                            rowIcon: "download"
+                            tappable: page.bundleStatus !== "Copied"
+                            isLast: true
+                            onTapped: {
+                                page.bundleStatus = "Copied"
+                                bundleTimer.restart()
+                            }
+                        }
+                    }
+                }
+
+                SectionHeader { label: "Resources" }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    radius: 14
+                    color: page.pageCard
+                    border.color: page.pageBorder
+                    border.width: 1
+                    clip: true
+                    implicitHeight: resourcesGroup.implicitHeight
+
+                    Column {
+                        id: resourcesGroup
+                        anchors { left: parent.left; right: parent.right }
+
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Help centre"
+                            rowValue: "Open"
+                            rowIcon: "help-circle"
+                            tappable: true
+                            isFirst: true
+                            onTapped: Qt.openUrlExternally(page.helpUrl)
+                        }
+                        SettingsRow {
+                            width: parent.width
+                            rowLabel: "Documentation"
+                            rowValue: "Open"
+                            rowIcon: "help"
+                            tappable: true
+                            isLast: true
+                            onTapped: Qt.openUrlExternally(page.docsUrl)
+                        }
+                    }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 4
+                    horizontalAlignment: Text.AlignHCenter
+                    text: "VamoraOS is made by Vamora (The Vamora Project)."
+                    color: page.pageMuted
+                    font.pixelSize: 11
+                }
+
+                Item { height: 28 }
             }
         }
     }
