@@ -357,6 +357,11 @@ impl State {
         self.nav_motion(pos, None);
         let serial = SERIAL_COUNTER.next_serial();
         let under = self.surface_under(pos);
+        // Over no app surface (frame, titlebar, desktop) the shape is ours to pick;
+        // otherwise the app under the pointer sets it.
+        if under.is_none() && !pointer.is_grabbed() {
+            self.cursor_status = smithay::input::pointer::CursorImageStatus::Named(self.frame_cursor(pos));
+        }
 
         pointer.motion(
             self,
@@ -373,6 +378,26 @@ impl State {
             if let Some((surface, _)) = under {
                 self.hover_focus(&surface);
             }
+        }
+    }
+
+    /// The shape for a spot that belongs to no app: resize arrows on window edges.
+    fn frame_cursor(&self, pos: Point<f64, Logical>) -> smithay::input::pointer::CursorIcon {
+        use crate::grabs::resize_grab::ResizeEdge as Edge;
+        use smithay::input::pointer::CursorIcon as Icon;
+        let crate::shell::WindowHit::Edge(_, edge) = self.window_hit(pos) else {
+            return Icon::Default;
+        };
+        let (left, right) = (edge.contains(Edge::LEFT), edge.contains(Edge::RIGHT));
+        let (top, bottom) = (edge.contains(Edge::TOP), edge.contains(Edge::BOTTOM));
+        if (top && left) || (bottom && right) {
+            Icon::NwseResize
+        } else if (top && right) || (bottom && left) {
+            Icon::NeswResize
+        } else if left || right {
+            Icon::EwResize
+        } else {
+            Icon::NsResize
         }
     }
 

@@ -450,6 +450,11 @@ if [ -x "$CALC_BUILT" ]; then
 else
   note "Althyn Calculator is not built ($CALC_BUILT missing); install it from its own repository if you want the calculator key to launch it."
 fi
+# the default cursor theme
+if [ ! -d /usr/share/icons/breeze_cursors ] && command -v apt-get >/dev/null 2>&1; then
+  info "installing the Breeze cursor theme"
+  run $SUDO apt-get install -y breeze-cursor-theme || warn "could not install breeze-cursor-theme"
+fi
 # lock screen: check the password like a normal login
 put "lock/pam/althyn-lock" "/etc/pam.d/althyn-lock" 644
 # fingerprint unlock, if fprintd's PAM module is installed

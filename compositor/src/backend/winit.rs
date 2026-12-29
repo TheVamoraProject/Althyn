@@ -193,6 +193,10 @@ impl State {
         let Backend::Winit(data) = &mut self.backend else {
             return;
         };
+        // nested: the host draws the pointer, in the shape apps ask for
+        if let smithay::input::pointer::CursorImageStatus::Named(icon) = &self.cursor_status {
+            data.backend.window().set_cursor(Cursor::Icon(*icon));
+        }
         let output = data.output.clone();
         let mut look = crate::render::WmLook::new(&self.config, &self.overview, self.layout_mode);
         look.hidden = (self.lock.locked || self.lock.screen_off).then_some(self.lock.screen_off);

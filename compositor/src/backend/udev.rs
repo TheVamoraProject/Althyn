@@ -23,7 +23,7 @@
 //! vc4/v3d, Panfrost, Freedreno, ...). Only generic 8/10-bit formats are asked
 //! for, and `DrmCompositor` falls back through the list.
 
-use std::{collections::HashMap, error::Error, io::Read, path::Path, sync::Mutex, time::Duration};
+use std::{collections::HashMap, error::Error, path::Path, sync::Mutex, time::Duration};
 
 use smithay::{
     backend::{
@@ -56,7 +56,7 @@ use smithay::{
     desktop::{
         Window, layer_map_for_output,
     },
-    input::pointer::{CursorImageAttributes, CursorImageStatus},
+    input::pointer::{CursorIcon, CursorImageAttributes, CursorImageStatus},
     output::{Mode as WlMode, Output, PhysicalProperties},
     reexports::{
         calloop::{
@@ -139,7 +139,7 @@ pub struct UdevData {
     /// Flags for every `render_frame` (hardware planes unless disabled).
     frame_flags: FrameFlags,
     devices: HashMap<DrmNode, Device>,
-    cursor: Cursor,
+    cursor: Cursors,
 }
 
 impl UdevData {
@@ -205,7 +205,7 @@ pub fn init(
             FrameFlags::DEFAULT
         },
         devices: HashMap::new(),
-        cursor: Cursor::load(),
+        cursor: Cursors::new(),
     };
     let mut state = State::new(
         event_loop,
@@ -862,8 +862,13 @@ impl State {
                             .map(OutputElement::Surface),
                         );
                     }
-                    // Named cursors (and dead cursor surfaces) get the theme's default arrow.
-                    _ => {
+                    // Named shapes (and dead cursor surfaces) come from the theme.
+                    status => {
+                        let icon = match status {
+                            CursorImageStatus::Named(icon) => *icon,
+                            _ => CursorIcon::Default,
+                        };
+                        let cursor = cursor.frame(icon, &config.cursor_theme, config.cursor_size, start_time.elapsed());
                         let location = (relative - cursor.hotspot.to_f64()).to_physical(scale);
                         match MemoryRenderBufferRenderElement::from_buffer(
                             renderer,
@@ -970,59 +975,79 @@ impl State {
 // Cursor image
 // ---------------------------------------------------------------------------
 
-/// The default arrow, uploaded once. Client-provided cursor surfaces are
-/// rendered directly and never touch this.
-struct Cursor {
+/// One image of a named cursor (animated ones have several).
+struct Frame {
     buffer: MemoryRenderBuffer,
     hotspot: Point<i32, smithay::utils::Logical>,
+    delay: u32,
 }
 
-impl Cursor {
-    /// Loads `default` from `XCURSOR_THEME` / `XCURSOR_SIZE` (like every other
-    /// toolkit), falling back to a built-in arrow if there is no theme.
-    fn load() -> Self {
-        let theme = std::env::var("XCURSOR_THEME").unwrap_or_else(|_| "default".into());
-        let size = std::env::var("XCURSOR_SIZE")
-            .ok()
-            .and_then(|s| s.parse::<u32>().ok())
-            .unwrap_or(24);
+/// The compositor's own cursor images, from the theme chosen in VamoraSys
+/// (`vamorasys cursor`). Client-provided cursor surfaces never come here.
+struct Cursors {
+    theme: String,
+    size: u32,
+    loaded: HashMap<CursorIcon, Vec<Frame>>,
+}
 
-        match Self::from_theme(&theme, size) {
-            Some(cursor) => cursor,
-            None => {
-                warn!("no xcursor theme {theme:?}, using the built-in arrow");
-                Self::fallback()
-            }
+impl Cursors {
+    fn new() -> Self {
+        Self { theme: String::new(), size: 0, loaded: HashMap::new() }
+    }
+
+    /// The image of `icon` to show at `time`. Reloads when the settings change.
+    fn frame(&mut self, icon: CursorIcon, theme: &str, size: u32, time: Duration) -> &Frame {
+        if self.theme != theme || self.size != size {
+            *self = Self { theme: theme.into(), size, loaded: HashMap::new() };
         }
-    }
-
-    fn from_theme(theme: &str, size: u32) -> Option<Self> {
-        let path = xcursor::CursorTheme::load(theme).load_icon("default")?;
-        let mut data = Vec::new();
-        std::fs::File::open(path)
-            .ok()?
-            .read_to_end(&mut data)
-            .ok()?;
-        let images = xcursor::parser::parse_xcursor(&data)?;
-        let image = images
+        let frames = self.loaded.entry(icon).or_insert_with(|| {
+            Self::load(theme, size, icon).unwrap_or_else(|| {
+                debug!("no {:?} cursor in theme {theme:?}", icon.name());
+                Self::load(theme, size, CursorIcon::Default).unwrap_or_else(|| vec![Self::fallback()])
+            })
+        });
+        let total: u32 = frames.iter().map(|f| f.delay).sum();
+        let mut at = if total == 0 { 0 } else { (time.as_millis() % u128::from(total)) as u32 };
+        let index = frames
             .iter()
-            .min_by_key(|image| (size as i32 - image.size as i32).abs())?;
-        let buffer = MemoryRenderBuffer::from_slice(
-            &image.pixels_rgba,
-            // xcursor stores R, G, B, A bytes; that is DRM's ABGR8888 on little endian.
-            Fourcc::Abgr8888,
-            (image.width as i32, image.height as i32),
-            1,
-            Transform::Normal,
-            None,
-        );
-        Some(Self {
-            buffer,
-            hotspot: (image.xhot as i32, image.yhot as i32).into(),
-        })
+            .position(|f| {
+                let shown = at < f.delay;
+                at = at.saturating_sub(f.delay);
+                shown
+            })
+            .unwrap_or(0);
+        &frames[index]
     }
 
-    fn fallback() -> Self {
+    fn load(theme: &str, size: u32, icon: CursorIcon) -> Option<Vec<Frame>> {
+        let theme = xcursor::CursorTheme::load(theme);
+        let path = std::iter::once(icon.name())
+            .chain(icon.alt_names().iter().copied())
+            .find_map(|name| theme.load_icon(name))?;
+        let data = std::fs::read(path).ok()?;
+        let images = xcursor::parser::parse_xcursor(&data)?;
+        let nearest = images.iter().map(|i| i.size).min_by_key(|s| s.abs_diff(size))?;
+        let frames: Vec<Frame> = images
+            .iter()
+            .filter(|image| image.size == nearest)
+            .map(|image| Frame {
+                buffer: MemoryRenderBuffer::from_slice(
+                    &image.pixels_rgba,
+                    // xcursor stores R, G, B, A bytes; that is DRM's ABGR8888 on little endian.
+                    Fourcc::Abgr8888,
+                    (image.width as i32, image.height as i32),
+                    1,
+                    Transform::Normal,
+                    None,
+                ),
+                hotspot: (image.xhot as i32, image.yhot as i32).into(),
+                delay: image.delay,
+            })
+            .collect();
+        (!frames.is_empty()).then_some(frames)
+    }
+
+    fn fallback() -> Frame {
         const ARROW: [&str; 16] = [
             "#           ",
             "##          ",
@@ -1053,7 +1078,8 @@ impl Cursor {
                 pixels[(y * w + x) * 4..][..4].copy_from_slice(&rgba);
             }
         }
-        Self {
+        Frame {
+            delay: 0,
             buffer: MemoryRenderBuffer::from_slice(
                 &pixels,
                 Fourcc::Abgr8888,
@@ -1072,4 +1098,21 @@ fn env_flag(name: &str) -> bool {
     std::env::var(name)
         .map(|v| matches!(v.as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Needs the Breeze cursor theme installed, the default.
+    #[test]
+    fn breeze_has_the_shapes_apps_ask_for() {
+        if !std::path::Path::new("/usr/share/icons/breeze_cursors/cursors").exists() {
+            return;
+        }
+        use CursorIcon::*;
+        for icon in [Default, Pointer, Text, Wait, Progress, Grab, Grabbing, Move, Crosshair, NotAllowed, NsResize, EwResize, NwseResize, NeswResize, ColResize, RowResize, Help] {
+            assert!(Cursors::load("breeze_cursors", 24, icon).is_some(), "{icon:?}");
+        }
+    }
 }

@@ -611,7 +611,7 @@ pub fn scene_elements(
             surfaces.push((layer.wl_surface().clone(), geo.loc));
         }
     }
-    let mut draw = |renderer: &mut GlesRenderer, lift: i32| {
+    let draw = |renderer: &mut GlesRenderer, lift: i32| {
         let mut out: Vec<SceneElement> = Vec::new();
         for (surface, loc) in &surfaces {
             out.extend(

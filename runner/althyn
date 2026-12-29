@@ -206,6 +206,13 @@ else
     # D-Bus / systemd activated apps (GNOME Terminal, Nautilus, portals) don't
     # inherit this shell's environment: hand them the compositor's display.
     echo 'command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE'
+    # cursor theme for every app (`vamorasys cursor` to change it)
+    XCURSOR_THEME="$(vamorasys settings get appearance.cursor_theme 2>/dev/null || true)"
+    case "$(vamorasys settings get accessibility.cursor_size 2>/dev/null || true)" in
+        2) XCURSOR_SIZE=32 ;; 3) XCURSOR_SIZE=48 ;; 4) XCURSOR_SIZE=64 ;; *) XCURSOR_SIZE=24 ;;
+    esac
+    export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}" XCURSOR_SIZE
+
     # Droidian: a full-screen Qt window comes out opaque there and would hide
     # swaybg, so the home screen paints the wallpaper itself.
     HOME_CMD="althyn-home"

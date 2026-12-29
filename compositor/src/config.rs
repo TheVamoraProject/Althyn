@@ -152,6 +152,9 @@ pub struct Config {
     /// `lockscreen.idle_seconds` and `lockscreen.screen_off_seconds` (0 = never).
     pub lock_idle: u64,
     pub lock_screen_off: u64,
+    /// `appearance.cursor_theme` and `accessibility.cursor_size` (in pixels).
+    pub cursor_theme: String,
+    pub cursor_size: u32,
 }
 
 impl Default for Config {
@@ -160,6 +163,8 @@ impl Default for Config {
             focus_mode: FocusMode::Click,
             lock_idle: 300,
             lock_screen_off: 30,
+            cursor_theme: "breeze_cursors".into(),
+            cursor_size: 24,
             animations: true,
             display_scale_120: 120,
             transparency: false,
@@ -241,6 +246,13 @@ impl Config {
         Config {
             lock_idle: get_setting("lockscreen.idle_seconds").and_then(|v| v.parse().ok()).unwrap_or(d.lock_idle),
             lock_screen_off: get_setting("lockscreen.screen_off_seconds").and_then(|v| v.parse().ok()).unwrap_or(d.lock_screen_off),
+            cursor_theme: get_setting("appearance.cursor_theme")
+                .filter(|v| !v.is_empty() && !v.contains('/'))
+                .unwrap_or(d.cursor_theme.clone()),
+            // sizes 1 to 4, as `vamorasys cursor size`
+            cursor_size: get_setting("accessibility.cursor_size")
+                .and_then(|v| v.parse::<usize>().ok())
+                .map_or(d.cursor_size, |step| [24, 32, 48, 64][step.clamp(1, 4) - 1]),
             focus_mode,
             animations: parse_bool(get_setting("wm.animations"), d.animations),
             display_scale_120: get_setting("display.scale")

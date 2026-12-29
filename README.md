@@ -29,7 +29,7 @@ sudo apt install -y \
   libwayland-dev wayland-protocols \
   qt6-base-dev qt6-declarative-dev qt6-wayland-dev qmake6 extra-cmake-modules \
   liblayershellqtinterface-dev layer-shell-qt \
-  libxkbcommon-dev libinput-dev libudev-dev libseat-dev libpam0g-dev \
+  libxkbcommon-dev libinput-dev libudev-dev libseat-dev libpam0g-dev breeze-cursor-theme \
   libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects \
   xwayland
 ```

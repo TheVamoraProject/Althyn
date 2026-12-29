@@ -178,6 +178,9 @@ fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("WAYLAND_DISPLAY", &state.socket_name);
         std::env::set_var("XDG_SESSION_TYPE", "wayland");
         std::env::set_var("XDG_CURRENT_DESKTOP", "Vamora");
+        // apps that draw their own cursor read these
+        std::env::set_var("XCURSOR_THEME", &state.config.cursor_theme);
+        std::env::set_var("XCURSOR_SIZE", state.config.cursor_size.to_string());
         // we use libhybris' hwcomposer platform, our apps are Wayland clients of us
         if state.backend.name() == "hwc" {
             std::env::set_var("EGL_PLATFORM", "wayland");

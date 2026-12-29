@@ -14,7 +14,7 @@ sudo apt install -y build-essential pkg-config cmake git curl mold \
   liblayershellqtinterface-dev layer-shell-qt \
   libxkbcommon-dev libinput-dev libudev-dev libseat-dev libpam0g-dev \
   libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects \
-  xwayland swaybg android-headers-30 libhybris-dev
+  xwayland swaybg breeze-cursor-theme android-headers-30 libhybris-dev
 
 # Debian's libQt6Gui cannot draw through libhybris; Droidian builds one for
 # OpenGL ES. Only that file is swapped (installing the package would remove the
