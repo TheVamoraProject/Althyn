@@ -447,6 +447,29 @@ impl Canvas {
             }
         }
     }
+
+    /// Anti-aliased rounded-square outline, stroke centred on the path.
+    fn rounded_outline(&mut self, cx: f32, cy: f32, half: f32, radius: f32, thick: f32, rgb: [f32; 3], alpha: f32) {
+        let radius = radius.min(half).max(0.0);
+        let reach = half + thick * 0.5 + 1.0;
+        let (x0, x1) = ((cx - reach).floor() as i32, (cx + reach).ceil() as i32);
+        let (y0, y1) = ((cy - reach).floor() as i32, (cy + reach).ceil() as i32);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                if x < 0 || y < 0 || x >= self.w || y >= self.h {
+                    continue;
+                }
+                let px = (x as f32 + 0.5 - cx).abs();
+                let py = (y as f32 + 0.5 - cy).abs();
+                let qx = px - (half - radius);
+                let qy = py - (half - radius);
+                let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+                let d = outside + qx.max(qy).min(0.0) - radius;
+                let cov = (thick * 0.5 + 0.5 - d.abs()).clamp(0.0, 1.0);
+                self.blend(x, y, rgb, cov * alpha);
+            }
+        }
+    }
 }
 
 /// Renders the strip: ARGB8888 (little-endian: B, G, R, A), premultiplied.
@@ -467,38 +490,34 @@ pub fn rasterize(key: &Key) -> Vec<u8> {
     draw_text(&mut c, &key.title, 16.0 * s, baseline, 13.5 * s, fg, alpha, right as f32 * s);
 
     let cy = h as f32 / 2.0;
-    let t = 1.6 * s;
-    let r = 5.0 * s;
+    // Window-button SVGs use a 48px viewBox, drawn here at 20 logical px.
+    let u = 20.0 / 48.0 * s;
     for (part, center) in buttons {
         let x = center as f32 * s;
         match part {
             Part::Close => {
-                c.line((x - r, cy - r), (x + r, cy + r), t, fg, alpha);
-                c.line((x - r, cy + r), (x + r, cy - r), t, fg, alpha);
+                let d = 12.0 * u;
+                let t = 4.0 * u;
+                c.line((x - d, cy - d), (x + d, cy + d), t, fg, alpha);
+                c.line((x - d, cy + d), (x + d, cy - d), t, fg, alpha);
             }
-            Part::Minimize => c.line((x - r, cy), (x + r, cy), t, fg, alpha),
-            Part::Maximize if key.maximized => {
-                // restore: two overlapping squares
-                let q = 4.0 * s;
-                let o = 1.8 * s;
-                rect_outline(&mut c, x - q, cy - q + o, x + q - o, cy + q + o, t, fg, alpha);
-                c.line((x - q + o, cy - q + o), (x - q + o, cy - q - o * 0.2), t, fg, alpha);
-                c.line((x - q + o, cy - q - o * 0.2), (x + q + o, cy - q - o * 0.2), t, fg, alpha);
-                c.line((x + q + o, cy - q - o * 0.2), (x + q + o, cy + q - o), t, fg, alpha);
+            Part::Minimize => {
+                // 22×4 rounded bar: a round-capped line of the same footprint.
+                let t = 4.0 * u;
+                let half = 9.0 * u;
+                c.line((x - half, cy), (x + half, cy), t, fg, alpha);
             }
-            Part::Maximize => rect_outline(&mut c, x - r, cy - r, x + r, cy + r, t, fg, alpha),
+            Part::Maximize => {
+                // The maximize and restore SVGs are identical, so both states
+                // draw the same rounded square.
+                let _ = key.maximized;
+                c.rounded_outline(x, cy, 12.0 * u, (8.0 / 3.0) * u, 4.0 * u, fg, alpha);
+            }
             Part::Bar => {}
         }
     }
 
     c.into_argb()
-}
-
-fn rect_outline(c: &mut Canvas, x0: f32, y0: f32, x1: f32, y1: f32, t: f32, rgb: [f32; 3], a: f32) {
-    c.line((x0, y0), (x1, y0), t, rgb, a);
-    c.line((x1, y0), (x1, y1), t, rgb, a);
-    c.line((x1, y1), (x0, y1), t, rgb, a);
-    c.line((x0, y1), (x0, y0), t, rgb, a);
 }
 
 fn id_glyph(id: ab_glyph::GlyphId, px: f32, x: f32, baseline: f32) -> ab_glyph::Glyph {

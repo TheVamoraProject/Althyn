@@ -80,6 +80,7 @@ Window {
     // Local QML-native mirror of themeManager.darkMode — see statusbar.qml
     // for why we don't bind directly to themeManager.darkMode.
     property bool isDark: true
+    property color accentColor: "#2563eb"
 
     Timer {
         interval: 5000
@@ -96,7 +97,10 @@ Window {
 
     // Re-read on the VamoraSys change signal (about 0.1 s), so theme changes show live.
     ThemeWatcher {
-        onChanged: isDark = themeManager.refresh()
+        onChanged: {
+            isDark = themeManager.refresh()
+            accentColor = themeManager.accentColor()
+        }
     }
 
     property bool isMaximized: false
@@ -332,26 +336,9 @@ Window {
 
                 background: Rectangle {
                     radius: width / 2
-                    color: cSurface
+                    color: pfpImage.status === Image.Ready ? cSurface : accentColor
                     border.width: 1
-                    border.color: cBorder
-                }
-
-                Image {
-                    id: pfpFallback
-                    anchors.centerIn: parent
-                    width: parent.width
-                    height: parent.height
-                    source: "qrc:/assets/icons/account.svg"
-                    fillMode: Image.PreserveAspectCrop
-                    layer.enabled: true
-                    layer.effect: OpacityMask {
-                        maskSource: Rectangle {
-                            width: pfpFallback.width
-                            height: pfpFallback.height
-                            radius: width / 2
-                        }
-                    }
+                    border.color: pfpImage.status === Image.Ready ? cBorder : accentColor
                 }
 
                 Image {
@@ -373,6 +360,21 @@ Window {
                             radius: width / 2
                         }
                     }
+                }
+
+                // Solid accent disc with the user's initial when no profile
+                // picture is set.
+                Text {
+                    anchors.centerIn: parent
+                    visible: pfpImage.status !== Image.Ready
+                    text: {
+                        var name = String(userInfo.full_name || userInfo.username || "").trim()
+                        return name.length > 0 ? name.charAt(0).toUpperCase() : "?"
+                    }
+                    color: "#ffffff"
+                    font.family: "Instrument Sans"
+                    font.pixelSize: Math.max(11, Math.round(pfpButton.width * 0.42))
+                    font.weight: Font.DemiBold
                 }
             }
 

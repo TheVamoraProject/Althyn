@@ -13,7 +13,9 @@
         <file>components/ChoicePreview.qml</file>
         <file>components/ChoiceDialog.qml</file>
         <file>components/SliderDialog.qml</file>
+        <file>components/UserAvatar.qml</file>
         <file>pages/AboutPage.qml</file>
+        <file>pages/ProfilePage.qml</file>
         <file>pages/ConnectionsPage.qml</file>
         <file>pages/ConnectedDevicesPage.qml</file>
         <file>pages/VamifyPage.qml</file>

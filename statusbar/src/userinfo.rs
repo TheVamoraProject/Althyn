@@ -183,8 +183,8 @@ fn home_dir() -> String {
 /// Checks the common places a Linux profile picture actually lives, in
 /// priority order, and returns a file:// URL QML's Image can load directly.
 /// A candidate only counts if it can really be opened and is not empty
-/// (AccountsService icons are sometimes unreadable). Falls back to the
-/// bundled account.svg if the user has no pfp set.
+/// (AccountsService icons are sometimes unreadable). Empty when the user has
+/// no pfp set, so QML can show the accent-colored initial instead.
 fn find_pfp_path() -> String {
     let user = login_name();
     let home = home_dir();
@@ -204,5 +204,5 @@ fn find_pfp_path() -> String {
         }
     }
 
-    "qrc:/assets/icons/account.svg".to_string()
+    String::new()
 }

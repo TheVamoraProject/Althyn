@@ -9,7 +9,7 @@ Standalone Qt/QML power overlay for the Vamora desktop.
 - Starts full-screen and, on Wayland, takes one capture with `grim` if it is installed; otherwise it blurs the wallpaper (`/etc/VamoraSys/wallpapers/background.jpg`, or `$VAMORA_WALLPAPER`). The X11 tools (`import`, `scrot`, `maim`, `gnome-screenshot`) are only used on a plain X11 session.
 - Uses the blurred background with a translucent zinc overlay.
 - Reads `vamorasys settings get appearance.theme` once at startup; relaunch to pick up changes.
-- Shows the current Linux account picture and username.
+- Shows the current Linux account picture and username, or the user's initial in white on the accent color when no picture is set.
 - Resolves a friendly full name from AccountsService or the passwd profile
   instead of displaying a login principal such as `name@vamoraos`.
 - Provides Lock screen, Sleep, Hibernate, Log out, Restart, and Shut down.

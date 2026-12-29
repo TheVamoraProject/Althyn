@@ -75,8 +75,7 @@ It's built with the **AlthynUI** design language
   1. `~/.face`
   2. `~/.face.icon`
   3. `/var/lib/AccountsService/icons/<user>`
-  3. `~/.face.icon`
-  4. Falls back to the bundled `account.svg` icon if none exist
+  - When no picture exists, the profile button shows the user's initial in white on the accent color.
 - **Wifi strength polling**, refreshed every 5 seconds alongside username/profile picture
 
 ---

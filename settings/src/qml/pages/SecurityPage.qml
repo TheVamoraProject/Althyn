@@ -19,7 +19,6 @@ Item {
     property bool firewall:    true
     property bool sudoNotify:  true
     property string lockTimeout: "5 minutes"
-    property string passwordStatus: "Change"
     property string permissionsStatus: "Manage per-app"
     property string firewallMode: "Standard"
     property string rulesStatus: "Manage"
@@ -79,10 +78,13 @@ Item {
                         SettingsRow {
                             width: parent.width
                             rowLabel: "Change Password"
-                            rowValue: passwordStatus
+                            rowValue: "Change"
                             tappable: true
                             isLast: true
-                            onTapped: passwordStatus = "Updated"
+                            onTapped: {
+                                if (settingsWindow && typeof settingsWindow.openSetting === "function")
+                                    settingsWindow.openSetting("profile")
+                            }
                         }
                     }
                 }

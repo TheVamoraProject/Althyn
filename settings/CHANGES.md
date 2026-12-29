@@ -1,5 +1,14 @@
 # Vamora Settings refresh
 
+## Profile and local accounts
+
+- Added a profile card at the top of the sidebar (and the top of the mobile list) that opens a new Profile page with the signed-in account and every other local account on the device.
+- From Profile you can change your display name, profile picture and password. Display names update the account's GECOS field and AccountsService; pictures are validated (PNG, JPEG, WebP, GIF, BMP, up to 10 MB), written to `.face`, `.face.icon` and the AccountsService icon, and can be reset to the Vamora default.
+- Accounts without a profile picture show their first initial in white on the user's accent color across Settings, the lock screen, the power menu and the start menu.
+- Accounts with administrator rights can add another local administrator account (with the same hardware groups as the installer plus `sudo`) or manage another account's name, picture, password and deletion after confirming their own password.
+- Every change re-verifies the signed-in user's password with PAM and runs privileged commands through sudo directly with argument lists (never a shell); passwords are written over stdin. The confirmed password stays in memory only while the Profile page is open and clears after five idle minutes.
+- Security & Privacy's "Change Password" row now opens Profile instead of showing a placeholder confirmation.
+
 ## Connected Devices is live Althyn Interconnectivity
 
 - Connected Devices now shows a live mini view of Althyn Interconnectivity instead of a copy of Network & Connections: paired devices, nearby devices, pairing prompts, active transfers and progress.

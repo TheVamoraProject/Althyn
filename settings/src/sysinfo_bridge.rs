@@ -281,6 +281,52 @@ pub mod qobject {
         #[cxx_name = "releaseInterconnectivity"]
         #[qinvokable]
         fn release_interconnectivity(self: &SysInfo);
+
+        // ── Profile: local accounts ──
+
+        /// JSON snapshot of the signed-in account and other local accounts:
+        /// { current, can_manage, users: [{ username, display_name, avatar,
+        ///   avatar_custom, is_current, is_admin, uid }] }
+        #[cxx_name = "accountsSnapshot"]
+        #[qinvokable]
+        fn accounts_snapshot(self: &SysInfo) -> QString;
+
+        /// Verifies the signed-in user's password with PAM. "ok" or "error: ...".
+        #[cxx_name = "accountVerifyPassword"]
+        #[qinvokable]
+        fn account_verify_password(self: &SysInfo, password: QString) -> QString;
+
+        /// Renames a local account (GECOS + AccountsService). Requires the
+        /// signed-in user's password for authorization.
+        #[cxx_name = "accountSetName"]
+        #[qinvokable]
+        fn account_set_name(self: &SysInfo, current_password: QString, username: QString, display_name: QString) -> QString;
+
+        /// Copies `source_path` (a file:// URL from FileDialog or a path) into
+        /// the account's profile picture (.face / .face.icon / AccountsService).
+        #[cxx_name = "accountSetAvatar"]
+        #[qinvokable]
+        fn account_set_avatar(self: &SysInfo, current_password: QString, username: QString, source_path: QString) -> QString;
+
+        /// Restores the default Vamora profile picture for an account.
+        #[cxx_name = "accountResetAvatar"]
+        #[qinvokable]
+        fn account_reset_avatar(self: &SysInfo, current_password: QString, username: QString) -> QString;
+
+        /// Sets a new password for `username` (own or another local account).
+        #[cxx_name = "accountSetPassword"]
+        #[qinvokable]
+        fn account_set_password(self: &SysInfo, current_password: QString, username: QString, new_password: QString) -> QString;
+
+        /// Creates a local administrator account.
+        #[cxx_name = "accountAdd"]
+        #[qinvokable]
+        fn account_add(self: &SysInfo, current_password: QString, username: QString, display_name: QString, new_password: QString) -> QString;
+
+        /// Deletes another local account and its home folder.
+        #[cxx_name = "accountDelete"]
+        #[qinvokable]
+        fn account_delete(self: &SysInfo, current_password: QString, username: QString) -> QString;
     }
 }
 
@@ -748,6 +794,62 @@ impl qobject::SysInfo {
     }
     pub fn release_interconnectivity(&self) {
         crate::interconnect::release();
+    }
+
+    // ── Profile: local accounts ──
+
+    pub fn accounts_snapshot(&self) -> QString {
+        qs(&crate::accounts::snapshot())
+    }
+    pub fn account_verify_password(&self, password: QString) -> QString {
+        done(crate::accounts::verify_current(&password.to_string()))
+    }
+    pub fn account_set_name(&self, current_password: QString, username: QString, display_name: QString) -> QString {
+        done(crate::accounts::set_display_name(
+            &current_password.to_string(),
+            &username.to_string(),
+            &display_name.to_string(),
+        ))
+    }
+    pub fn account_set_avatar(&self, current_password: QString, username: QString, source_path: QString) -> QString {
+        done(crate::accounts::set_avatar(
+            &current_password.to_string(),
+            &username.to_string(),
+            &source_path.to_string(),
+        ))
+    }
+    pub fn account_reset_avatar(&self, current_password: QString, username: QString) -> QString {
+        done(crate::accounts::reset_avatar(
+            &current_password.to_string(),
+            &username.to_string(),
+        ))
+    }
+    pub fn account_set_password(&self, current_password: QString, username: QString, new_password: QString) -> QString {
+        done(crate::accounts::set_password(
+            &current_password.to_string(),
+            &username.to_string(),
+            &new_password.to_string(),
+        ))
+    }
+    pub fn account_add(
+        &self,
+        current_password: QString,
+        username: QString,
+        display_name: QString,
+        new_password: QString,
+    ) -> QString {
+        done(crate::accounts::add_user(
+            &current_password.to_string(),
+            &username.to_string(),
+            &display_name.to_string(),
+            &new_password.to_string(),
+        ))
+    }
+    pub fn account_delete(&self, current_password: QString, username: QString) -> QString {
+        done(crate::accounts::delete_user(
+            &current_password.to_string(),
+            &username.to_string(),
+        ))
     }
 }
 

@@ -263,45 +263,23 @@ Window {
                         Rectangle {
                             anchors.fill: parent
                             radius: width / 2
-                            color: window.cSurface
+                            color: pfpImage.status === Image.Ready ? window.cSurface : window.accentColor
                             border.width: 1
-                            border.color: window.cBorder
+                            border.color: pfpImage.status === Image.Ready ? window.cBorder : window.accentColor
                         }
 
-                        // Keep a visible avatar mark even while a local face
-                        // is loading or when the desktop path is unavailable.
-                        Canvas {
-                            id: fallbackAvatar
-                            anchors.fill: parent
-                            anchors.margins: 14
+                        // Solid accent disc with the user's initial when no
+                        // profile picture is available.
+                        Text {
+                            anchors.centerIn: parent
                             visible: pfpImage.status !== Image.Ready
-
-                            onVisibleChanged: requestPaint()
-
-                            onPaint: {
-                                var ctx = getContext("2d")
-                                var stroke = window.darkMode ? "#e4e4e7" : "#27272a"
-                                ctx.clearRect(0, 0, width, height)
-                                ctx.strokeStyle = stroke
-                                ctx.lineWidth = 4
-                                ctx.lineCap = "round"
-                                ctx.lineJoin = "round"
-
-                                ctx.beginPath()
-                                ctx.arc(width / 2, height * 0.34, width * 0.11, 0, Math.PI * 2)
-                                ctx.stroke()
-
-                                ctx.beginPath()
-                                ctx.arc(width / 2, height * 0.86, width * 0.22, Math.PI, 0)
-                                ctx.stroke()
+                            text: {
+                                var name = String(userInfo.username || "").trim()
+                                return name.length > 0 ? name.charAt(0).toUpperCase() : "?"
                             }
-                        }
-
-                        Connections {
-                            target: window
-                            function onIsDarkChanged() {
-                                fallbackAvatar.requestPaint()
-                            }
+                            color: "#ffffff"
+                            font.family: fontSemibold.name
+                            font.pixelSize: 33
                         }
 
                         Image {
@@ -328,7 +306,7 @@ Window {
                             radius: width / 2
                             color: "transparent"
                             border.width: 1
-                            border.color: window.cBorder
+                            border.color: pfpImage.status === Image.Ready ? window.cBorder : window.accentColor
                         }
                     }
 

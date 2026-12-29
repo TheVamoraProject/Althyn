@@ -1,5 +1,6 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl, QFont, QString};
 
+mod accounts;
 mod apps;
 mod controls;
 mod interconnect;

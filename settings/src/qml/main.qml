@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import Qt5Compat.GraphicalEffects
 import dev.vamoraos.SysInfo 1.0
+import "components"
 
 ApplicationWindow {
     id: root
@@ -109,7 +110,7 @@ ApplicationWindow {
     }
 
     component WindowControl: Rectangle {
-        property string symbol: ""
+        property string iconName: ""
         property bool danger: false
         signal activated()
 
@@ -121,12 +122,11 @@ ApplicationWindow {
         Behavior on color { ColorAnimation { duration: root.wmAnimations ? 120 : 0 } }
         Behavior on scale { NumberAnimation { duration: root.wmAnimations ? 90 : 0; easing.type: Easing.OutCubic } }
 
-        Text {
+        AppIcon {
             anchors.centerIn: parent
-            text: parent.symbol
-            color: parent.danger && hoverArea.containsMouse ? "#ffffff" : root.txtPrimary
-            font.pixelSize: parent.symbol === "×" ? 17 : 14
-            font.weight: Font.Medium
+            name: parent.iconName
+            iconSize: 20
+            tint: parent.danger && hoverArea.containsMouse ? "#ffffff" : root.txtPrimary
         }
 
         MouseArea {
@@ -198,12 +198,12 @@ ApplicationWindow {
 
             WindowControl {
                 visible: root.wmButtonMinimize
-                symbol: "−"
+                iconName: "minimize"
                 onActivated: root.showMinimized()
             }
             WindowControl {
                 visible: root.wmButtonMaximize
-                symbol: root.windowIsMaximized ? "❐" : "□"
+                iconName: root.windowIsMaximized ? "restore" : "maximize"
                 onActivated: {
                     if (root.windowIsMaximized)
                         root.showNormal()
@@ -213,7 +213,7 @@ ApplicationWindow {
             }
             WindowControl {
                 visible: root.wmButtonClose
-                symbol: "×"
+                iconName: "close"
                 danger: true
                 onActivated: root.close()
             }
@@ -313,6 +313,29 @@ ApplicationWindow {
     property bool mobileDetailOpen: false
     property string search: ""
 
+    // Signed-in account + other local accounts, shown by the sidebar profile
+    // card and the Profile page (both read the same Rust snapshot).
+    property var profileSnapshot: ({ current: "", can_manage: false, users: [] })
+    readonly property var currentAccount: {
+        var users = profileSnapshot && profileSnapshot.users ? profileSnapshot.users : []
+        for (var i = 0; i < users.length; i++) {
+            if (users[i] && users[i].is_current === true)
+                return users[i]
+        }
+        return ({ username: "", display_name: "", avatar: "", avatar_custom: false })
+    }
+
+    function refreshProfile() {
+        if (typeof SysInfo.accountsSnapshot !== "function")
+            return
+        var raw = SysInfo.accountsSnapshot()
+        try {
+            var parsed = JSON.parse(raw)
+            if (parsed && parsed.users)
+                profileSnapshot = parsed
+        } catch (error) {}
+    }
+
     // 0 = fully expanded ("big") title, 1 = fully collapsed (matches the
     // permanent small chrome-bar title used everywhere else). Only mobile's
     // list view collapses on scroll; desktop and the mobile detail view
@@ -390,6 +413,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         refreshAppearanceTheme()
+        refreshProfile()
         SysInfo.startNavigation()
         if (root.wmAnimations) openAnim.start()
     }
@@ -416,6 +440,8 @@ ApplicationWindow {
     }
 
     function pageFor(id) {
+        if (id === "profile")
+            return "pages/ProfilePage.qml"
         for (var i = 0; i < settingsList.count; i++)
             if (settingsList.get(i).settingId === id)
                 return settingsList.get(i).page
@@ -423,6 +449,8 @@ ApplicationWindow {
     }
 
     function openSetting(id) {
+        if (id === "profile")
+            root.refreshProfile()
         root.selected = id
         root.mobileDetailOpen = true
     }
@@ -433,6 +461,7 @@ ApplicationWindow {
     component AppIcon: Item {
         property string name: ""
         property int iconSize: 16
+        property color tint: root.darkTheme ? "#e4e4e7" : "#303640"
         width: iconSize; height: iconSize
 
         Image {
@@ -448,7 +477,7 @@ ApplicationWindow {
         ColorOverlay {
             anchors.fill: iconSource
             source: iconSource
-            color: root.darkTheme ? "#e4e4e7" : "#303640"
+            color: tint
         }
     }
 
@@ -511,6 +540,72 @@ ApplicationWindow {
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: row.tapped()
+        }
+    }
+
+    // ── Profile card (sidebar / top of the mobile list) ───────────────────
+    component ProfileCard: Rectangle {
+        id: card
+        signal tapped()
+
+        readonly property var account: root.currentAccount
+        readonly property bool active: root.selected === "profile"
+        readonly property bool hovered: cardMouse.containsMouse
+
+        implicitHeight: 76
+        radius: 20
+        color: active ? root.bgCard : (hovered ? root.bgCardHover : root.bgSurface)
+        border { color: root.borderColor; width: 1 }
+        scale: cardMouse.pressed ? 0.985 : 1
+        Behavior on color { ColorAnimation { duration: root.wmAnimations ? 110 : 0 } }
+        Behavior on scale { NumberAnimation { duration: root.wmAnimations ? 90 : 0; easing.type: Easing.OutCubic } }
+
+        RowLayout {
+            anchors { fill: parent; leftMargin: 14; rightMargin: 12 }
+            spacing: 12
+
+            UserAvatar {
+                Layout.preferredWidth: 44
+                Layout.preferredHeight: 44
+                size: 44
+                ring: true
+                source: card.account.avatar ? String(card.account.avatar) : ""
+                name: card.account.display_name ? String(card.account.display_name) : ""
+                username: card.account.username ? String(card.account.username) : ""
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 1
+
+                Text {
+                    Layout.fillWidth: true
+                    text: card.account.display_name ? String(card.account.display_name)
+                          : (card.account.username ? String(card.account.username) : "Your profile")
+                    color: root.txtPrimary
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    elide: Text.ElideRight
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: card.account.username ? card.account.username + "@vamora" : "Account & other users"
+                    color: root.txtSecondary
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                }
+            }
+
+            AppIcon { name: "chevron-right"; iconSize: 16 }
+        }
+
+        MouseArea {
+            id: cardMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: card.tapped()
         }
     }
 
@@ -577,6 +672,8 @@ ApplicationWindow {
     }
 
     function categoryTitleFor(id) {
+        if (id === "profile")
+            return "Profile"
         for (var i = 0; i < settingsList.count; i++)
             if (settingsList.get(i).settingId === id)
                 return settingsList.get(i).title
@@ -605,6 +702,11 @@ ApplicationWindow {
                 x: 16; y: 16
                 width: parent.width - 32
                 spacing: 16
+                ProfileCard {
+                    visible: root.search === ""
+                    Layout.fillWidth: true
+                    onTapped: root.openSetting("profile")
+                }
                 SettingsListPane { Layout.fillWidth: true }
                 Item { height: 80 } // room for floating search
             }
@@ -704,14 +806,28 @@ ApplicationWindow {
                 id: desktopListFlick
                 anchors { top: desktopSearchBox.bottom; topMargin: 12; left: parent.left; right: parent.right; bottom: parent.bottom }
                 contentWidth: width
-                contentHeight: desktopList.implicitHeight
+                contentHeight: desktopSidebarContent.implicitHeight
                 bottomMargin: root.navInset
                 clip: true
 
-                SettingsListPane {
-                    id: desktopList
-                    x: 0; y: 0
+                // The profile card sits under the search box and scrolls with
+                // the list, but stays its own card rather than a list row.
+                ColumnLayout {
+                    id: desktopSidebarContent
                     width: desktopListFlick.width
+                    spacing: 12
+
+                    ProfileCard {
+                        id: desktopProfileCard
+                        visible: root.search === ""
+                        Layout.fillWidth: true
+                        onTapped: root.openSetting("profile")
+                    }
+
+                    SettingsListPane {
+                        id: desktopList
+                        Layout.fillWidth: true
+                    }
                 }
             }
         }

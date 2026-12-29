@@ -151,45 +151,26 @@ fn read_wifi_strength() -> i32 {
     0
 }
 
-/// Checks the common places a Linux profile picture actually lives, in
-/// priority order, and returns a file:// URL QML's Image can load directly.
-/// Falls back to the bundled account.svg if the user has no pfp set.
+/// Checks the common places a Linux profile picture actually lives and returns
+/// a file:// URL QML's Image can load directly. Empty when the user has no
+/// picture, so QML shows the accent-colored initial instead of a placeholder.
 fn find_pfp_path() -> String {
     let user = current_login_name();
     let home = env::var("HOME").unwrap_or_default();
-    let accounts_service_user = format!("/var/lib/AccountsService/users/{}", user);
 
-    let mut candidates = vec![
-        // AccountsService — what GNOME/Budgie's user switcher actually reads
-        format!("/var/lib/AccountsService/icons/{}", user),
-        // Debian and several display managers keep user faces here.
-        format!("/usr/share/pixmaps/faces/{}", user),
-        format!("/usr/share/pixmaps/faces/{}.png", user),
-        format!("/usr/share/pixmaps/faces/{}.jpg", user),
-        // Common packaged Debian/Adwaita default avatars.
-        "/usr/share/pixmaps/faces/default.png".to_string(),
-        "/usr/share/icons/Adwaita/48x48/status/avatar-default.png".to_string(),
-        "/usr/share/icons/Adwaita/64x64/status/avatar-default.png".to_string(),
-        "/usr/share/icons/gnome/48x48/status/avatar-default.png".to_string(),
-        // classic dotfile convention (some DMs/greeters use this)
-        format!("{}/.face.png", home),
-        format!("{}/.face", home),
-        format!("{}/.face.icon", home),
+    let candidates = [
+        format!("{home}/.face"),
+        format!("{home}/.face.icon"),
+        format!("/var/lib/AccountsService/icons/{user}"),
     ];
 
-    // Some Debian installations store the chosen image in the AccountsService
-    // user record rather than using the conventional icon filename.
-    if let Some(icon) = read_key(&accounts_service_user, &["Icon", "Picture"]) {
-        let icon = icon.strip_prefix("file://").unwrap_or(&icon).to_string();
-        candidates.insert(0, icon);
-    }
-
     for candidate in candidates {
-        if PathBuf::from(&candidate).is_file() {
-            return format!("file://{}", candidate);
+        if let Ok(meta) = PathBuf::from(&candidate).metadata() {
+            if meta.is_file() && meta.len() > 0 && std::fs::File::open(&candidate).is_ok() {
+                return format!("file://{candidate}");
+            }
         }
     }
 
-    // fallback: your existing bundled icon, unchanged
-    "qrc:/assets/icons/account.svg".to_string()
+    String::new()
 }
