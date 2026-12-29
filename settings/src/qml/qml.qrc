@@ -7,6 +7,7 @@
         <file>components/StyledSlider.qml</file>
         <file>components/SmoothScroll.qml</file>
         <file>components/SettingsRow.qml</file>
+        <file>components/SearchField.qml</file>
         <file>components/SectionHeader.qml</file>
         <file>components/WifiBar.qml</file>
         <file>components/WmModePreview.qml</file>

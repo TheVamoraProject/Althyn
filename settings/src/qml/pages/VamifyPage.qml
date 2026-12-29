@@ -310,11 +310,11 @@ Item {
     property bool warningAttention: false
     property var settingsWindow: ApplicationWindow.window
 
-    readonly property color pageCard: currentTheme === "light" ? "#ffffff" : "#1e1e1e"
-    readonly property color pageText: currentTheme === "light" ? "#1b1d22" : "#f0f0f0"
-    readonly property color pageMuted: currentTheme === "light" ? "#68717e" : "#777777"
-    readonly property color pageBorder: currentTheme === "light" ? "#d7dbe2" : "#2c2c2c"
-    readonly property color pageHover: currentTheme === "light" ? "#eef0f3" : "#252525"
+    readonly property color pageCard: currentTheme === "light" ? "#ffffff" : "#18181b"
+    readonly property color pageText: currentTheme === "light" ? "#18181b" : "#f4f4f5"
+    readonly property color pageMuted: currentTheme === "light" ? "#71717a" : "#a1a1aa"
+    readonly property color pageBorder: currentTheme === "light" ? "#e4e4e7" : "#27272a"
+    readonly property color pageHover: currentTheme === "light" ? "#f4f4f5" : "#27272a"
 
     function refreshTheme() {
         vamoraSysAvailable = SysInfo.isVamoraSysInstalled()
@@ -749,13 +749,13 @@ Item {
                 spacing: 8
                 Item { Layout.fillWidth: true }
                 Rectangle {
-                    width: 80; height: 34; radius: 8; color: "#2a2a2a"
-                    Text { anchors.centerIn: parent; text: "Cancel"; color: "#888"; font.pixelSize: 13 }
+                    width: 80; height: 34; radius: 8; color: vamifyPage.pageHover
+                    Text { anchors.centerIn: parent; text: "Cancel"; color: vamifyPage.pageText; font.pixelSize: 13 }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: valueDialog.reject() }
                 }
                 Rectangle {
                     width: 90; height: 34; radius: 8; color: vamifyPage.accentColor
-                    Text { anchors.centerIn: parent; text: "Save"; color: "#fff"; font.pixelSize: 13; font.weight: Font.Medium }
+                    Text { anchors.centerIn: parent; text: "Save"; color: vamifyPage.contrastOn(vamifyPage.accentColor); font.pixelSize: 13; font.weight: Font.Medium }
                     MouseArea {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
@@ -891,8 +891,8 @@ Item {
                 spacing: 8
                 Item { Layout.fillWidth: true }
                 Rectangle {
-                    width: 80; height: 34; radius: 17; color: "#2a2a2a"
-                    Text { anchors.centerIn: parent; text: "Cancel"; color: "#888"; font.pixelSize: 13 }
+                    width: 80; height: 34; radius: 17; color: vamifyPage.pageHover
+                    Text { anchors.centerIn: parent; text: "Cancel"; color: vamifyPage.pageText; font.pixelSize: 13 }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: colorPickerDialog.reject() }
                 }
             }

@@ -9,6 +9,7 @@ Rectangle {
     property string rowValue:    ""
     property string rowIcon:     ""
     property bool   tappable:    false
+    property bool   expanded:    false
     property bool   isFirst:     false
     property bool   isLast:      false
     property real   groupRadius: 14
@@ -17,15 +18,19 @@ Rectangle {
     signal tapped
 
     readonly property var appWindow: ApplicationWindow.window
-    readonly property color surfaceHover: appWindow && !appWindow.darkTheme ? "#f4f4f5" : "#27272a"
-    readonly property color dividerColor: appWindow && !appWindow.darkTheme ? "#e4e4e7" : "#27272a"
-    readonly property color primaryText: appWindow && !appWindow.darkTheme ? "#18181b" : "#f4f4f5"
-    readonly property color secondaryText: appWindow && !appWindow.darkTheme ? "#71717a" : "#a1a1aa"
-    readonly property color chevronColor: appWindow && !appWindow.darkTheme ? "#a1a1aa" : "#71717a"
+    readonly property bool dark: !(appWindow && appWindow.darkTheme === false)
+    readonly property color surfaceHover: dark ? "#27272a" : "#f4f4f5"
+    readonly property color dividerColor: dark ? "#27272a" : "#e4e4e7"
+    readonly property color primaryText: dark ? "#f4f4f5" : "#18181b"
+    readonly property color secondaryText: dark ? "#a1a1aa" : "#52525b"
+    readonly property color chevronColor: dark ? "#71717a" : "#71717a"
+    readonly property color focusColor: appWindow && appWindow.accentColor !== undefined
+                                        ? appWindow.accentColor : "#7dd3fc"
+    readonly property bool animationsOn: !appWindow || appWindow.wmAnimations !== false
 
     height: 52
     color: hov && tappable ? root.surfaceHover : "transparent"
-    Behavior on color { ColorAnimation { duration: 100 } }
+    Behavior on color { ColorAnimation { duration: root.animationsOn ? 100 : 0 } }
 
     // Match the rounded corners of the parent card group so the hover
     // fill doesn't show square corners poking out of a rounded container.
@@ -33,6 +38,20 @@ Rectangle {
     topRightRadius:    isFirst ? groupRadius : 0
     bottomLeftRadius:  isLast  ? groupRadius : 0
     bottomRightRadius: isLast  ? groupRadius : 0
+
+    activeFocusOnTab: tappable
+    Accessible.role: tappable ? Accessible.Button : Accessible.StaticText
+    Accessible.name: rowLabel + (rowValue.length > 0 ? ", " + rowValue : "")
+    Accessible.description: tappable
+        ? (expanded ? "Expanded" : "Opens details")
+        : ""
+    Accessible.onPressAction: if (tappable) root.activate()
+
+    function activate() {
+        if (!tappable)
+            return
+        root.tapped()
+    }
 
     property bool hov: false
 
@@ -54,15 +73,16 @@ Rectangle {
             Image {
                 id: rowIconSource
                 anchors.fill: parent
-                source: "../assets/icons/" + root.rowIcon + ".svg"
+                source: root.rowIcon.length > 0 ? "../assets/icons/" + root.rowIcon + ".svg" : ""
                 sourceSize: Qt.size(48, 48)
+                smooth: true
                 visible: false
             }
 
             ColorOverlay {
                 anchors.fill: rowIconSource
                 source: rowIconSource
-                color: root.appWindow && !root.appWindow.darkTheme ? "#303640" : "#e4e4e7"
+                color: root.dark ? "#e4e4e7" : "#303640"
             }
         }
 
@@ -70,11 +90,12 @@ Rectangle {
             text: root.rowLabel
             color: root.primaryText; font.pixelSize: 14
             Layout.fillWidth: true
+            elide: Text.ElideRight
         }
 
         Text {
             text: root.rowValue
-            color: root.secondaryText; font.pixelSize: 14
+            color: root.secondaryText; font.pixelSize: 13
             visible: text.length > 0
             elide: Text.ElideRight; Layout.maximumWidth: 200
         }
@@ -82,16 +103,62 @@ Rectangle {
         Item { id: trailSlot; visible: children.length > 0 }
 
         Text {
-            text: "›"; font.pixelSize: 18; color: root.chevronColor
+            id: chevron
+            text: "›"
+            font.pixelSize: 18
+            color: root.chevronColor
             visible: root.tappable
+            rotation: root.expanded ? 90 : 0
+            Behavior on rotation { NumberAnimation { duration: root.animationsOn ? 140 : 0; easing.type: Easing.OutCubic } }
         }
     }
 
+    // Keyboard focus ring, inset so it follows the card's rounded corners.
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 2
+        z: 3
+        color: "transparent"
+        topLeftRadius: Math.max(0, root.topLeftRadius - 2)
+        topRightRadius: Math.max(0, root.topRightRadius - 2)
+        bottomLeftRadius: Math.max(0, root.bottomLeftRadius - 2)
+        bottomRightRadius: Math.max(0, root.bottomRightRadius - 2)
+        border.width: 2
+        border.color: root.focusColor
+        visible: root.activeFocus
+    }
+
     MouseArea {
-        anchors.fill: parent; enabled: tappable; hoverEnabled: true
-        cursorShape: tappable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        id: rowMouse
+        anchors.fill: parent
+        enabled: root.tappable
+        hoverEnabled: root.tappable
+        cursorShape: root.tappable ? Qt.PointingHandCursor : Qt.ArrowCursor
         onEntered: root.hov = true
-        onExited:  root.hov = false
-        onClicked: root.tapped()
+        onExited: root.hov = false
+        onClicked: {
+            if (appWindow && typeof appWindow.clearItemFocus === "function")
+                appWindow.clearItemFocus()
+            root.activate()
+        }
+    }
+
+    Keys.onReturnPressed: function(event) {
+        if (root.tappable) {
+            root.tapped()
+            event.accepted = true
+        }
+    }
+    Keys.onEnterPressed: function(event) {
+        if (root.tappable) {
+            root.tapped()
+            event.accepted = true
+        }
+    }
+    Keys.onSpacePressed: function(event) {
+        if (root.tappable) {
+            root.tapped()
+            event.accepted = true
+        }
     }
 }

@@ -7,11 +7,15 @@ Dialog {
     id: dlg
     property string dialogTitle: "Custom color"
     property var onSave: null
-    property color card: "#1e1e1e"
-    property color text: "#f0f0f0"
-    property color muted: "#777777"
-    property color border: "#2c2c2c"
-    property color accent: "#2563eb"
+    property color card: "#18181b"
+    property color text: "#f4f4f5"
+    property color muted: "#a1a1aa"
+    property color border: "#27272a"
+    property color accent: "#7dd3fc"
+    readonly property color accentText: {
+        var c = accent
+        return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) > 0.6 ? "#09090b" : "#ffffff"
+    }
 
     property real h: 0.6
     property real s: 0.8
@@ -152,13 +156,14 @@ Dialog {
             spacing: 8
             Item { Layout.fillWidth: true }
             Rectangle {
-                width: 80; height: 34; radius: 17; color: "#2a2a2a"
-                Text { anchors.centerIn: parent; text: "Cancel"; color: "#888"; font.pixelSize: 13 }
+                width: 80; height: 34; radius: 17
+                color: Qt.rgba(dlg.text.r, dlg.text.g, dlg.text.b, 0.1)
+                Text { anchors.centerIn: parent; text: "Cancel"; color: dlg.text; font.pixelSize: 13 }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dlg.reject() }
             }
             Rectangle {
                 width: 80; height: 34; radius: 17; color: dlg.accent
-                Text { anchors.centerIn: parent; text: "Apply"; color: "#ffffff"; font { pixelSize: 13; weight: Font.Medium } }
+                Text { anchors.centerIn: parent; text: "Apply"; color: dlg.accentText; font { pixelSize: 13; weight: Font.Medium } }
                 MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                     onClicked: { if (dlg.onSave) dlg.onSave(dlg.hex); dlg.accept() } }
             }

@@ -8,8 +8,8 @@ Item {
 
     readonly property var settingsWindow: ApplicationWindow.window
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
-    readonly property color pageCard: dark ? "#1e1e1e" : "#ffffff"
-    readonly property color pageText: dark ? "#f0f0f0" : "#18181b"
+    readonly property color pageCard: dark ? "#18181b" : "#ffffff"
+    readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
 
     property bool screenLock:  true
     property bool biometric:   false

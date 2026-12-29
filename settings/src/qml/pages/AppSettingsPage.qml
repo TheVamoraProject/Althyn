@@ -29,6 +29,13 @@ Item {
         { name: "Contacts",     icon: "contacts",    pkg: "vamora-contacts",  perms: "Contacts" },
         { name: "Clock",        icon: "clock",       pkg: "vamora-clock",     perms: "Notifications" },
     ]
+    readonly property var filteredApps: apps.filter(function(a) {
+        if (filterText === "")
+            return true
+        var q = filterText.toLowerCase()
+        return a.name.toLowerCase().indexOf(q) >= 0 ||
+               a.pkg.toLowerCase().indexOf(q) >= 0
+    })
 
     ColumnLayout {
         anchors.fill: parent; spacing: 0
@@ -58,25 +65,14 @@ Item {
         Item { height: 4 }
 
         // Search
-        Rectangle {
-            Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28
-            height: 44; radius: 22; color: appSettingsPage.pageCard
-            border { color: appSettingsPage.pageBorder; width: 1 }
-
-            RowLayout { anchors { fill: parent; leftMargin: 14; rightMargin: 10 }; spacing: 8
-                Image {
-                    source: "../assets/icons/search.svg"
-                    sourceSize: Qt.size(28, 28)
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
-                    opacity: 0.65
-                }
-                TextInput {
-                    Layout.fillWidth: true; color: appSettingsPage.pageText; font.pixelSize: 13
-                    placeholderText: "Search applications"; placeholderTextColor: appSettingsPage.pageMuted
-                    onTextChanged: filterText = text
-                }
-            }
+        SearchField {
+            id: appSearch
+            Layout.fillWidth: true
+            Layout.leftMargin: 28
+            Layout.rightMargin: 28
+            placeholder: "Search applications"
+            text: appSettingsPage.filterText
+            onTextChanged: appSettingsPage.filterText = text
         }
 
         Item { height: 14 }
@@ -108,23 +104,72 @@ Item {
                 Column {
                     id: appList; anchors { left: parent.left; right: parent.right }
 
+                    Text {
+                        visible: appSettingsPage.filteredApps.length === 0
+                        width: parent.width
+                        topPadding: 24
+                        bottomPadding: 24
+                        leftPadding: 20
+                        rightPadding: 20
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: "No applications match \"" + appSettingsPage.filterText + "\"."
+                        color: appSettingsPage.pageMuted
+                        font.pixelSize: 13
+                    }
+
                     Repeater {
-                        model: apps.filter(function(a) {
-                            if (filterText === "") return true
-                            return a.name.toLowerCase().indexOf(filterText.toLowerCase()) >= 0 ||
-                                   a.pkg.toLowerCase().indexOf(filterText.toLowerCase()) >= 0
-                        })
+                        model: appSettingsPage.filteredApps
 
                         delegate: Rectangle {
                             required property var modelData; required property int index
                             width: appList.width; height: 58
                             color: ahov ? appSettingsPage.pageHover : "transparent"; Behavior on color { ColorAnimation { duration: 160 } }
                             property bool ahov: false
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: modelData.name + ", " + modelData.perms
+                            Accessible.description: "Permission settings"
+                            Accessible.selectable: true
+                            Accessible.selected: appSettingsPage.selectedApp === modelData.name
+                            Accessible.onPressAction: {
+                                appSettingsPage.selectedApp = modelData.name
+                            }
 
-                            Rectangle { visible: index > 0; anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }; height: 1; color: appSettingsPage.pageBorder }
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                z: 3
+                                radius: 12
+                                color: "transparent"
+                                border.width: 2
+                                border.color: appSettingsPage.pageAccent
+                                visible: parent.activeFocus
+                            }
+
+                            Keys.onReturnPressed: function(event) {
+                                appSettingsPage.selectedApp = modelData.name
+                                event.accepted = true
+                            }
+                            Keys.onEnterPressed: function(event) {
+                                appSettingsPage.selectedApp = modelData.name
+                                event.accepted = true
+                            }
+                            Keys.onSpacePressed: function(event) {
+                                appSettingsPage.selectedApp = modelData.name
+                                event.accepted = true
+                            }
+
+                            Rectangle {
+                                visible: index > 0
+                                anchors { left: parent.left; right: parent.right; leftMargin: 16; top: parent.top }
+                                height: 1
+                                color: appSettingsPage.pageBorder
+                            }
 
                             RowLayout {
-                                anchors { fill: parent; leftMargin: 16; rightMargin: 16 }; spacing: 12
+                                anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
+                                spacing: 12
 
                                 Rectangle {
                                     width: 40; height: 40; radius: settingsWindow ? settingsWindow.iconRadius(width) : 14

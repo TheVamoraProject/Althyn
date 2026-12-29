@@ -12,11 +12,11 @@ Item {
 
     readonly property var settingsWindow: ApplicationWindow.window
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
-    readonly property color pageCard: dark ? "#1e1e1e" : "#ffffff"
-    readonly property color pageText: dark ? "#f0f0f0" : "#18181b"
+    readonly property color pageCard: dark ? "#18181b" : "#ffffff"
+    readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
     readonly property color pageMuted: dark ? "#a1a1aa" : "#71717a"
-    readonly property color pageBorder: dark ? "#2c2c2c" : "#d7dbe2"
-    readonly property color pageHover: dark ? "#252525" : "#eef0f3"
+    readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
+    readonly property color pageHover: dark ? "#27272a" : "#f4f4f5"
     readonly property color accent:
         settingsWindow && settingsWindow.accentColor !== undefined
         ? settingsWindow.accentColor : "#7dd3fc"
@@ -339,6 +339,7 @@ Item {
                                     stepSize: 1
                                     enabled: soundPage.audioAvailable
                                     opacity: enabled ? 1 : 0.5
+                                    Accessible.name: "Volume"
 
                                     // A plain `value:` binding is lost after the first drag.
                                     Binding on value {
@@ -498,6 +499,7 @@ Item {
                                     from: 1
                                     to: 100
                                     stepSize: 1
+                                    Accessible.name: "Vibration strength"
 
                                     Binding on value {
                                         value: soundPage.vibrationIntensity

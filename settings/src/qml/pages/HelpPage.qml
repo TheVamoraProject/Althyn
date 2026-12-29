@@ -131,69 +131,14 @@ Item {
             Item { height: 14 }
 
             // Search
-            Rectangle {
+            SearchField {
+                id: helpSearch
                 Layout.fillWidth: true
                 Layout.leftMargin: 28
                 Layout.rightMargin: 28
-                height: 44
-                radius: 22
-                color: page.pageCard
-                border.color: page.pageBorder
-                border.width: 1
-
-                RowLayout {
-                    anchors { fill: parent; leftMargin: 14; rightMargin: 8 }
-                    spacing: 8
-
-                    Image {
-                        source: "../assets/icons/search.svg"
-                        sourceSize: Qt.size(28, 28)
-                        Layout.preferredWidth: 16
-                        Layout.preferredHeight: 16
-                        opacity: 0.65
-                    }
-
-                    TextInput {
-                        id: searchInput
-                        Layout.fillWidth: true
-                        color: page.pageText
-                        font.pixelSize: 13
-                        clip: true
-                        onTextChanged: page.filterText = text
-
-                        Text {
-                            visible: searchInput.text === "" && !searchInput.activeFocus
-                            text: "Search help topics"
-                            color: page.pageMuted
-                            font.pixelSize: 13
-                        }
-                    }
-
-                    Rectangle {
-                        visible: searchInput.text.length > 0
-                        Layout.preferredWidth: 26
-                        Layout.preferredHeight: 26
-                        radius: 13
-                        color: page.pageHover
-
-                        Image {
-                            anchors.centerIn: parent
-                            source: "../assets/icons/close.svg"
-                            sourceSize: Qt.size(24, 24)
-                            width: 12
-                            height: 12
-                            opacity: 0.7
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                searchInput.text = ""
-                                page.filterText = ""
-                            }
-                        }
-                    }
-                }
+                placeholder: "Search help topics"
+                text: page.filterText
+                onTextChanged: page.filterText = text
             }
 
             Item { height: 14 }
@@ -242,6 +187,7 @@ Item {
                                     rowLabel: modelData.title
                                     rowIcon: modelData.icon
                                     tappable: true
+                                    expanded: page.expandedTopic === modelData.title
                                     isFirst: index === 0
                                     isLast: index === page.filteredTopics.length - 1
                                     onTapped: page.expandedTopic = page.expandedTopic === modelData.title ? "" : modelData.title

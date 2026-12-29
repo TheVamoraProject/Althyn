@@ -23,19 +23,19 @@ Item {
     }
 
     readonly property color pageCard:
-        currentTheme === "light" ? "#ffffff" : "#1e1e1e"
+        currentTheme === "light" ? "#ffffff" : "#18181b"
 
     readonly property color pageText:
-        currentTheme === "light" ? "#1b1d22" : "#f0f0f0"
+        currentTheme === "light" ? "#18181b" : "#f4f4f5"
 
     readonly property color pageMuted:
-        currentTheme === "light" ? "#68717e" : "#777777"
+        currentTheme === "light" ? "#71717a" : "#a1a1aa"
 
     readonly property color pageBorder:
-        currentTheme === "light" ? "#d7dbe2" : "#2c2c2c"
+        currentTheme === "light" ? "#e4e4e7" : "#27272a"
 
     readonly property color pageHover:
-        currentTheme === "light" ? "#eef0f3" : "#252525"
+        currentTheme === "light" ? "#f4f4f5" : "#27272a"
 
     // Live state, read from the system (NetworkManager, BlueZ, rfkill) and
     // refreshed by statusTimer below. "on" / "off" / "absent" (no such radio).

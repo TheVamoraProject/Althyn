@@ -1,5 +1,14 @@
 # Vamora Settings refresh
 
+## Settings UX and accessibility
+
+- Added one shared search field for Settings, Help & Support, Apps and Application Settings, with a clear button, a placeholder that stays visible until you type, and Escape to clear or leave the field. Ctrl+F focuses search from the Settings shell.
+- Added empty states when a search has no matches on the Settings shell, Apps and Application Settings pages.
+- Added keyboard-only focus rings (following each row's corner radius, shown after Tab and cleared on pointer click), Enter/Space activation, shortcut hints and screen-reader roles, names and toggle/checkbox states to custom rows, the profile card, window controls, search controls, toggles, sliders and choice/slider dialogs. The mobile back button now uses a 44 px target.
+- Toggles respond across the whole row, and sliders and dialogs can be driven from the keyboard. Slider changes apply when released by pointer and immediately when changed by keyboard.
+- Raised muted-text contrast on search placeholders and section labels so secondary text meets 4.5:1 on both dark and light zinc surfaces.
+- Unified Security & Privacy, Sound and vibration, Network & Connections, Vamify and custom color/choice dialogs on the zinc palette, and fixed the empty settings-row icon path that logged a missing `.svg` warning.
+
 ## Profile and local accounts
 
 - Added a profile card at the top of the sidebar (and the top of the mobile list) that opens a new Profile page with the signed-in account and every other local account on the device.

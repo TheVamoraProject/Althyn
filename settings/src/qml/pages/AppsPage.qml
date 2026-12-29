@@ -61,29 +61,14 @@ Item {
         Item { height: 14 }
 
         // Search
-        Rectangle {
-            Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28
-            height: 44; radius: 22; color: appsPage.pageCard; border { color: appsPage.pageBorder; width: 1 }
-
-            RowLayout { anchors { fill: parent; leftMargin: 14; rightMargin: 10 } spacing: 8
-                Image {
-                    source: "../assets/icons/search.svg"
-                    sourceSize: Qt.size(28, 28)
-                    Layout.preferredWidth: 16
-                    Layout.preferredHeight: 16
-                    opacity: 0.65
-                }
-                TextInput {
-                    id: searchInput
-                    Layout.fillWidth: true; color: appsPage.pageText; font.pixelSize: 13
-                    clip: true
-                    onTextChanged: filterText = text
-                    Text {
-                        visible: searchInput.text === "" && !searchInput.activeFocus
-                        text: "Search applications"; color: appsPage.pageMuted; font.pixelSize: 13
-                    }
-                }
-            }
+        SearchField {
+            id: appsSearch
+            Layout.fillWidth: true
+            Layout.leftMargin: 28
+            Layout.rightMargin: 28
+            placeholder: "Search applications"
+            text: appsPage.filterText
+            onTextChanged: appsPage.filterText = text
         }
 
         Item { height: 14 }
@@ -117,7 +102,10 @@ Item {
                         visible: appsPage.apps.length === 0
                         width: parent.width; padding: 18
                         horizontalAlignment: Text.AlignHCenter
-                        text: appsPage.loading ? "Loading apps…" : "No apps found"
+                        wrapMode: Text.WordWrap
+                        text: appsPage.filterText.length > 0
+                              ? "No apps match \"" + appsPage.filterText + "\"."
+                              : (appsPage.loading ? "Loading apps…" : "No apps installed")
                         color: appsPage.pageMuted; font.pixelSize: 13
                     }
 

@@ -11,16 +11,18 @@ Dialog {
     property string current: ""
     property string kind: ""
     property var onPick: null
-    property color card: "#1e1e1e"
-    property color text: "#f0f0f0"
-    property color muted: "#777777"
-    property color border: "#2c2c2c"
-    property color accent: "#2563eb"
+    property color card: "#18181b"
+    property color text: "#f4f4f5"
+    property color muted: "#a1a1aa"
+    property color border: "#27272a"
+    property color accent: "#7dd3fc"
     property bool dark: true
 
     parent: Overlay.overlay
     anchors.centerIn: parent
     modal: true
+    title: dialogTitle
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     enter: Transition {
         ParallelAnimation {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
@@ -62,17 +64,71 @@ Dialog {
                 x: 16; y: 4; width: parent.width - 32
                 spacing: 10
                 Repeater {
+                    id: optionRepeater
                     model: dlg.options
                     delegate: Rectangle {
                         required property var modelData
+                        property int optionIndex: index
                         readonly property bool sel: String(modelData.value) === String(dlg.current)
                         readonly property bool tile: dlg.kind.length > 0
                         width: tile ? Math.floor((body.width - 20) / 3) : body.width
                         height: tile ? 118 : 46
                         radius: 12
-                        color: tile ? "transparent" : (sel ? Qt.rgba(dlg.accent.r, dlg.accent.g, dlg.accent.b, 0.14) : "transparent")
-                        border.width: sel ? 2 : 1
-                        border.color: sel ? dlg.accent : dlg.border
+                        color: tile ? "transparent" : (sel ? Qt.rgba(dlg.accent.r, dlg.accent.g, dlg.accent.b, 0.14)
+                                                           : (optionMouse.containsMouse ? Qt.rgba(dlg.accent.r, dlg.accent.g, dlg.accent.b, 0.07) : "transparent"))
+                        border.width: sel || activeFocus ? 2 : 1
+                        border.color: sel || activeFocus ? dlg.accent : dlg.border
+
+                        activeFocusOnTab: true
+                        focus: dlg.opened && sel
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: String(modelData.label || "")
+                        Accessible.description: String(modelData.sub || "")
+                        Accessible.checkable: true
+                        Accessible.checked: sel
+                        Accessible.onPressAction: dlg.pick(modelData.value)
+
+                        function choose() {
+                            dlg.pick(modelData.value)
+                        }
+
+                        MouseArea {
+                            id: optionMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                parent.forceActiveFocus()
+                                parent.choose()
+                            }
+                        }
+
+                        Keys.onReturnPressed: function(event) {
+                            choose()
+                            event.accepted = true
+                        }
+                        Keys.onEnterPressed: function(event) {
+                            choose()
+                            event.accepted = true
+                        }
+                        Keys.onSpacePressed: function(event) {
+                            choose()
+                            event.accepted = true
+                        }
+                        Keys.onDownPressed: function(event) {
+                            var next = optionRepeater.itemAt((optionIndex + 1) % dlg.options.length)
+                            if (next)
+                                next.forceActiveFocus()
+                            event.accepted = true
+                        }
+                        Keys.onUpPressed: function(event) {
+                            var count = dlg.options.length
+                            var prev = optionRepeater.itemAt((optionIndex - 1 + count) % count)
+                            if (prev)
+                                prev.forceActiveFocus()
+                            event.accepted = true
+                        }
+
                         ChoicePreview {
                             visible: parent.tile
                             x: 6; y: 6; width: parent.width - 12; height: 84
@@ -90,7 +146,6 @@ Dialog {
                         }
                         Text { visible: !parent.tile && parent.sel; anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                                text: "✓"; color: dlg.accent; font.pixelSize: 15 }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dlg.pick(parent.modelData.value) }
                     }
                 }
             }

@@ -16,7 +16,11 @@ ApplicationWindow {
     minimumHeight: Math.min(540, Screen.height - 1)
     width: Math.min(1020, Screen.width)
     height: Math.min(700, Screen.height)
-    title: "Settings"
+    // Keep the window title in sync with the visible pane, as a settings
+    // window's titlebar/task entry should identify where you are.
+    title: (root.isMobile && !root.mobileDetailOpen)
+           ? "Settings"
+           : root.categoryTitleFor(root.selected) + " — Settings"
     // Phone-sized screens: open maximized (fills the screen, no floating window).
     visibility: Screen.width < 700 ? Window.Maximized : Window.Windowed
 
@@ -79,8 +83,10 @@ ApplicationWindow {
     property color bgCardHover:  darkTheme ? "#3f3f46" : "#e4e4e7"
     property color borderColor:  darkTheme ? "#27272a" : "#e4e4e7"
     property color txtPrimary:   darkTheme ? "#f4f4f5" : "#18181b"
-    property color txtSecondary: darkTheme ? "#a1a1aa" : "#71717a"
-    property color txtMuted:     darkTheme ? "#71717a" : "#a1a1aa"
+    property color txtSecondary: darkTheme ? "#a1a1aa" : "#52525b"
+    // Muted text still meets 4.5:1 on every zinc surface it sits on
+    // (search placeholders on bgCard, captions on cards, hints on the page).
+    property color txtMuted:     darkTheme ? "#94949c" : "#63636b"
     // Palette colors fade instead of jumping when the theme changes.
     Behavior on bgPrimary { ColorAnimation { duration: root.fadeMs } }
     Behavior on bgSurface { ColorAnimation { duration: root.fadeMs } }
@@ -111,6 +117,7 @@ ApplicationWindow {
 
     component WindowControl: Rectangle {
         property string iconName: ""
+        property string accessibleName: ""
         property bool danger: false
         signal activated()
 
@@ -119,8 +126,22 @@ ApplicationWindow {
         radius: 14
         color: hoverArea.containsMouse ? (danger ? "#e81123" : root.bgCardHover) : "transparent"
         scale: hoverArea.pressed ? 0.88 : 1
+        activeFocusOnTab: visible
+        Accessible.role: Accessible.Button
+        Accessible.name: accessibleName.length > 0 ? accessibleName : iconName
+        Accessible.onPressAction: activated()
         Behavior on color { ColorAnimation { duration: root.wmAnimations ? 120 : 0 } }
         Behavior on scale { NumberAnimation { duration: root.wmAnimations ? 90 : 0; easing.type: Easing.OutCubic } }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 1
+            radius: width / 2
+            color: "transparent"
+            border.width: 2
+            border.color: root.accentColor
+            visible: hoverArea.parent.activeFocus
+        }
 
         AppIcon {
             anchors.centerIn: parent
@@ -134,7 +155,23 @@ ApplicationWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: parent.activated()
+            onClicked: {
+                root.clearItemFocus()
+                hoverArea.parent.activated()
+            }
+        }
+
+        Keys.onReturnPressed: function(event) {
+            activated()
+            event.accepted = true
+        }
+        Keys.onEnterPressed: function(event) {
+            activated()
+            event.accepted = true
+        }
+        Keys.onSpacePressed: function(event) {
+            activated()
+            event.accepted = true
         }
     }
 
@@ -156,23 +193,56 @@ ApplicationWindow {
         Item {
             id: chromeBackButton
             visible: root.isMobile && root.mobileDetailOpen
-            anchors { left: parent.left; leftMargin: 8; verticalCenter: parent.verticalCenter }
-            width: visible ? 34 : 0
-            height: 34
+            anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+            width: visible ? 44 : 0
+            height: 44
+            activeFocusOnTab: visible
+            Accessible.role: Accessible.Button
+            Accessible.name: "Back"
+            Accessible.description: "Return to Settings"
+            Accessible.onPressAction: root.goBack()
+
+            function goBack() {
+                if (mobileDetailPane.isNestedPage && mobileDetailPane.loadedItem) {
+                    if (mobileDetailPane.loadedItem.goBack !== undefined)
+                        mobileDetailPane.loadedItem.goBack()
+                    else
+                        mobileDetailPane.loadedItem.activeSection = "overview"
+                } else {
+                    root.mobileDetailOpen = false
+                }
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: 4
+                radius: 18
+                color: "transparent"
+                border.width: 2
+                border.color: root.accentColor
+                visible: chromeBackButton.activeFocus
+            }
 
             AppIcon { anchors.centerIn: parent; name: "chevron-left"; iconSize: 18 }
             MouseArea {
                 anchors.fill: parent
                 cursorShape: Qt.PointingHandCursor
                 onClicked: {
-                    if (mobileDetailPane.isNestedPage && mobileDetailPane.loadedItem)
-                        if (mobileDetailPane.loadedItem.goBack !== undefined)
-                            mobileDetailPane.loadedItem.goBack()
-                        else
-                            mobileDetailPane.loadedItem.activeSection = "overview"
-                    else
-                        root.mobileDetailOpen = false
+                    root.clearItemFocus()
+                    chromeBackButton.goBack()
                 }
+            }
+            Keys.onReturnPressed: function(event) {
+                chromeBackButton.goBack()
+                event.accepted = true
+            }
+            Keys.onEnterPressed: function(event) {
+                chromeBackButton.goBack()
+                event.accepted = true
+            }
+            Keys.onSpacePressed: function(event) {
+                chromeBackButton.goBack()
+                event.accepted = true
             }
         }
 
@@ -312,6 +382,27 @@ ApplicationWindow {
     property string selected: "about-device"
     property bool mobileDetailOpen: false
     property string search: ""
+
+    function focusSearch() {
+        if (root.isMobile) {
+            if (!root.mobileDetailOpen)
+                mobileSearch.focusInput()
+        } else {
+            desktopSearch.focusInput()
+        }
+    }
+
+    // Pointer activation should not leave a keyboard focus ring behind.
+    function clearItemFocus() {
+        if (activeFocusItem && activeFocusItem !== contentItem)
+            activeFocusItem.focus = false
+    }
+
+    Shortcut {
+        sequence: StandardKey.Find
+        enabled: !root.isMobile || !root.mobileDetailOpen
+        onActivated: root.focusSearch()
+    }
 
     // Signed-in account + other local accounts, shown by the sidebar profile
     // card and the Profile page (both read the same Rust snapshot).
@@ -514,6 +605,43 @@ ApplicationWindow {
         bottomLeftRadius:  row.isLast  ? 20 : 0
         bottomRightRadius: row.isLast  ? 20 : 0
 
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: row.rowTitle
+        Accessible.description: row.rowSubtitle
+        Accessible.onPressAction: row.activate()
+
+        function activate() {
+            row.tapped()
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 2
+            z: 3
+            topLeftRadius: Math.max(0, row.topLeftRadius - 2)
+            topRightRadius: Math.max(0, row.topRightRadius - 2)
+            bottomLeftRadius: Math.max(0, row.bottomLeftRadius - 2)
+            bottomRightRadius: Math.max(0, row.bottomRightRadius - 2)
+            color: "transparent"
+            border.width: 2
+            border.color: root.accentColor
+            visible: row.activeFocus
+        }
+
+        Keys.onReturnPressed: function(event) {
+            row.activate()
+            event.accepted = true
+        }
+        Keys.onEnterPressed: function(event) {
+            row.activate()
+            event.accepted = true
+        }
+        Keys.onSpacePressed: function(event) {
+            row.activate()
+            event.accepted = true
+        }
+
         Rectangle {
             visible: !row.isLast
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 16 }
@@ -539,7 +667,10 @@ ApplicationWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: row.tapped()
+            onClicked: {
+                root.clearItemFocus()
+                row.activate()
+            }
         }
     }
 
@@ -559,6 +690,43 @@ ApplicationWindow {
         scale: cardMouse.pressed ? 0.985 : 1
         Behavior on color { ColorAnimation { duration: root.wmAnimations ? 110 : 0 } }
         Behavior on scale { NumberAnimation { duration: root.wmAnimations ? 90 : 0; easing.type: Easing.OutCubic } }
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: {
+            var name = card.account.display_name ? String(card.account.display_name)
+                       : (card.account.username ? String(card.account.username) : "Your profile")
+            return "Profile, " + name
+        }
+        Accessible.description: card.account.username ? card.account.username + "@vamora" : "Account and other users"
+        Accessible.onPressAction: card.activate()
+
+        function activate() {
+            card.tapped()
+        }
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 2
+            z: 3
+            radius: Math.max(0, card.radius - 2)
+            color: "transparent"
+            border.width: 2
+            border.color: root.accentColor
+            visible: card.activeFocus
+        }
+
+        Keys.onReturnPressed: function(event) {
+            card.activate()
+            event.accepted = true
+        }
+        Keys.onEnterPressed: function(event) {
+            card.activate()
+            event.accepted = true
+        }
+        Keys.onSpacePressed: function(event) {
+            card.activate()
+            event.accepted = true
+        }
 
         RowLayout {
             anchors { fill: parent; leftMargin: 14; rightMargin: 12 }
@@ -605,21 +773,53 @@ ApplicationWindow {
             anchors.fill: parent
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onClicked: card.tapped()
+            onClicked: {
+                root.clearItemFocus()
+                card.activate()
+            }
         }
     }
 
     // ── List pane content (shared between mobile & desktop) ─────────────
     component SettingsListPane: Rectangle {
+        id: listPane
         radius: 20
         color: root.bgSurface
         border { color: root.borderColor; width: 1 }
         implicitHeight: listCol.implicitHeight
 
+        readonly property int matchCount: {
+            var q = root.search.toLowerCase()
+            if (q === "")
+                return settingsList.count
+            var count = 0
+            for (var i = 0; i < settingsList.count; i++) {
+                var item = settingsList.get(i)
+                if (item.title.toLowerCase().indexOf(q) >= 0 ||
+                        item.subtitle.toLowerCase().indexOf(q) >= 0)
+                    count++
+            }
+            return count
+        }
+
         ColumnLayout {
             id: listCol
             anchors.fill: parent
             spacing: 0
+
+            Text {
+                Layout.fillWidth: true
+                visible: listPane.matchCount === 0
+                text: "No settings match \"" + root.search + "\"."
+                color: root.txtSecondary
+                font.pixelSize: 13
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                topPadding: 24
+                bottomPadding: 24
+                leftPadding: 20
+                rightPadding: 20
+            }
 
             Repeater {
                 model: settingsList
@@ -726,34 +926,15 @@ ApplicationWindow {
     }
 
     // Floating mobile search pill
-    Rectangle {
+    SearchField {
+        id: mobileSearch
         visible: root.isMobile && !root.mobileDetailOpen
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 16 }
-        height: 50
-        radius: 25
-        color: root.darkTheme ? Qt.rgba(0.09, 0.09, 0.10, 0.94) : Qt.rgba(1, 1, 1, 0.94)
-        border { color: root.borderColor; width: 1 }
-
-        RowLayout {
-            anchors { fill: parent; leftMargin: 18; rightMargin: 18 }
-            spacing: 10
-                AppIcon { name: "search"; iconSize: 13 }
-            TextField {
-                id: mobileSearch
-                Layout.fillWidth: true
-                text: root.search
-                onTextChanged: root.search = text
-                placeholderText: "Search settings..."
-                color: root.txtPrimary
-                placeholderTextColor: root.txtMuted
-                font.pixelSize: 13
-                background: Item {}
-                leftPadding: 0
-                topPadding: 0
-                bottomPadding: 0
-                verticalAlignment: Text.AlignVCenter
-            }
-        }
+        implicitHeight: 48
+        radius: 24
+        placeholder: "Search settings"
+        text: root.search
+        onTextChanged: root.search = text
     }
 
     // ── Desktop layout ────────────────────────────────────────────────────
@@ -771,40 +952,18 @@ ApplicationWindow {
             anchors { top: parent.top; bottom: parent.bottom; left: parent.left }
             width: desktopRoot.sidebarWidth
 
-            Rectangle {
-                id: desktopSearchBox
+            SearchField {
+                id: desktopSearch
                 anchors { top: parent.top; left: parent.left; right: parent.right }
-                height: 42
-                radius: 21
-                color: root.bgCard
-                border { color: desktopSearch.activeFocus ? root.txtSecondary : root.borderColor; width: 1 }
-                Behavior on border.color { ColorAnimation { duration: root.wmAnimations ? 120 : 0 } }
-
-                RowLayout {
-                    anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
-                    spacing: 8
-                    AppIcon { name: "search"; iconSize: 13 }
-                    TextField {
-                        id: desktopSearch
-                        Layout.fillWidth: true
-                        text: root.search
-                        onTextChanged: root.search = text
-                        placeholderText: "Search settings..."
-                        color: root.txtPrimary
-                        placeholderTextColor: root.txtMuted
-                        font.pixelSize: 13
-                        background: Item {}
-                        leftPadding: 0
-                        topPadding: 0
-                        bottomPadding: 0
-                        verticalAlignment: Text.AlignVCenter
-                    }
-                }
+                implicitHeight: 44
+                placeholder: "Search settings"
+                text: root.search
+                onTextChanged: root.search = text
             }
 
             Flickable {
                 id: desktopListFlick
-                anchors { top: desktopSearchBox.bottom; topMargin: 12; left: parent.left; right: parent.right; bottom: parent.bottom }
+                anchors { top: desktopSearch.bottom; topMargin: 12; left: parent.left; right: parent.right; bottom: parent.bottom }
                 contentWidth: width
                 contentHeight: desktopSidebarContent.implicitHeight
                 bottomMargin: root.navInset

@@ -25,6 +25,17 @@ Slider {
         color: control.trackOff
 
         Rectangle {
+            // Keyboard focus ring: a visible outline around the track.
+            anchors.fill: parent
+            anchors.margins: -4
+            radius: height / 2
+            color: "transparent"
+            border.width: 2
+            border.color: control.accent
+            visible: control.activeFocus
+        }
+
+        Rectangle {
             // Extend the fill under the knob rather than stopping at its
             // centre, then square off the right edge so no rounded corner
             // ever peeks out from behind the knob. The knob itself (same
