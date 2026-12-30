@@ -53,7 +53,7 @@ set -euo pipefail
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
-BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-lock)
+BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-lock althyn-wp)
 # Names used before the rename; removed from the install destination.
 LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu vamora-statusbar vamora-welcome vamora-compositor)
 
@@ -502,6 +502,10 @@ info "installing wallpapers"
 for f in branding/wallpapers/*; do
   put "$f" "/etc/VamoraSys/wallpapers/$(basename "$f")" 644
 done
+
+command -v unzip >/dev/null 2>&1 || { echo "unzip is needed to install wallpapers" >&2; exit 1; }
+run $SUDO mkdir -p "$DESTROOT/etc/VamoraSys/althyn/wp/edgeon"
+run $SUDO unzip -qo wallpaper/dist/edgeon.awp -d "$DESTROOT/etc/VamoraSys/althyn/wp/edgeon"
 
 info "installing control center tile providers"
 for f in statusbar/tiles/*.json; do

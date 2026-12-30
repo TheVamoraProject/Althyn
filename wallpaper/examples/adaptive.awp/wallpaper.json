@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "name": "Adaptive example",
+  "dark": "dark.png",
+  "light": "light.png",
+  "accent_variants": [
+    { "accent": "#e11d48", "dark": "red-dark.png", "light": "red-light.png" }
+  ],
+  "shade": { "accent": 0.2, "dark_black": 0.25 }
+}

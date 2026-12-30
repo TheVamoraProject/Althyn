@@ -1,5 +1,6 @@
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl, QFont, QString};
 mod applist;
+mod wallpaper;
 mod wallluma;
 mod x11below;
 
@@ -20,6 +21,9 @@ fn main() {
     if let Some(engine) = engine.as_mut() {
         engine.load(&QUrl::from("qrc:/layouts/homescreen/window.qml"));
     }
+
+    // let a dynamic wallpaper (althyn-wp) know the homescreen is showing; ignored when there is none
+    wallpaper::state("home");
 
     // X11 only (--run-x11): explicitly pin below other windows so we don't
     // end up on top of the statusbar/other panels depending on launch order.

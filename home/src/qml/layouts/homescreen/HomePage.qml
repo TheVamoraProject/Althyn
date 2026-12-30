@@ -12,6 +12,9 @@ Item {
     signal itemChanged(var item)
     signal appRightClicked(real x, real y, var itemData)
     signal bgRightClicked(real x, real y)
+    signal swipeRequested(int dir)          // 1 = next page, -1 = previous (a quick sideways mouse drag)
+    property bool holdToDrag: true          // icons are picked up by press-and-hold; set false for the old drag-immediately behaviour
+    property int holdMs: 250
     // Fired when an item is dragged to (and held at) the left/right edge
     // of the page, requesting a move to the adjacent page. direction is
     // -1 (previous page) or +1 (next page).
@@ -310,14 +313,30 @@ Item {
                 preventStealing: true
                 property real pressX: 0
                 property real pressY: 0
+                property real pressMs: 0
                 property bool dragStarted: false
-                onPressed: function(mouse) { pressX = mouse.x; pressY = mouse.y; dragStarted = false }
+                property bool swiped: false
+                onPressed: function(mouse) { pressX = mouse.x; pressY = mouse.y; pressMs = Date.now(); dragStarted = false; swiped = false }
+                // A swipe must not also launch the app under the pointer (the click would propagate to the tile).
+                onClicked: function(mouse) { mouse.accepted = swiped }
                 onPositionChanged: function(mouse) {
                     if (!pressed || dragStarted || cell.Drag.active) return
                     var dx = mouse.x - pressX, dy = mouse.y - pressY
-                    if (Math.sqrt(dx * dx + dy * dy) < Qt.styleHints.startDragDistance) return
-                    dragStarted = true
-                    cell.beginNativeDrag(pressX, pressY)
+                    var dist = Math.sqrt(dx * dx + dy * dy)
+                    if (dist < Qt.styleHints.startDragDistance) return
+                    // Mouse users have no touch swipe: a quick sideways drag changes the page, and an icon is picked up
+                    // by pressing and holding it first (as on phones), then dragging.
+                    if (!page.holdToDrag || Date.now() - pressMs > page.holdMs) {
+                        dragStarted = true
+                        cell.beginNativeDrag(pressX, pressY)
+                    } else if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) {
+                        dragStarted = true
+                        swiped = true
+                        page.swipeRequested(dx < 0 ? 1 : -1)
+                    } else if (dist > 60) {
+                        dragStarted = true
+                        cell.beginNativeDrag(pressX, pressY)
+                    }
                 }
             }
             // VamoraUI handle on the icon (not the card): the corner resizes it.

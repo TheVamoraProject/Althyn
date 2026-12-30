@@ -1,0 +1,14 @@
+<RCC>
+    <qresource prefix="/wp">
+        <file>Wallpaper.qml</file>
+        <file>WallpaperWindow.qml</file>
+        <file>WallpaperWindowLayer.qml</file>
+        <file>WallpaperView.qml</file>
+        <file>EdgeonScene.qml</file>
+        <file>Showcase.qml</file>
+        <file>ShowcaseWindow.qml</file>
+        <file>SettingsPage.qml</file>
+        <file>AppIcon.qml</file>
+        <file>air.frag.qsb</file>
+    </qresource>
+</RCC>

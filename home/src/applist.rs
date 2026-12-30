@@ -125,8 +125,8 @@ impl qobject::AppList {
     }
     pub fn load_layout(&self) -> QString { QString::from(read_layout().as_deref().unwrap_or("") ) }
     pub fn save_layout(&self, json: &QString) { let _ = write_layout(&format!("{}", json)); }
-    pub fn note_launch_origin(&self, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString) { write_launch_origin(x, y, w, h, radius, has_icon, &bg.to_string()); }
-    pub fn note_page(&self, page: i32) { let _ = std::fs::write(launch_dir().join("vamora-home-page"), format!("{}\n", page)); }
+    pub fn note_launch_origin(&self, x: f64, y: f64, w: f64, h: f64, radius: f64, has_icon: bool, bg: &QString) { crate::wallpaper::app_click(x + w / 2.0, y + h / 2.0); write_launch_origin(x, y, w, h, radius, has_icon, &bg.to_string()); }
+    pub fn note_page(&self, page: i32) { crate::wallpaper::page(page); let _ = std::fs::write(launch_dir().join("vamora-home-page"), format!("{}\n", page)); }
     pub fn launch_icon_file(&self) -> QString { QString::from(launch_dir().join("vamora-launch.png").to_string_lossy().as_ref()) }
 
     pub fn launch_app(&self, exec: &QString) {

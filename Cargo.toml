@@ -11,6 +11,7 @@ members = [
     "power",
     "settings",
     "statusbar",
+    "wallpaper",
 ]
 # Built separately (its own lockfile / Cargo project), see their READMEs:
 # compositor/ (Althyn compositor) and setup/ (althyn-live-setup submodule).

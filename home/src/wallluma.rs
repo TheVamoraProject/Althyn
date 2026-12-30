@@ -20,7 +20,8 @@ pub mod qobject {
     }
 }
 
-use std::sync::OnceLock;
+use std::sync::{Arc, Once, RwLock};
+use std::time::Duration;
 
 const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/background.jpg";
 
@@ -40,19 +41,43 @@ struct Thumb {
     luma: Vec<f32>,
 }
 
-fn thumb() -> Option<&'static Thumb> {
-    static THUMB: OnceLock<Option<Thumb>> = OnceLock::new();
-    THUMB
-        .get_or_init(|| {
-            let path = std::env::var("VAMORA_WALLPAPER").unwrap_or_else(|_| DEFAULT_WALLPAPER.into());
-            let img = image::open(path).ok()?.thumbnail(512, 512).to_rgb8();
-            let luma = img
-                .pixels()
-                .map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0)
-                .collect();
-            Some(Thumb { w: img.width(), h: img.height(), luma })
-        })
-        .as_ref()
+fn load(path: &str) -> Option<Thumb> {
+    let img = image::open(path).ok()?.thumbnail(512, 512).to_rgb8();
+    let luma = img
+        .pixels()
+        .map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0)
+        .collect();
+    Some(Thumb { w: img.width(), h: img.height(), luma })
+}
+
+static CURRENT: RwLock<Option<Arc<Thumb>>> = RwLock::new(None);
+
+/// The wallpaper to measure: whatever the wallpaper service (althyn-wp) reports it looks like right now
+/// (it changes with the shell state, palette and theme), checked every couple of seconds. Without the
+/// service: `$VAMORA_WALLPAPER` or the default background.jpg, like before.
+fn thumb() -> Option<Arc<Thumb>> {
+    static START: Once = Once::new();
+    START.call_once(|| {
+        let path = std::env::var("VAMORA_WALLPAPER").unwrap_or_else(|_| DEFAULT_WALLPAPER.into());
+        if let Some(t) = load(&path) {
+            *CURRENT.write().unwrap() = Some(Arc::new(t));
+        }
+        let _ = std::thread::Builder::new().name("wallluma-snapshot".into()).spawn(|| {
+            let (mut conn, mut last) = (None, String::new());
+            loop {
+                if let Some(p) = crate::wallpaper::snapshot(&mut conn) {
+                    if p != last {
+                        if let Some(t) = load(&p) {
+                            *CURRENT.write().unwrap() = Some(Arc::new(t));
+                            last = p;
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(1500));
+            }
+        });
+    });
+    CURRENT.read().unwrap().clone()
 }
 
 fn sample(x: i32, y: i32, w: i32, h: i32, sw: i32, sh: i32) -> Option<f64> {
