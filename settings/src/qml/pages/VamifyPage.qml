@@ -1517,44 +1517,194 @@ Item {
                     }
                 }
 
-                // Wallpaper: second-most-touched section, gets a real thumbnail
-                // preview instead of the generic placeholder card.
+                // Wallpaper: design only. There is no wallpaper system yet, so
+                // every choice here stays local and nothing is written.
                 ColumnLayout {
+                    id: wp
                     visible: vamifyPage.activeSection === "wallpaper"
                     Layout.fillWidth: true
                     spacing: 14
 
-                    Text { text: "Wallpaper"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
-                    Text { text: "Dummy wallpaper customization settings."; color: pageMuted; font.pixelSize: 12 }
+                    property string target: "home"
+                    property string source: "vamora"
+                    property string fit: "Fill"
+                    property var home: vamora[0]
+                    property var lock: vamora[1]
+                    property bool followTheme: true
+                    property bool blurLock: false
+                    readonly property var picked: target === "home" ? home : lock
 
-                    Card {
-                        implicitHeight: 150
-                        content: Item {
-                            Layout.fillWidth: true
-                            Layout.margins: 12
-                            implicitHeight: 138
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 10
-                                clip: true
-                                color: "#111111"
-                                Image {
-                                    anchors.fill: parent
-                                    source: "qrc:/assets/vamify-wallpaper.svg"
-                                    fillMode: Image.PreserveAspectCrop
-                                    asynchronous: true
+                    readonly property var vamora: [
+                        { name: "Vamora Dark", image: "qrc:/assets/wallpaper-dark.jpg" },
+                        { name: "Vamora Light", image: "qrc:/assets/wallpaper-light.jpg" },
+                        { name: "Vamify", image: "qrc:/assets/vamify-wallpaper.svg" }
+                    ]
+                    readonly property var gradients: [
+                        { name: "Dusk", a: "#312e81", b: "#db2777" },
+                        { name: "Ocean", a: "#0c4a6e", b: "#2dd4bf" },
+                        { name: "Ember", a: "#7f1d1d", b: "#f59e0b" },
+                        { name: "Forest", a: "#052e16", b: "#84cc16" },
+                        { name: "Night", a: "#020617", b: "#334155" },
+                        { name: "Sky", a: "#2563eb", b: "#e0f2fe" }
+                    ]
+                    readonly property var colors: ["#000000", "#18181b", "#334155", "#1e3a8a", "#065f46", "#7c2d12", "#581c87", "#f4f4f5"]
+                        .map(function(c) { return { name: c, a: c, b: c } })
+
+                    function pick(item) {
+                        if (target === "home") home = item
+                        else lock = item
+                    }
+
+                    component Art: Rectangle {
+                        id: art
+                        property var item
+                        property int fill: Image.PreserveAspectCrop
+                        radius: 12
+                        color: "#000000"
+                        layer.enabled: true
+                        layer.effect: OpacityMask {
+                            maskSource: Rectangle { width: art.width; height: art.height; radius: art.radius }
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: !!art.item && art.item.a !== undefined
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: art.item && art.item.a ? art.item.a : "#000000" }
+                                GradientStop { position: 1; color: art.item && art.item.b ? art.item.b : "#000000" }
+                            }
+                        }
+                        Image {
+                            anchors.fill: parent
+                            source: art.item && art.item.image ? art.item.image : ""
+                            fillMode: art.fill
+                            asynchronous: true
+                        }
+                    }
+
+                    component Pills: Row {
+                        id: pills
+                        property var options: []
+                        property string current: ""
+                        signal chosen(string value)
+                        spacing: 6
+                        Repeater {
+                            model: pills.options
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool on: pills.current === modelData.value
+                                width: label.implicitWidth + (vamifyPage.isMobile ? 20 : 30); height: 32; radius: 16
+                                color: on ? vamifyPage.accentColor : vamifyPage.pageHover
+                                Text {
+                                    id: label
+                                    anchors.centerIn: parent; text: parent.modelData.label
+                                    color: parent.on ? vamifyPage.contrastOn(vamifyPage.accentColor) : vamifyPage.pageText
+                                    font { pixelSize: 12; weight: Font.Medium }
                                 }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: pills.chosen(parent.modelData.value) }
                             }
                         }
                     }
 
+                    // Screen preview: desktop or lockscreen mock over the pick.
+                    Art {
+                        id: screen
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredWidth: Math.min(wp.width, vamifyPage.isMobile ? 190 : 460)
+                        Layout.preferredHeight: width * (vamifyPage.isMobile ? 1.9 : 0.6)
+                        item: wp.picked
+                        fill: wp.fit === "Fit" ? Image.PreserveAspectFit : wp.fit === "Stretch" ? Image.Stretch
+                              : wp.fit === "Center" ? Image.Pad : wp.fit === "Tile" ? Image.Tile : Image.PreserveAspectCrop
+
+                        Rectangle { anchors.fill: parent; color: "#000000"; opacity: wp.target === "lock" && wp.blurLock ? 0.45 : 0 }
+                        Rectangle {
+                            visible: wp.target === "home"
+                            anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 8 }
+                            width: dockRow.width + 16; height: 30; radius: 12; color: "#90000000"
+                            Row {
+                                id: dockRow
+                                anchors.centerIn: parent; spacing: 6
+                                Repeater { model: 5; delegate: Rectangle { width: 20; height: 20; radius: 6; color: "#d9ffffff" } }
+                            }
+                        }
+                        Column {
+                            visible: wp.target === "lock"
+                            anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: parent.height * 0.16 }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "09:41"; color: "#ffffff"; style: Text.Outline; styleColor: "#59000000"; font { pixelSize: 44; weight: Font.DemiBold } }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Wednesday, 30 December"; color: "#ffffff"; style: Text.Outline; styleColor: "#59000000"; font.pixelSize: 11 }
+                        }
+                    }
+
+                    Pills {
+                        Layout.alignment: Qt.AlignHCenter
+                        options: [{ value: "home", label: "Homescreen" }, { value: "lock", label: "Lockscreen" }]
+                        current: wp.target
+                        onChosen: function(v) { wp.target = v }
+                    }
+
+                    Pills {
+                        Layout.topMargin: 6
+                        options: [{ value: "vamora", label: "Vamora" }, { value: "gradients", label: "Gradients" },
+                                  { value: "colors", label: "Colors" }, { value: "photos", label: "Photos" }]
+                        current: wp.source
+                        onChosen: function(v) { wp.source = v }
+                    }
+
+                    GridLayout {
+                        id: grid
+                        Layout.fillWidth: true
+                        columns: vamifyPage.isMobile ? 2 : 4
+                        uniformCellWidths: true
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        Repeater {
+                            model: wp.source === "vamora" ? wp.vamora : wp.source === "gradients" ? wp.gradients
+                                   : wp.source === "colors" ? wp.colors : []
+                            delegate: Rectangle {
+                                id: tile
+                                required property var modelData
+                                readonly property bool selected: wp.picked.name === modelData.name
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: width * 0.62
+                                radius: 15; color: "transparent"
+                                border.width: 2
+                                border.color: selected ? vamifyPage.accentColor : "transparent"
+                                Art { anchors { fill: parent; margins: 4 } item: tile.modelData }
+                                Rectangle {
+                                    visible: tile.selected
+                                    anchors { right: parent.right; bottom: parent.bottom; margins: 9 }
+                                    width: 22; height: 22; radius: 11; color: vamifyPage.accentColor
+                                    Text { anchors.centerIn: parent; text: "✓"; color: vamifyPage.contrastOn(vamifyPage.accentColor); font { pixelSize: 12; weight: Font.Bold } }
+                                }
+                                MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: wp.pick(tile.modelData) }
+                            }
+                        }
+                    }
+
+                    // Photos has no picker yet: placeholder tile only.
                     Card {
-                        implicitHeight: wallpaperColumn.implicitHeight
-                        content: Column {
-                            id: wallpaperColumn
+                        visible: wp.source === "photos"
+                        implicitHeight: 110
+                        content: Item {
                             Layout.fillWidth: true
-                            SettingsRow { width: parent.width; rowLabel: "Change wallpaper"; rowValue: ""; rowIcon: "image"; tappable: true; isFirst: true }
-                            SettingsRow { width: parent.width; rowLabel: "Fit"; rowValue: "Fill"; rowIcon: "maximize"; tappable: true; isLast: true }
+                            implicitHeight: 110
+                            Text { anchors.centerIn: parent; text: "+  Choose from Photos (soon)"; color: vamifyPage.pageMuted; font.pixelSize: 13 }
+                        }
+                    }
+
+                    SectionHeader { label: "Fit" }
+                    Pills {
+                        options: ["Fill", "Fit", "Stretch", "Center", "Tile"].map(function(f) { return { value: f, label: f } })
+                        current: wp.fit
+                        onChosen: function(v) { wp.fit = v }
+                    }
+
+                    Card {
+                        implicitHeight: wpToggles.implicitHeight
+                        content: Column {
+                            id: wpToggles
+                            Layout.fillWidth: true
+                            ToggleRow { width: parent.width; rowLabel: "Follow light / dark"; rowSub: "Switch wallpaper with the theme"; on_: wp.followTheme; isFirst: true; onToggled: function(v) { wp.followTheme = v } }
+                            ToggleRow { width: parent.width; rowLabel: "Dim on lockscreen"; on_: wp.blurLock; isLast: true; onToggled: function(v) { wp.blurLock = v } }
                         }
                     }
                 }
