@@ -56,15 +56,15 @@ Dialog {
             NumberAnimation { property: "scale"; to: 0.97; duration: 110; easing.type: Easing.InCubic }
         }
     }
-    width: 340
+    width: Math.min(340, parent ? parent.width - 32 : 340)
     height: 54 + 232 + 62
     padding: 0
     background: Rectangle { color: dlg.card; radius: 16; border { color: dlg.border; width: 1 } }
 
     header: Item {
         height: 54
-        Text { anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
-               text: dlg.dialogTitle; color: dlg.text; font { pixelSize: 15; weight: Font.Medium } }
+        Text { anchors { left: parent.left; right: parent.right; leftMargin: 20; rightMargin: 20; verticalCenter: parent.verticalCenter }
+               text: dlg.dialogTitle; color: dlg.text; elide: Text.ElideRight; font { pixelSize: 15; weight: Font.Medium } }
     }
 
     // gradient-track slider used for hue / saturation / lightness

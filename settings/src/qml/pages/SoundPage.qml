@@ -11,6 +11,8 @@ Item {
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
@@ -189,25 +191,25 @@ Item {
             width: parent.width
             spacing: 0
 
-            Item { height: 28 }
+            Item { height: soundPage.isMobile ? 8 : 28 }
 
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: soundPage.pageMargin
+                Layout.rightMargin: soundPage.pageMargin
                 text: "Sound and vibration"
                 color: soundPage.pageText
                 font.pixelSize: 26
                 font.bold: true
-                visible: !soundPage.settingsWindow || !soundPage.settingsWindow.isMobile
+                visible: !soundPage.isMobile
             }
 
-            Item { height: 14 }
+            Item { height: soundPage.isMobile ? 4 : 14 }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: soundPage.pageMargin
+                Layout.rightMargin: soundPage.pageMargin
                 spacing: 14
 
                 Text {
@@ -538,7 +540,7 @@ Item {
                     }
                 }
 
-                Item { height: 28 }
+                Item { height: soundPage.isMobile ? 64 : 28 }
             }
         }
     }

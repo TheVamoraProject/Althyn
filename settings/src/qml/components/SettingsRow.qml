@@ -97,7 +97,8 @@ Rectangle {
             text: root.rowValue
             color: root.secondaryText; font.pixelSize: 13
             visible: text.length > 0
-            elide: Text.ElideRight; Layout.maximumWidth: 200
+            elide: Text.ElideRight
+            Layout.maximumWidth: appWindow && appWindow.isMobile ? 112 : 200
         }
 
         Item { id: trailSlot; visible: children.length > 0 }

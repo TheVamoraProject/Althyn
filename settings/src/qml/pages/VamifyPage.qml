@@ -309,6 +309,8 @@ Item {
     property bool vamoraSysAvailable: SysInfo.isVamoraSysInstalled()
     property bool warningAttention: false
     property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
 
     readonly property color pageCard: currentTheme === "light" ? "#ffffff" : "#18181b"
     readonly property color pageText: currentTheme === "light" ? "#18181b" : "#f4f4f5"
@@ -443,7 +445,7 @@ Item {
         property bool selected: vamifyPage.currentTheme === mode
 
         Layout.fillWidth: true
-        Layout.preferredHeight: 220
+        Layout.preferredHeight: vamifyPage.isMobile ? 172 : 220
         radius: 12
         color: "#111111"
         border.color: previewWindow.selected ? vamifyPage.accentColor : "transparent"
@@ -683,7 +685,7 @@ Item {
 
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 320; modal: true
+        width: Math.min(320, parent ? parent.width - 32 : 320); modal: true
         enter: Transition {
             ParallelAnimation {
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
@@ -704,9 +706,9 @@ Item {
         header: Item {
             height: 54
             Text {
-                anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; right: parent.right; leftMargin: 20; rightMargin: 20; verticalCenter: parent.verticalCenter }
                 text: valueDialog.dialogTitle
-                color: vamifyPage.pageText; font { pixelSize: 15; weight: Font.Medium }
+                color: vamifyPage.pageText; elide: Text.ElideRight; font { pixelSize: 15; weight: Font.Medium }
             }
         }
 
@@ -809,7 +811,7 @@ Item {
 
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: 320; modal: true
+        width: Math.min(320, parent ? parent.width - 32 : 320); modal: true
         enter: Transition {
             ParallelAnimation {
                 NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 150; easing.type: Easing.OutCubic }
@@ -830,9 +832,9 @@ Item {
         header: Item {
             height: 54
             Text {
-                anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; right: parent.right; leftMargin: 20; rightMargin: 20; verticalCenter: parent.verticalCenter }
                 text: colorPickerDialog.dialogTitle
-                color: vamifyPage.pageText; font { pixelSize: 15; weight: Font.Medium }
+                color: vamifyPage.pageText; elide: Text.ElideRight; font { pixelSize: 15; weight: Font.Medium }
             }
         }
 
@@ -931,7 +933,7 @@ Item {
 
         ColumnLayout {
             width: parent.width
-            spacing: 18
+            spacing: vamifyPage.isMobile ? 0 : 18
 
             VamifyToolbar {}
 
@@ -944,8 +946,9 @@ Item {
                     NumberAnimation { target: sectionShift; property: "y"; from: 14; to: 0; duration: 260; easing.type: Easing.OutCubic }
                 }
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: vamifyPage.pageMargin
+                Layout.rightMargin: vamifyPage.pageMargin
+                Layout.topMargin: vamifyPage.isMobile ? 12 : 0
                 spacing: 14
 
                 // Main Vamify page: the previews are rendered here, not hidden
@@ -1412,8 +1415,10 @@ Item {
                             }
 
                             Flow {
+                                id: panelFlow
                                 width: parent.width
                                 spacing: 10
+                                readonly property int panelColumns: vamifyPage.isMobile ? 2 : 4
                                 Repeater {
                                     model: [
                                         { value: "normal", label: "Normal" },
@@ -1424,12 +1429,14 @@ Item {
                                     delegate: Rectangle {
                                         required property var modelData
                                         readonly property bool isSelected: vamifyPage.panelStyle === modelData.value
-                                        width: Math.floor((panelContent.width - 30) / 4); height: 112; radius: 12
+                                        width: Math.floor((panelContent.width - 10 * (panelFlow.panelColumns - 1)) / panelFlow.panelColumns)
+                                        height: vamifyPage.isMobile ? 126 : 112
+                                        radius: 12
                                         color: "transparent"
                                         border.width: isSelected ? 2 : 1
                                         border.color: isSelected ? vamifyPage.accentColor : pageBorder
                                         ChoicePreview {
-                                            x: 6; y: 6; width: parent.width - 12; height: 80
+                                            x: 6; y: 6; width: parent.width - 12; height: vamifyPage.isMobile ? 92 : 80
                                             kind: "panel"; value: parent.modelData.value
                                             dark: vamifyPage.currentTheme !== "light"; accent: vamifyPage.accentColor
                                         }
@@ -1517,7 +1524,7 @@ Item {
                     Layout.fillWidth: true
                     spacing: 14
 
-                    Text { text: "Wallpaper"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Wallpaper"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Dummy wallpaper customization settings."; color: pageMuted; font.pixelSize: 12 }
 
                     Card {
@@ -1557,7 +1564,7 @@ Item {
                     visible: vamifyPage.activeSection === "windows"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Windows"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Windows"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure window behavior. \"Rounded corners\", \"Window shadows\", \"Snap assist\", and the gap slider aren't real VamoraSys settings yet, so they stay local to this page."; color: pageMuted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
                     Card {
@@ -1584,6 +1591,7 @@ Item {
                     }
                     SectionHeader { label: "Window mode" }
                     Flow {
+                        id: windowsModeFlow
                         Layout.fillWidth: true
                         spacing: 10
                         Repeater {
@@ -1598,7 +1606,8 @@ Item {
                                 id: modeTile
                                 required property var modelData
                                 readonly property bool selected: vamifyPage.wmMode === modelData.id
-                                width: 158; height: 130; radius: 12
+                                width: vamifyPage.isMobile ? Math.floor((windowsModeFlow.width - 10) / 2) : 158
+                                height: 130; radius: 12
                                 color: vamifyPage.pageCard
                                 border.width: selected ? 2 : 1
                                 border.color: selected ? "#2563eb" : vamifyPage.pageBorder
@@ -1705,7 +1714,7 @@ Item {
                     visible: vamifyPage.activeSection === "cursor"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Cursor"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Cursor"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Dummy cursor settings — not wired up to VamoraSys yet."; color: pageMuted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
                     Card {
@@ -1736,7 +1745,7 @@ Item {
                     visible: vamifyPage.activeSection === "aod"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "AOD / Screensaver"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "AOD / Screensaver"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Dummy AOD and screensaver settings — not wired up to VamoraSys yet."; color: pageMuted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
                     Card {
@@ -1768,7 +1777,7 @@ Item {
                     visible: vamifyPage.activeSection === "bootloader"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Bootloader"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Bootloader"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure the bootloader. \"Show boot menu\" and \"Boot animation\" aren't real VamoraSys settings yet, so they stay local to this page."; color: pageMuted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
                     Card {
@@ -1799,7 +1808,7 @@ Item {
                     visible: vamifyPage.activeSection === "desktops"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Desktops"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Desktops"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Dummy virtual desktop settings — not wired up to VamoraSys yet."; color: pageMuted; font.pixelSize: 12; wrapMode: Text.WordWrap; Layout.fillWidth: true }
 
                     Card {
@@ -1824,7 +1833,7 @@ Item {
                     Layout.fillWidth: true
                     spacing: 14
 
-                    Text { text: "Homescreen"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Homescreen"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure the homescreen layout."; color: pageMuted; font.pixelSize: 12 }
                     Card {
                         implicitHeight: unlockCol.implicitHeight
@@ -1884,7 +1893,7 @@ Item {
                     visible: vamifyPage.activeSection === "lockscreen"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Lockscreen"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Lockscreen"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure the lockscreen."; color: pageMuted; font.pixelSize: 12 }
                     Card {
                         implicitHeight: lockscreenColumn.implicitHeight
@@ -1953,18 +1962,23 @@ Item {
                                 }
 
                                 Row {
+                                    id: iconPreviewRow
                                     anchors.centerIn: parent
-                                    spacing: 26
+                                    width: parent.width - 24
+                                    spacing: vamifyPage.isMobile ? 14 : 26
+                                    readonly property real previewIconSize: Math.max(24, Math.min(72 * vamifyPage.iconSizePct,
+                                        (width - spacing * 3) / 4))
 
                                     Repeater {
                                         model: vamifyPage.iconPreviewApps
                                         delegate: Column {
                                             required property var modelData
                                             spacing: 8
+                                            width: (iconPreviewRow.width - iconPreviewRow.spacing * 3) / 4
 
                                             Item {
-                                                width: 72 * vamifyPage.iconSizePct
-                                                height: 72 * vamifyPage.iconSizePct
+                                                width: iconPreviewRow.previewIconSize
+                                                height: iconPreviewRow.previewIconSize
                                                 anchors.horizontalCenter: parent.horizontalCenter
 
                                                 Image {
@@ -2010,7 +2024,8 @@ Item {
 
                     // Color
                     Text { text: "Color"; color: pageText; font { pixelSize: 13; weight: Font.Medium } }
-                    Row {
+                    Flow {
+                        Layout.fillWidth: true
                         spacing: 12
                         Repeater {
                             model: vamifyPage.iconColorOptions
@@ -2129,7 +2144,7 @@ Item {
                     visible: vamifyPage.activeSection === "statusbar"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Statusbar"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Statusbar"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure the statusbar."; color: pageMuted; font.pixelSize: 12 }
                     Card {
                         implicitHeight: statusbarColumn.implicitHeight
@@ -2162,7 +2177,7 @@ Item {
                     visible: vamifyPage.activeSection === "dock"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Dock"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Dock"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure the dock."; color: pageMuted; font.pixelSize: 12 }
                     Card {
                         implicitHeight: dockColumn.implicitHeight
@@ -2190,7 +2205,7 @@ Item {
                     visible: vamifyPage.activeSection === "keyboard"
                     Layout.fillWidth: true
                     spacing: 14
-                    Text { text: "Keyboard"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } }
+                    Text { text: "Keyboard"; color: pageText; font { pixelSize: 15; weight: Font.DemiBold } visible: !vamifyPage.isMobile }
                     Text { text: "Configure keyboard layout and model."; color: pageMuted; font.pixelSize: 12 }
                     Card {
                         implicitHeight: keyboardColumn.implicitHeight
@@ -2254,9 +2269,9 @@ Item {
                 left: parent.left
                 right: parent.right
                 top: parent.top
-                topMargin: 86
-                leftMargin: 28
-                rightMargin: 28
+                topMargin: vamifyPage.isMobile ? 60 : 86
+                leftMargin: vamifyPage.pageMargin
+                rightMargin: vamifyPage.pageMargin
             }
             radius: 12
             color: vamifyPage.warningAttention ? "#ffd8d8" : "#fff0f0"

@@ -17,6 +17,7 @@ Dialog {
     property color border: "#27272a"
     property color accent: "#7dd3fc"
     property bool dark: true
+    readonly property int tileColumns: body.width < 380 ? 2 : 3
 
     parent: Overlay.overlay
     anchors.centerIn: parent
@@ -35,7 +36,7 @@ Dialog {
             NumberAnimation { property: "scale"; to: 0.97; duration: 110; easing.type: Easing.InCubic }
         }
     }
-    width: kind.length > 0 ? Math.min(560, parent ? parent.width - 40 : 560) : 340
+    width: Math.min(kind.length > 0 ? 560 : 340, parent ? parent.width - 32 : 340)
     padding: 0
     height: 54 + Math.min(420, body.implicitHeight + 20) + 14
     background: Rectangle { color: dlg.card; radius: 16; border { color: dlg.border; width: 1 } }
@@ -48,8 +49,8 @@ Dialog {
 
     header: Item {
         height: 54
-        Text { anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
-               text: dlg.dialogTitle; color: dlg.text; font { pixelSize: 15; weight: Font.Medium } }
+        Text { anchors { left: parent.left; right: parent.right; leftMargin: 20; rightMargin: 20; verticalCenter: parent.verticalCenter }
+               text: dlg.dialogTitle; color: dlg.text; elide: Text.ElideRight; font { pixelSize: 15; weight: Font.Medium } }
     }
 
     contentItem: Flickable {
@@ -71,7 +72,7 @@ Dialog {
                         property int optionIndex: index
                         readonly property bool sel: String(modelData.value) === String(dlg.current)
                         readonly property bool tile: dlg.kind.length > 0
-                        width: tile ? Math.floor((body.width - 20) / 3) : body.width
+                        width: tile ? Math.floor((body.width - 10 * (dlg.tileColumns - 1)) / dlg.tileColumns) : body.width
                         height: tile ? 118 : 46
                         radius: 12
                         color: tile ? "transparent" : (sel ? Qt.rgba(dlg.accent.r, dlg.accent.g, dlg.accent.b, 0.14)

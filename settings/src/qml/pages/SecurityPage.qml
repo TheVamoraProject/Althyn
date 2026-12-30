@@ -7,6 +7,8 @@ Item {
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
@@ -42,22 +44,26 @@ Item {
 
         ColumnLayout {
             width: parent.width; spacing: 0
-            Item { height: 28 }
+            Item { height: isMobile ? 8 : 28 }
 
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: pageMargin
+                Layout.rightMargin: pageMargin
                 text: "Security & Privacy"
                 color: pageText
                 font.pixelSize: 26
                 font.bold: true
+                visible: !isMobile
             }
 
-            Item { height: 14 }
+            Item { height: isMobile ? 4 : 14 }
 
             ColumnLayout {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; spacing: 14
+                Layout.fillWidth: true
+                Layout.leftMargin: pageMargin
+                Layout.rightMargin: pageMargin
+                spacing: 14
 
                 SectionHeader { label: "Screen Security" }
 

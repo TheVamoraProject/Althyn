@@ -11,6 +11,8 @@ Item {
     property string activeSection: "overview"
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 24
 
     property string currentTheme: {
         var value = SysInfo.getAppearanceTheme()
@@ -573,6 +575,12 @@ Item {
         font.pixelSize: 13
     }
 
+    readonly property string activeSectionTitle: sectionTitle()
+
+    function goBack() {
+        activeSection = "overview"
+    }
+
     function sectionTitle() {
         switch (activeSection) {
         case "wifi":
@@ -602,10 +610,15 @@ Item {
     }
 
     ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 24
+        anchors {
+            fill: parent
+            leftMargin: connectionsPage.pageMargin
+            rightMargin: connectionsPage.pageMargin
+            topMargin: connectionsPage.isMobile ? 10 : 24
+            bottomMargin: connectionsPage.isMobile ? 0 : 24
+        }
 
-        spacing: 18
+        spacing: connectionsPage.isMobile ? 0 : 18
 
         // ================================================================
         // HEADER
@@ -616,7 +629,7 @@ Item {
         // would just duplicate it. Only render it in the wide desktop
         // layout — same pattern as AboutPage and VamifyPage.
         RowLayout {
-            visible: !connectionsPage.settingsWindow || !connectionsPage.settingsWindow.isMobile
+            visible: !connectionsPage.isMobile
             Layout.fillWidth: true
             spacing: 12
 

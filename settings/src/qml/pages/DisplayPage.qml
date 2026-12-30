@@ -10,6 +10,8 @@ Item {
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
@@ -62,20 +64,26 @@ Item {
 
         ColumnLayout {
             width: parent.width; spacing: 0
-            Item { height: 28 }
+            Item { height: displayPage.isMobile ? 8 : 28 }
 
             Text {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28
+                Layout.fillWidth: true
+                Layout.leftMargin: displayPage.pageMargin
+                Layout.rightMargin: displayPage.pageMargin
                 text: "Display"
                 color: displayPage.pageText
                 font.pixelSize: 26
                 font.bold: true
+                visible: !displayPage.isMobile
             }
 
-            Item { height: 14 }
+            Item { height: displayPage.isMobile ? 4 : 14 }
 
             ColumnLayout {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; spacing: 14
+                Layout.fillWidth: true
+                Layout.leftMargin: displayPage.pageMargin
+                Layout.rightMargin: displayPage.pageMargin
+                spacing: 14
 
                 SectionHeader { label: "Scale & layout" }
 

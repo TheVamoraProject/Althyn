@@ -7,6 +7,8 @@ Item {
     id: appSettingsPage
     anchors.fill: parent
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageHover: dark ? "#27272a" : "#f4f4f5"
@@ -40,22 +42,23 @@ Item {
     ColumnLayout {
         anchors.fill: parent; spacing: 0
 
-        Item { height: 28 }
+        Item { height: appSettingsPage.isMobile ? 8 : 28 }
 
         Text {
             Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
+            Layout.leftMargin: appSettingsPage.pageMargin
+            Layout.rightMargin: appSettingsPage.pageMargin
             text: "Application settings"
             color: appSettingsPage.pageText
             font.pixelSize: 26
             font.bold: true
+            visible: !appSettingsPage.isMobile
         }
 
         Text {
             Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
+            Layout.leftMargin: appSettingsPage.pageMargin
+            Layout.rightMargin: appSettingsPage.pageMargin
             text: "Manage app access and the defaults used by VamoraOS."
             color: appSettingsPage.pageMuted
             font.pixelSize: 12
@@ -68,8 +71,8 @@ Item {
         SearchField {
             id: appSearch
             Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
+            Layout.leftMargin: appSettingsPage.pageMargin
+            Layout.rightMargin: appSettingsPage.pageMargin
             placeholder: "Search applications"
             text: appSettingsPage.filterText
             onTextChanged: appSettingsPage.filterText = text
@@ -95,7 +98,7 @@ Item {
             contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             Rectangle {
-                x: 28; width: parent.width - 56; radius: 24; color: appSettingsPage.pageCard
+                x: appSettingsPage.pageMargin; width: parent.width - appSettingsPage.pageMargin * 2; radius: 24; color: appSettingsPage.pageCard
                 border.color: appSettingsPage.pageBorder
                 border.width: 1
                 clip: true
@@ -208,6 +211,6 @@ Item {
             }
         }
 
-        Item { height: 28 }
+        Item { height: appSettingsPage.isMobile ? 8 : 28 }
     }
 }

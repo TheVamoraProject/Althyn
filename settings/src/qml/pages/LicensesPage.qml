@@ -12,6 +12,8 @@ Item {
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
@@ -56,30 +58,38 @@ Item {
 
         ColumnLayout {
             width: parent.width; spacing: 0
-            Item { height: 28 }
+            Item { height: licensesPage.isMobile ? 8 : 28 }
 
             Text {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28
+                Layout.fillWidth: true
+                Layout.leftMargin: licensesPage.pageMargin
+                Layout.rightMargin: licensesPage.pageMargin
                 text: "Open source licenses"
                 color: licensesPage.pageText
                 font.pixelSize: 26
                 font.bold: true
+                visible: !licensesPage.isMobile
             }
 
-            Item { height: 8 }
+            Item { height: licensesPage.isMobile ? 0 : 8 }
 
             Text {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28
+                Layout.fillWidth: true
+                Layout.leftMargin: licensesPage.pageMargin
+                Layout.rightMargin: licensesPage.pageMargin
                 text: "VamoraOS and Althyn stand on the work of many open source projects. Thank you to everyone behind them. Each project belongs to its authors and is used under the license shown."
                 color: licensesPage.pageMuted
                 font.pixelSize: 13
                 wrapMode: Text.WordWrap
             }
 
-            Item { height: 14 }
+            Item { height: licensesPage.isMobile ? 6 : 14 }
 
             ColumnLayout {
-                Layout.fillWidth: true; Layout.leftMargin: 28; Layout.rightMargin: 28; spacing: 14
+                Layout.fillWidth: true
+                Layout.leftMargin: licensesPage.pageMargin
+                Layout.rightMargin: licensesPage.pageMargin
+                spacing: 14
 
                 Repeater {
                     model: licensesPage.groups
@@ -126,7 +136,7 @@ Item {
                                                 }
                                             }
                                             Text {
-                                                Layout.maximumWidth: 150
+                                                Layout.maximumWidth: licensesPage.isMobile ? 96 : 150
                                                 horizontalAlignment: Text.AlignRight
                                                 text: modelData.license
                                                 color: licensesPage.pageMuted
@@ -188,7 +198,7 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                Item { height: 28 }
+                Item { height: licensesPage.isMobile ? 64 : 28 }
             }
         }
     }

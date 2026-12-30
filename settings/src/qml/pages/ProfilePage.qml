@@ -12,6 +12,8 @@ Item {
     anchors.fill: parent
 
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
@@ -361,7 +363,7 @@ Item {
                 color: page.pageMuted
                 font.pixelSize: 13
                 elide: Text.ElideRight
-                Layout.maximumWidth: 190
+                Layout.maximumWidth: page.isMobile ? 112 : 190
             }
 
             Glyph {
@@ -548,36 +550,37 @@ Item {
             width: parent.width
             spacing: 0
 
-            Item { height: 28 }
+            Item { height: page.isMobile ? 8 : 28 }
 
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: page.pageMargin
+                Layout.rightMargin: page.pageMargin
                 text: "Profile"
                 color: page.pageText
                 font.pixelSize: 26
                 font.bold: true
+                visible: !page.isMobile
             }
 
-            Item { height: 4 }
+            Item { height: page.isMobile ? 0 : 4 }
 
             Text {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: page.pageMargin
+                Layout.rightMargin: page.pageMargin
                 text: "Your account and other people who use this device."
                 color: page.pageMuted
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
             }
 
-            Item { height: 14 }
+            Item { height: page.isMobile ? 6 : 14 }
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: page.pageMargin
+                Layout.rightMargin: page.pageMargin
                 spacing: 14
 
                 // Notice banner
@@ -928,7 +931,7 @@ Item {
                     wrapMode: Text.WordWrap
                 }
 
-                Item { height: 28 }
+                Item { height: page.isMobile ? 64 : 28 }
             }
         }
     }

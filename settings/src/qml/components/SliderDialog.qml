@@ -68,8 +68,8 @@ Dialog {
 
     header: Item {
         height: 54
-        Text { anchors { left: parent.left; leftMargin: 20; verticalCenter: parent.verticalCenter }
-               text: dlg.dialogTitle; color: dlg.text; font { pixelSize: 15; weight: Font.Medium } }
+        Text { anchors { left: parent.left; right: parent.right; leftMargin: 20; rightMargin: 20; verticalCenter: parent.verticalCenter }
+               text: dlg.dialogTitle; color: dlg.text; elide: Text.ElideRight; font { pixelSize: 15; weight: Font.Medium } }
     }
 
     contentItem: ColumnLayout {

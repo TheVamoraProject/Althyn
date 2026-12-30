@@ -10,6 +10,8 @@ Item {
     anchors.fill: parent
     property string activeSection: "overview"
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
@@ -305,13 +307,13 @@ Item {
             width: parent.width
             spacing: 0
 
-            Item { height: 28 }
+            Item { height: aboutPage.isMobile ? 8 : 28 }
 
             ColumnLayout {
                 visible: aboutPage.activeSection === "overview"
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: aboutPage.pageMargin
+                Layout.rightMargin: aboutPage.pageMargin
                 spacing: 14
 
                 // ── Banner ────────────────────────────────────────────────────
@@ -533,13 +535,14 @@ Item {
 
                                     Text {
                                         text: modelData[0]
-                                         color: aboutPage.pageMuted
+                                        color: aboutPage.pageMuted
                                         font { pixelSize: 13 }
-                                        Layout.preferredWidth: 120
+                                        elide: Text.ElideRight
+                                        Layout.preferredWidth: aboutPage.isMobile ? 108 : 120
                                     }
                                     Text {
                                         text: modelData[1]
-                                         color: aboutPage.pageText
+                                        color: aboutPage.pageText
                                         font { pixelSize: 13 }
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
@@ -603,18 +606,17 @@ Item {
                     }
                 }
 
-                Item { height: 28 }
+                Item { height: aboutPage.isMobile ? 64 : 28 }
             }
 
             // The app-level mobile header supplies its own back+title row.
             // On desktop, keep the subpage's back affordance inside this
             // page instead.
             RowLayout {
-                visible: aboutPage.activeSection !== "overview" &&
-                         (!aboutPage.settingsWindow || !aboutPage.settingsWindow.isMobile)
+                visible: aboutPage.activeSection !== "overview" && !aboutPage.isMobile
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: aboutPage.pageMargin
+                Layout.rightMargin: aboutPage.pageMargin
                 height: 48
                 spacing: 12
 
@@ -654,8 +656,8 @@ Item {
             ColumnLayout {
                 visible: aboutPage.activeSection === "hardware"
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: aboutPage.pageMargin
+                Layout.rightMargin: aboutPage.pageMargin
                 spacing: 14
 
                 Text {
@@ -663,6 +665,7 @@ Item {
                     color: aboutPage.pageText
                     font { pixelSize: 18; weight: Font.DemiBold }
                     Layout.fillWidth: true
+                    visible: !aboutPage.isMobile
                 }
 
                 Text {
@@ -725,14 +728,14 @@ Item {
                     }
                 }
 
-                Item { height: 28 }
+                Item { height: aboutPage.isMobile ? 64 : 28 }
             }
 
             ColumnLayout {
                 visible: aboutPage.activeSection === "about-vamora"
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: aboutPage.pageMargin
+                Layout.rightMargin: aboutPage.pageMargin
                 spacing: 14
 
                 // ── Identity ──────────────────────────────────────────────────
@@ -830,14 +833,14 @@ Item {
                     }
                 }
 
-                Item { height: 28 }
+                Item { height: aboutPage.isMobile ? 64 : 28 }
             }
 
             ColumnLayout {
                 visible: aboutPage.activeSection === "about-althyn"
                 Layout.fillWidth: true
-                Layout.leftMargin: 28
-                Layout.rightMargin: 28
+                Layout.leftMargin: aboutPage.pageMargin
+                Layout.rightMargin: aboutPage.pageMargin
                 spacing: 14
 
                 // ── Identity ──────────────────────────────────────────────────
@@ -931,7 +934,7 @@ Item {
                     }
                 }
 
-                Item { height: 28 }
+                Item { height: aboutPage.isMobile ? 64 : 28 }
             }
         }
     }

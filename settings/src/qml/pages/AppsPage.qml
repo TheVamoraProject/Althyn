@@ -9,6 +9,8 @@ Item {
     id: appsPage
     anchors.fill: parent
     readonly property var settingsWindow: ApplicationWindow.window
+    readonly property bool isMobile: !!(settingsWindow && settingsWindow.isMobile)
+    readonly property int pageMargin: isMobile ? 16 : 28
     readonly property bool dark: !settingsWindow || settingsWindow.darkTheme
     readonly property color pageCard: dark ? "#18181b" : "#ffffff"
     readonly property color pageHover: dark ? "#27272a" : "#f4f4f5"
@@ -46,26 +48,27 @@ Item {
     ColumnLayout {
         anchors.fill: parent; spacing: 0
 
-        Item { height: 28 }
+        Item { height: appsPage.isMobile ? 8 : 28 }
 
         Text {
             Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
+            Layout.leftMargin: appsPage.pageMargin
+            Layout.rightMargin: appsPage.pageMargin
             text: "Apps"
             color: appsPage.pageText
             font.pixelSize: 26
             font.bold: true
+            visible: !appsPage.isMobile
         }
 
-        Item { height: 14 }
+        Item { height: appsPage.isMobile ? 4 : 14 }
 
         // Search
         SearchField {
             id: appsSearch
             Layout.fillWidth: true
-            Layout.leftMargin: 28
-            Layout.rightMargin: 28
+            Layout.leftMargin: appsPage.pageMargin
+            Layout.rightMargin: appsPage.pageMargin
             placeholder: "Search applications"
             text: appsPage.filterText
             onTextChanged: appsPage.filterText = text
@@ -91,7 +94,7 @@ Item {
             contentWidth: availableWidth; ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
 
             Rectangle {
-                x: 28; width: parent.width - 56; radius: 24; color: appsPage.pageCard
+                x: appsPage.pageMargin; width: parent.width - appsPage.pageMargin * 2; radius: 24; color: appsPage.pageCard
                 border.color: appsPage.pageBorder; border.width: 1; clip: true
                 implicitHeight: appList.implicitHeight
 
@@ -202,6 +205,6 @@ Item {
             }
         }
 
-        Item { height: 28 }
+        Item { height: appsPage.isMobile ? 8 : 28 }
     }
 }

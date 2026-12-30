@@ -23,7 +23,7 @@ Rectangle {
     readonly property bool animationsOn: !appWindow || appWindow.wmAnimations !== false
     readonly property bool interactive: enabled
 
-    height: rowSub.length > 0 ? 66 : 54
+    height: Math.max(rowSub.length > 0 ? 66 : 54, rowContent.implicitHeight + 24)
     color: enabled && rowMouse.containsMouse ? hoverColor : "transparent"
     Behavior on color { ColorAnimation { duration: animationsOn ? 100 : 0 } }
     topLeftRadius:     isFirst ? groupRadius : 0
@@ -53,6 +53,7 @@ Rectangle {
     }
 
     RowLayout {
+        id: rowContent
         anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
         spacing: 12
 
