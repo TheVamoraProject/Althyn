@@ -16,16 +16,6 @@
 - **Watch:** glanceable single-action views, edge-hugging controls, built for quick interaction
 - **Others:** The UI is customizable so u can make ur custom UI profile and we would do support for more devices
 
-## Screenshots
-
-| Desktop | Start menu | Control centre (phone) |
-|---|---|---|
-| ![Desktop](docs/screenshots/desktop.png) | ![Start menu](docs/screenshots/startmenu-popup.png) | ![Phone control centre](docs/screenshots/phone-control-center.png) |
-
-| Power menu (phone) | Welcome / setup | Start menu (phone) |
-|---|---|---|
-| ![Phone power menu](docs/screenshots/phone-power-menu.png) | ![Setup](docs/screenshots/setup.png) | ![Phone start menu](docs/screenshots/phone-startmenu.png) |
-
 ## What's in this repository
 
 Althyn is VamoraOS's desktop environment: a Wayland compositor written in Rust on
@@ -474,8 +464,6 @@ session menu. Runtime needs: `vamorasys`, `swaybg` (Wayland wallpaper), and `ope
 
 - The Wayland compositor has no software-rendering path: a GPU with KMS/DRM and EGL/GLES support
   is required. Use the X11 session on older GPUs.
-- Not yet done in the compositor: multi-GPU, presentation-time/explicit sync, per-shape cursors,
-  display make/model, mode and scale selection (preferred mode at scale 1), and a real minimize.
 - The lock screen editor (hold the lock clock) is a non-functional prototype: it does not write
   settings and its preview does not persist.
 - The dedicated screen-cast/display-switch key currently only notifies that casting is not
