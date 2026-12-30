@@ -1,5 +1,12 @@
 <RCC>
     <qresource prefix="/lock">
         <file>lock.qml</file>
+        <file>LockEditor.qml</file>
+        <file>LockFace.qml</file>
+        <file>icons/image.svg</file>
+        <file>icons/blend.svg</file>
+        <file>icons/lock.svg</file>
+        <file>icons/droplet.svg</file>
+        <file>icons/x.svg</file>
     </qresource>
 </RCC>

@@ -10,11 +10,16 @@ Item {
     id: root
     property bool open: false
     property string password: ""
+    // screens with the editor open: nothing may unlock while customizing
+    property int editors: 0
+    onEditorsChanged: auth.setHeld(editors > 0)
     property string error: ""
     property bool shift: false
     property bool symbols: false
     readonly property color accent: auth.accent()
     readonly property string name: auth.user()
+    // the lock screen's style; the editor changes it (not saved yet)
+    property var look: ({ wall: 0, clock: "classic", font: 0, size: 1, hour: "#ffffff", minute: "#ffffff", effect: 0 })
 
     Auth {
         id: auth
@@ -27,6 +32,7 @@ Item {
 
     function scan() { auth.scanFace(); auth.scanFinger() }
     function reveal() {
+        if (editors > 0) return
         idle.restart()
         if (open) return
         open = true
@@ -61,19 +67,26 @@ Item {
             property date now: new Date()
             property bool osk: height > width
             property real lift: 0
+            property bool customizing: false
+            property bool hint: false
+            onCustomizingChanged: root.editors += customizing ? 1 : -1
+            Timer { id: unhint; interval: 1800; onTriggered: win.hint = false }
             Timer { interval: 1000; running: true; repeat: true; onTriggered: win.now = new Date() }
 
-            Image {
+            LockFace {
                 anchors.fill: parent
-                source: auth.wallpaper()
-                fillMode: Image.PreserveAspectCrop
+                look: root.look
+                wallpaper: auth.wallpaper()
+                now: win.now
+                // drawn on the clock page below, so it moves with the swipe
+                clockShown: false
                 layer.enabled: root.open
                 layer.effect: FastBlur { radius: 56 }
             }
             Rectangle {
                 anchors.fill: parent
                 color: "black"
-                opacity: root.open ? 0.5 : 0.2
+                opacity: root.open ? 0.3 : 0
                 Behavior on opacity { NumberAnimation { duration: 220 } }
             }
 
@@ -81,6 +94,12 @@ Item {
                 anchors.fill: parent
                 focus: true
                 Keys.onPressed: event => {
+                    // no typing into the password while customizing
+                    if (win.customizing) {
+                        if (event.key === Qt.Key_Escape && editor.item) editor.item.back()
+                        event.accepted = true
+                        return
+                    }
                     if (!root.desk && !root.open) { event.accepted = true; return }
                     if (event.key === Qt.Key_Escape) root.close()
                     else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) root.open ? root.submit() : root.reveal()
@@ -95,9 +114,14 @@ Item {
                     anchors.fill: parent
                     enabled: !root.open
                     property real from: 0
-                    onPressed: mouse => from = mouse.y
-                    onPositionChanged: mouse => win.lift = Math.max(0, from - mouse.y)
-                    onReleased: { if (win.lift > 80) root.reveal(); win.lift = 0 }
+                    property bool held: false
+                    onPressed: mouse => { from = mouse.y; held = false }
+                    // after a long press the same finger must not swipe to unlock
+                    onPositionChanged: mouse => { if (!held) win.lift = Math.max(0, from - mouse.y) }
+                    // hold to customize
+                    onPressAndHold: { if (win.lift < 12) { held = true; win.lift = 0; win.hint = false; win.customizing = true } }
+                    onClicked: { if (!held && !root.desk) { win.hint = true; unhint.restart() } }
+                    onReleased: { if (!held && win.lift > 80) root.reveal(); win.lift = 0 }
                     onCanceled: win.lift = 0
                     TapHandler {
                         enabled: !root.open && root.desk
@@ -120,12 +144,20 @@ Item {
                     visible: opacity > 0
                     Behavior on y { enabled: win.lift === 0; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
-                    Column {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: parent.height * 0.14
-                        spacing: 4
-                        Label { text: Qt.formatDate(win.now, "dddd, d MMMM"); font.pixelSize: 19 }
-                        Label { text: Qt.formatTime(win.now, "hh:mm"); font.pixelSize: 96; font.weight: Font.DemiBold }
+                    ClockOnly {
+                        anchors.fill: parent
+                        look: root.look
+                        now: win.now
+                    }
+                    Rectangle {
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 190 }
+                        width: hintText.implicitWidth + 28
+                        height: 30
+                        radius: 15
+                        color: "#90303030"
+                        opacity: win.hint ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 160 } }
+                        Text { id: hintText; anchors.centerIn: parent; text: "Hold to customize"; color: "white"; font { family: "Instrument Sans"; pixelSize: 13 } }
                     }
                     Column {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 28 }
@@ -243,8 +275,28 @@ Item {
                     }
                 }
             }
+
+            Loader {
+                id: editor
+                anchors.fill: parent
+                active: win.customizing
+                sourceComponent: LockEditor {
+                    applied: root.look
+                    wallpaper: auth.wallpaper()
+                    accent: root.accent
+                    dark: auth.dark()
+                    grid: auth.grid()
+                    // follow light/dark while it is open
+                    Timer { interval: 1000; running: true; repeat: true; onTriggered: { parent.dark = auth.dark(); parent.grid = auth.grid() } }
+                    now: win.now
+                    onApply: look => root.look = look
+                    onClosed: win.customizing = false
+                }
+            }
         }
     }
+
+    component ClockOnly: LockFace { bare: true }
 
     component Label: Text {
         anchors.horizontalCenter: parent.horizontalCenter

@@ -47,6 +47,18 @@ pub mod qobject {
         #[qinvokable]
         fn accent(self: &Auth) -> QString;
 
+        #[qinvokable]
+        fn dark(self: &Auth) -> bool;
+
+        /// `homescreen.grid` as "COLSxROWS".
+        #[qinvokable]
+        fn grid(self: &Auth) -> QString;
+
+        /// While held, face and fingerprint neither start nor unlock.
+        #[qinvokable]
+        #[cxx_name = "setHeld"]
+        fn set_held(self: &Auth, held: bool);
+
         #[qsignal]
         fn failed(self: Pin<&mut Auth>);
     }
@@ -55,8 +67,11 @@ pub mod qobject {
 }
 
 use core::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
+
+static HELD: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 pub struct AuthRust {
@@ -126,13 +141,14 @@ impl qobject::Auth {
     }
 
     pub fn scan_face(mut self: Pin<&mut Self>) {
-        if self.rust().scanning || !crate::pam::has_face() {
+        if self.rust().scanning || HELD.load(Ordering::SeqCst) || !crate::pam::has_face() {
             return;
         }
         self.as_mut().set_scanning(true);
         let thread = self.qt_thread();
         std::thread::spawn(move || {
-            if crate::pam::check_face() {
+            // a scan already running when the editor opened is ignored
+            if crate::pam::check_face() && !HELD.load(Ordering::SeqCst) {
                 // SAFETY: as in `submit`.
                 unsafe { _exit(42) }
             }
@@ -141,13 +157,13 @@ impl qobject::Auth {
     }
 
     pub fn scan_finger(mut self: Pin<&mut Self>) {
-        if self.rust().touching || !crate::pam::has_finger() {
+        if self.rust().touching || HELD.load(Ordering::SeqCst) || !crate::pam::has_finger() {
             return;
         }
         self.as_mut().set_touching(true);
         let thread = self.qt_thread();
         std::thread::spawn(move || {
-            if crate::pam::check_finger() {
+            if crate::pam::check_finger() && !HELD.load(Ordering::SeqCst) {
                 // SAFETY: as in `submit`.
                 unsafe { _exit(42) }
             }
@@ -185,6 +201,20 @@ impl qobject::Auth {
         let path = std::env::var("VAMORA_WALLPAPER")
             .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into());
         QString::from(format!("file://{path}").as_str())
+    }
+
+    pub fn dark(&self) -> bool {
+        // the daemon's cached copy (CLI fallback), so asking often is cheap
+        althyn_common::sys::get("appearance.theme").is_some_and(|t| t.trim().eq_ignore_ascii_case("dark"))
+    }
+
+    pub fn grid(&self) -> QString {
+        let grid = althyn_common::shell::setting("homescreen.grid");
+        QString::from(if grid.is_empty() { "4x6" } else { grid.as_str() })
+    }
+
+    pub fn set_held(&self, held: bool) {
+        HELD.store(held, Ordering::SeqCst);
     }
 
     pub fn accent(&self) -> QString {

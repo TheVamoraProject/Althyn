@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+althyn-common = { path = "../common" }
 cxx = "1.0.197"
 cxx-qt = "0.9.1"
 cxx-qt-lib = { version = "0.9.1", features = ["qt_gui", "qt_qml"] }

@@ -89,6 +89,7 @@ dependencies = [
 name = "althyn-lock"
 version = "0.1.0"
 dependencies = [
+ "althyn-common",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
