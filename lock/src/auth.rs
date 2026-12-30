@@ -47,6 +47,22 @@ pub mod qobject {
         #[qinvokable]
         fn accent(self: &Auth) -> QString;
 
+        /// The status icons' numbers, see `status::line`.
+        #[qinvokable]
+        fn status(self: &Auth) -> QString;
+
+        /// Notification history as JSON, newest first.
+        #[qinvokable]
+        fn notifications(self: &Auth) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "openAfterUnlock"]
+        fn open_after_unlock(self: &Auth, id: i32);
+
+        #[qinvokable]
+        #[cxx_name = "lockedAt"]
+        fn locked_at(self: &Auth) -> f64;
+
         #[qinvokable]
         fn dark(self: &Auth) -> bool;
 
@@ -201,6 +217,22 @@ impl qobject::Auth {
         let path = std::env::var("VAMORA_WALLPAPER")
             .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into());
         QString::from(format!("file://{path}").as_str())
+    }
+
+    pub fn status(&self) -> QString {
+        QString::from(crate::status::line().as_str())
+    }
+
+    pub fn notifications(&self) -> QString {
+        QString::from(crate::status::notifications().as_str())
+    }
+
+    pub fn open_after_unlock(&self, id: i32) {
+        crate::status::open_after_unlock(id.max(0) as u32);
+    }
+
+    pub fn locked_at(&self) -> f64 {
+        crate::status::locked_at()
     }
 
     pub fn dark(&self) -> bool {

@@ -13,6 +13,7 @@ Item {
     property bool bare: false      // only date and clock, no wallpaper
     property color ink: "white"      // the date
     signal picked()
+    readonly property real clockBottom: block.y + block.height
 
     readonly property var fonts: ["Instrument Sans", "DejaVu Serif", "DejaVu Sans Mono", "DejaVu Sans"]
     // 0 is the system wallpaper; the rest are branding/wallpapers/lock-*.jpg

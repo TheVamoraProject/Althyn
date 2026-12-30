@@ -360,8 +360,17 @@ Window {
                                 id: cardMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                // click a notification to dismiss it
-                                onClicked: { store.dismiss(card.modelData.id); notificationWindow.refresh() }
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                // click goes to what sent it, right click dismisses
+                                onClicked: mouse => {
+                                    if (mouse.button === Qt.RightButton) {
+                                        store.dismiss(card.modelData.id)
+                                        notificationWindow.refresh()
+                                    } else {
+                                        store.open(card.modelData.id)
+                                        notificationWindow.close()
+                                    }
+                                }
                             }
                         }
                     }

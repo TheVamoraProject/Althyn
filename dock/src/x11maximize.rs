@@ -225,17 +225,6 @@ fn hidden_by_overlap(dock: (i32, i32, i32, i32)) -> bool {
     collect().iter().any(|c| !c.minimized && c.rect.is_some_and(|r| intersects(r, dock)))
 }
 
-/// Activates the topmost matching window for a pinned app. Returns false when
-/// no matching X11 window exists, allowing the caller to launch a new process.
-pub fn activate_window_for_exec(exec: &str) -> bool {
-    activate_window(WindowMatch {
-        key: exec.to_string(),
-        app_name: String::new(),
-        startup_wm_class: String::new(),
-        exec_binary: command_binary(exec),
-    })
-}
-
 /// Right-click menu "Exit": asks every window of the app to close (an app may
 /// still ask to save). `exec` picks a pinned entry, otherwise `group` is the id
 /// of a running, unpinned one. Matched exactly like the dock's window dots.
@@ -277,7 +266,9 @@ pub fn close_windows(pinned: &[WindowMatch], exec: Option<&str>, group: &str) ->
     any && conn.flush().is_ok()
 }
 
-fn activate_window(app: WindowMatch) -> bool {
+/// Brings the topmost matching window forward, or minimizes it when it already is.
+/// Returns false when the app has no window, so the caller can start it.
+pub fn activate_window(app: WindowMatch) -> bool {
     if !althyn_common::session::use_x11() {
         // Wayland: topmost matching window, toggling minimize on the active one.
         let windows = crate::wltoplevel::toplevels();
@@ -676,15 +667,19 @@ fn process_name_for_pid(pid: u32) -> Option<String> {
         .map(str::to_lowercase)
 }
 
-fn command_binary(exec: &str) -> String {
-    exec.split_whitespace()
-        .next()
-        .and_then(|part| Path::new(part).file_name())
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_lowercase()
-}
-
 fn intern(conn: &impl Connection, name: &[u8]) -> Result<u32, Box<dyn std::error::Error>> {
     Ok(conn.intern_atom(false, name)?.reply()?.atom)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brave_is_found_by_its_window_class_not_its_exec() {
+        let info = WindowInfo { class_values: vec!["brave-browser".into()], title: String::new(), process_name: "brave-browser".into(), minimized: true };
+        let app = |class: &str| WindowMatch { key: String::new(), app_name: "Brave Web Browser".into(), startup_wm_class: class.into(), exec_binary: "brave-browser-stable".into() };
+        assert!(match_score(&info, &app("brave-browser")) > 0);
+        assert_eq!(match_score(&info, &app("")), 0);
+    }
 }

@@ -223,7 +223,11 @@ impl qobject::DockModel {
 
     pub fn launch_app(&self, exec: &QString) {
         let cleaned = clean_exec(&format!("{}", exec));
-        if x11maximize::activate_window_for_exec(&cleaned) {
+        // Matched like the window dots (StartupWMClass first): Exec alone misses apps
+        // such as Brave (`brave-browser-stable` runs as `brave-browser`).
+        if let Some(app) = pinned_matches().into_iter().find(|m| m.key == cleaned)
+            && x11maximize::activate_window(app)
+        {
             return;
         }
         let mut parts = cleaned.split_whitespace();
@@ -407,7 +411,12 @@ fn pinned_matches() -> Vec<x11maximize::WindowMatch> {
         .map(|app| x11maximize::WindowMatch {
             key: app.exec.clone(),
             app_name: app.name.clone(),
-            startup_wm_class: app.startup_wm_class.clone(),
+            // no StartupWMClass: many apps use the .desktop file name as their app id
+            startup_wm_class: if app.startup_wm_class.is_empty() {
+                Path::new(&app.desktop_path).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string()
+            } else {
+                app.startup_wm_class.clone()
+            },
             exec_binary: command_binary(&app.exec),
         })
         .collect()

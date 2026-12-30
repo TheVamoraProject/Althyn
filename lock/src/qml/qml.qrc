@@ -3,10 +3,21 @@
         <file>lock.qml</file>
         <file>LockEditor.qml</file>
         <file>LockFace.qml</file>
+        <file>StatusIcons.qml</file>
+        <file>Notifications.qml</file>
         <file>icons/image.svg</file>
         <file>icons/blend.svg</file>
         <file>icons/lock.svg</file>
         <file>icons/droplet.svg</file>
         <file>icons/x.svg</file>
+        <file alias="icons/status/volume-x.svg">../../../statusbar/src/qml/assets/icons/volume-x.svg</file>
+        <file alias="icons/status/volume-1.svg">../../../statusbar/src/qml/assets/icons/volume-1.svg</file>
+        <file alias="icons/status/volume-2.svg">../../../statusbar/src/qml/assets/icons/volume-2.svg</file>
+        <file alias="icons/status/bluetooth.svg">../../../statusbar/src/qml/assets/icons/bluetooth.svg</file>
+        <file alias="icons/status/wifi.svg">../../../statusbar/src/qml/assets/icons/wifi/wifi.svg</file>
+        <file alias="icons/status/wifi-high.svg">../../../statusbar/src/qml/assets/icons/wifi/wifi-high.svg</file>
+        <file alias="icons/status/wifi-low.svg">../../../statusbar/src/qml/assets/icons/wifi/wifi-low.svg</file>
+        <file alias="icons/status/wifi-zero.svg">../../../statusbar/src/qml/assets/icons/wifi/wifi-zero.svg</file>
+        <file alias="icons/status/bolt.svg">../../../statusbar/src/qml/assets/icons/battery/bolt.svg</file>
     </qresource>
 </RCC>

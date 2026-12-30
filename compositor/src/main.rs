@@ -24,6 +24,7 @@ mod layout;
 mod lock;
 mod navigation;
 mod notify;
+mod notify_open;
 mod notify_icons;
 mod shell;
 mod shortcut;

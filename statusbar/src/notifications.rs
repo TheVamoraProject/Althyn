@@ -19,6 +19,10 @@ pub mod qobject {
         #[qinvokable]
         fn json(self: &NotificationStore) -> QString;
 
+        /// Goes to whatever sent the notification.
+        #[qinvokable]
+        fn open(self: &NotificationStore, id: i32);
+
         #[qinvokable]
         fn clear(self: &NotificationStore);
 
@@ -61,6 +65,10 @@ impl qobject::NotificationStore {
             .and_then(|m| m.body().deserialize::<String>().ok())
             .unwrap_or_else(|| "[]".to_string());
         QString::from(text.as_str())
+    }
+
+    pub fn open(&self, id: i32) {
+        let _ = call("Open", &(id.max(0) as u32));
     }
 
     pub fn clear(&self) {

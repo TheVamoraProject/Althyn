@@ -96,6 +96,8 @@ pub struct State {
     pub overview: crate::shell::Overview,
     /// Horizontal travel of a running 4-finger swipe (desktop switch).
     pub swipe: Option<f64>,
+    /// Travel (x, y) of a running 3-finger swipe (down = minimize).
+    pub swipe3: Option<(f64, f64)>,
     pub lock: crate::lock::Lock,
     pub next_seq: u64,
     /// Counts focus changes; the window with the highest `focus_seq` is the main one.
@@ -272,10 +274,11 @@ impl State {
         let (ntx, nrx) = channel::channel::<crate::notify::Msg>();
         crate::notify::spawn(ntx);
         loop_handle
-            .insert_source(nrx, |event, _, _| {
+            .insert_source(nrx, |event, _, state| {
                 if let channel::Event::Msg(msg) = event {
                     match msg {
                         crate::notify::Msg::Notify(n) => crate::notify::show(n),
+                        crate::notify::Msg::Open(id) => state.open_notification(id),
                         crate::notify::Msg::Close(id) => {
                             crate::notify::close(id, crate::notify::REASON_CLOSED)
                         }
@@ -312,6 +315,7 @@ impl State {
                 m => m,
             },
             swipe: None,
+            swipe3: None,
             lock: {
                 // clear what an earlier session may have left behind
                 crate::lock::publish(false);

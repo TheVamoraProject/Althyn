@@ -144,6 +144,7 @@ fn history_json() -> String {
 pub enum Msg {
     Notify(Notification),
     Close(u32),
+    Open(u32),
 }
 
 /// Global rectangle of toast number `index` inside the usable zone.
@@ -247,6 +248,30 @@ fn emit_closed(id: u32, reason: u32) {
     }
 }
 
+/// Removes a clicked notification from the history and returns its app name.
+pub fn take(id: u32) -> Option<String> {
+    let mut h = HISTORY.lock().unwrap();
+    let at = h.iter().position(|e| e.id == id)?;
+    Some(h.remove(at).app)
+}
+
+/// Tells the app its notification was clicked. True if it is still there to hear it.
+pub fn invoke_default(id: u32, sender: &str) -> bool {
+    let Some(conn) = CONNECTION.get() else { return false };
+    let alive = zbus::names::BusName::try_from(sender)
+        .ok()
+        .and_then(|name| zbus::blocking::fdo::DBusProxy::new(conn).ok()?.name_has_owner(name).ok())
+        .unwrap_or(false);
+    let sent = conn.emit_signal(
+        None::<&str>,
+        "/org/freedesktop/Notifications",
+        "org.freedesktop.Notifications",
+        "ActionInvoked",
+        &(id, "default"),
+    );
+    alive && sent.is_ok()
+}
+
 struct Server {
     tx: Sender<Msg>,
 }
@@ -254,7 +279,7 @@ struct Server {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Server {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".into()]
+        vec!["body".into(), "actions".into()]
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -265,9 +290,10 @@ impl Server {
         app_icon: String,
         summary: String,
         body: String,
-        _actions: Vec<String>,
+        actions: Vec<String>,
         hints: HashMap<String, zbus::zvariant::OwnedValue>,
         expire_timeout: i32,
+        #[zbus(header)] header: zbus::message::Header<'_>,
     ) -> u32 {
         let id = if replaces_id != 0 { replaces_id } else { NEXT_ID.fetch_add(1, Ordering::Relaxed) };
         let critical = hints
@@ -283,6 +309,17 @@ impl Server {
             .or_else(|| notify_icons::hint_icon(&hints))
             .or_else(|| notify_icons::icon_for_app(&app_name));
         let image = notify_icons::hint_image(&hints, id);
+        // (key, label) pairs
+        let origin = crate::notify_open::Origin {
+            sender: header.sender().map(ToString::to_string).unwrap_or_default(),
+            action: actions.iter().step_by(2).any(|key| key == "default"),
+            entry: hints.get("desktop-entry").and_then(|v| v.downcast_ref::<String>().ok()).unwrap_or_default(),
+        };
+        {
+            let mut origins = crate::notify_open::ORIGINS.lock().unwrap();
+            origins.retain(|old, _| old.saturating_add(100) > id);
+            origins.insert(id, origin);
+        }
         let n = Notification { id, app: app_name, summary, body: strip_markup(&body), timeout, icon, image };
         let _ = self.tx.send(Msg::Notify(n));
         id
@@ -298,12 +335,18 @@ impl Server {
 }
 
 /// The status bar's side: read the history, clear it, drop one entry.
-struct VamoraServer;
+struct VamoraServer {
+    tx: Sender<Msg>,
+}
 
 #[zbus::interface(name = "service.vamora.althyn.notifications")]
 impl VamoraServer {
     fn list(&self) -> String {
         history_json()
+    }
+
+    fn open(&self, id: u32) {
+        let _ = self.tx.send(Msg::Open(id));
     }
 
     fn clear(&self) {
@@ -338,8 +381,8 @@ pub fn spawn(tx: Sender<Msg>) {
         .spawn(move || {
             let built = zbus::blocking::connection::Builder::session()
                 .and_then(|b| b.name("org.freedesktop.Notifications"))
-                .and_then(|b| b.serve_at("/org/freedesktop/Notifications", Server { tx }))
-                .and_then(|b| b.serve_at("/service/vamora/althyn/notifications", VamoraServer))
+                .and_then(|b| b.serve_at("/org/freedesktop/Notifications", Server { tx: tx.clone() }))
+                .and_then(|b| b.serve_at("/service/vamora/althyn/notifications", VamoraServer { tx }))
                 .and_then(|b| b.build());
             match built {
                 Ok(conn) => {

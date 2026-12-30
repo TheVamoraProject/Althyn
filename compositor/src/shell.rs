@@ -661,6 +661,14 @@ impl State {
         self.focus_top_window();
     }
 
+    /// The focused window goes back to its icon (3-finger swipe down).
+    pub fn minimize_focused(&mut self) {
+        let focused = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|s| self.window_for_surface(&s));
+        if let Some(window) = focused.filter(crate::xwin::is_managed) {
+            self.minimize_to_icon(&window);
+        }
+    }
+
     /// Layers above the windows; the top one (status bar, dock) hides under a fullscreen window.
     pub fn front_layers(&self) -> &'static [Layer] {
         if crate::render::fullscreen_on_top(&self.space) { &[Layer::Overlay] } else { &[Layer::Overlay, Layer::Top] }
@@ -733,7 +741,12 @@ impl State {
 
     /// Un-minimize with the open animation, growing out of the icon.
     pub fn unminimize_from_icon(&mut self, window: &Window) {
-        let was = window_data(window).borrow().minimized;
+        let (was, ws) = {
+            let d = window_data(window).borrow();
+            (d.minimized, d.workspace)
+        };
+        // an app on another desktop: slide there instead of jumping
+        self.slide_to_workspace(ws, ws > current_workspace());
         self.unminimize_window(window);
         if !was {
             return;
@@ -808,18 +821,24 @@ impl State {
         *WS_SWIPE.lock().unwrap() = Some(s);
     }
 
+    /// Starts the desktop switch animation towards `n` (like a finished swipe), unless
+    /// one is running. The caller then switches.
+    fn slide_to_workspace(&mut self, n: usize, forward: bool) {
+        if n == current_workspace() || !self.config.animations || WS_SWIPE.lock().unwrap().is_some() {
+            return;
+        }
+        let width = self.active_output().and_then(|o| self.space.output_geometry(&o)).map_or(0, |g| g.size.w);
+        if width > 0 {
+            let dir = if forward { 1 } else { -1 };
+            let old = current_workspace();
+            *WS_SWIPE.lock().unwrap() = Some(WsSwipe { off: 0.0, dir, other: old, width, settle: Some((Instant::now(), 0.0, true)) });
+        }
+    }
+
     /// `delta` desktops further (wraps); with `carry` the focused window comes along.
     pub fn step_workspace(&mut self, delta: isize, carry: bool) {
         let n = (current_workspace() as isize + delta).rem_euclid(WORKSPACES as isize) as usize;
-        // Shortcut / dock switch: slide like a finished swipe (unless one is running).
-        if n != current_workspace() && self.config.animations && WS_SWIPE.lock().unwrap().is_none() {
-            let width = self.active_output().and_then(|o| self.space.output_geometry(&o)).map_or(0, |g| g.size.w);
-            if width > 0 {
-                let dir = if delta > 0 { 1 } else { -1 };
-                let old = current_workspace();
-                *WS_SWIPE.lock().unwrap() = Some(WsSwipe { off: 0.0, dir, other: old, width, settle: Some((Instant::now(), 0.0, true)) });
-            }
-        }
+        self.slide_to_workspace(n, delta > 0);
         if carry {
             let focused = self.seat.get_keyboard().and_then(|k| k.current_focus()).and_then(|s| self.window_for_surface(&s));
             if let Some(w) = focused {

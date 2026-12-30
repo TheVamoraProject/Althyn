@@ -85,11 +85,14 @@ impl State {
             InputEvent::TouchDown { event } => self.on_touch_down::<I>(event),
             InputEvent::TouchMotion { event } => self.on_touch_motion::<I>(event),
             InputEvent::TouchUp { event } => self.on_touch_up::<I>(event),
-            // Touchpad gestures: 4-finger swipes switch desktops, everything else
-            // (pinch to zoom, other swipes, holds) goes to the app under the pointer.
+            // Touchpad gestures: 4-finger swipes switch desktops, a 3-finger swipe down
+            // minimizes, everything else (pinch to zoom, other swipes, holds) goes to
+            // the app under the pointer.
             InputEvent::GestureSwipeBegin { event } => {
                 if event.fingers() == 4 && !self.lock.locked {
                     self.swipe = Some(0.0);
+                } else if event.fingers() == 3 && !self.lock.locked {
+                    self.swipe3 = Some((0.0, 0.0));
                 } else if let Some(pointer) = self.seat.get_pointer() {
                     let e = GestureSwipeBeginEvent {
                         serial: SERIAL_COUNTER.next_serial(),
@@ -104,6 +107,9 @@ impl State {
                     *dx += event.delta_x();
                     let total = *dx;
                     self.ws_swipe_update(total);
+                } else if let Some((x, y)) = self.swipe3.as_mut() {
+                    *x += event.delta_x();
+                    *y += event.delta_y();
                 } else if let Some(pointer) = self.seat.get_pointer() {
                     let e = GestureSwipeUpdateEvent { time: Event::<I>::time(&event), delta: event.delta() };
                     pointer.gesture_swipe_update(self, &e);
@@ -112,6 +118,10 @@ impl State {
             InputEvent::GestureSwipeEnd { event } => {
                 if let Some(dx) = self.swipe.take() {
                     self.ws_swipe_end(dx, event.cancelled());
+                } else if let Some((x, y)) = self.swipe3.take() {
+                    if !event.cancelled() && !self.lock.locked && swiped_down(x, y) {
+                        self.minimize_focused();
+                    }
                 } else if let Some(pointer) = self.seat.get_pointer() {
                     let e = GestureSwipeEndEvent {
                         serial: SERIAL_COUNTER.next_serial(),
@@ -528,12 +538,20 @@ impl State {
             return;
         }
 
-        // Click on a notification toast dismisses it.
-        if button_state == ButtonState::Pressed && !pointer.is_grabbed() && event.button_code() == 0x110 {
+        // A click on a notification toast opens what sent it; right click dismisses.
+        if button_state == ButtonState::Pressed
+            && !pointer.is_grabbed()
+            && !self.lock.locked
+            && matches!(event.button_code(), 0x110 | 0x111)
+        {
             if let Some(zone) = self.active_output().and_then(|o| self.usable_zone(&o))
                 && let Some(id) = crate::notify::toast_at(zone, pointer.current_location())
             {
-                crate::notify::close(id, crate::notify::REASON_DISMISSED);
+                if event.button_code() == 0x110 {
+                    self.open_notification(id);
+                } else {
+                    crate::notify::close(id, crate::notify::REASON_DISMISSED);
+                }
                 return;
             }
         }
@@ -638,6 +656,13 @@ impl State {
 
         if !self.lock.locked && crate::capture::prompt_open() {
             self.capture_prompt_press(location);
+            return;
+        }
+        if !self.lock.locked
+            && let Some(zone) = self.active_output().and_then(|o| self.usable_zone(&o))
+            && let Some(id) = crate::notify::toast_at(zone, location)
+        {
+            self.open_notification(id);
             return;
         }
         if !self.lock.locked && self.nav_press(location, Some(i32::from(event.slot()) as u32)) {
@@ -779,5 +804,21 @@ impl State {
         }
 
         self.focus_window(None);
+    }
+}
+
+/// Far enough down, and more down than sideways (touchpad units).
+fn swiped_down(x: f64, y: f64) -> bool {
+    y > 60.0 && y > x.abs()
+}
+
+#[cfg(test)]
+mod swipe_tests {
+    #[test]
+    fn only_a_clear_downward_swipe_minimizes() {
+        assert!(super::swiped_down(10.0, 120.0));
+        assert!(!super::swiped_down(0.0, 30.0));
+        assert!(!super::swiped_down(0.0, -120.0));
+        assert!(!super::swiped_down(200.0, 100.0));
     }
 }

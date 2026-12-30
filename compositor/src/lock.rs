@@ -81,6 +81,8 @@ pub fn is_lock_surface(layer: &LayerSurface) -> bool {
 pub struct Lock {
     pub locked: bool,
     pub screen_off: bool,
+    /// A notification tapped on the lock screen.
+    pub open_after: Option<u32>,
     child: Option<Child>,
     spawned_at: Instant,
     last_input: Instant,
@@ -94,6 +96,7 @@ impl Lock {
         Self {
             locked: false,
             screen_off: false,
+            open_after: None,
             child: None,
             spawned_at: Instant::now(),
             last_input: Instant::now(),
@@ -198,6 +201,7 @@ impl State {
             return;
         }
         self.lock.locked = true;
+        self.lock.open_after = None;
         publish(true);
         DROP.set(Drop::Waiting(Instant::now()));
         self.lock.last_input = Instant::now();
@@ -236,6 +240,9 @@ impl State {
         self.lock.last_input = Instant::now();
         if !self.focus_exclusive_layer() {
             self.focus_top_window();
+        }
+        if let Some(id) = self.lock.open_after.take() {
+            self.open_notification(id);
         }
     }
 
@@ -292,6 +299,7 @@ impl State {
         self.lock.screen_off = true;
         // waking up must never show the desktop
         DROP.set(Drop::Done);
+        self.lock.open_after = None;
         if self.lock.spawned_at.elapsed() > Duration::from_secs(2)
             && let Some(child) = self.lock.child.as_mut()
         {

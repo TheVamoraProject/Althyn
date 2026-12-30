@@ -5,6 +5,7 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QUrl};
 
 mod auth;
 mod pam;
+mod status;
 
 fn main() {
     let mut app = QGuiApplication::new();
