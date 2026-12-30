@@ -212,13 +212,27 @@ See [`power/README.md`](power/README.md).
 - Used by the session runner as a fallback when a required TV/watch UI or shell component is
   missing; accepts `--title` and `--message`; follows the theme.
 
-### Welcome / first-run setup — `althyn-setup` (`setup/oem/`)
+### Live setup and installer — `althyn-setup` (`setup/` submodule)
 
-See [`setup/README.md`](setup/README.md).
+[`setup/`](setup) is the
+[`althyn-live-setup`](https://github.com/TheVamoraProject/althyn-live-setup) git submodule: the
+welcome flow plus built-in live system installer. It is a standalone Rust + Qt 6/QML Cargo project
+(the binary is still named `althyn-setup`) with its own README, tests and feature flags.
 
-- First-boot welcome flow: language selection (applied via `localectl`/`/etc/locale.conf`), greeting
-  and VamoraOS intro/ToS pages, battery indicator, frosted-glass card and animated navigation
-  button; `Ctrl+Shift+Q` exits safely; can hand off to `/opt/vamora/installer`.
+- **Live session:** welcome → language → terms → **Install / Try**; language selection applied via
+  `localectl`/`/etc/locale.conf`, battery indicator, frosted-glass card and animated navigation
+  button.
+- **Built-in installer:** type → disk & method (erase whole disk, install alongside, manual) →
+  keyboard → timezone → account → review → progress → restart. Supports ext4/xfs/btrfs, optional
+  separate `/home`, RAM-sized swap, optional LUKS2 encryption, BIOS/UEFI bootloader setup, package
+  groups and pre-install validation/verification. The UI runs a root helper
+  (`althyn-setup --run-install`) that reports JSON-line progress.
+- **OEM mode:** prepares the machine with a temporary `althyn-oem` user and
+  `/etc/althyn/oem-pending`; on first boot `althyn-setup` detects OEM mode, asks language,
+  keyboard, timezone and account, applies them and reboots.
+- **Helper modes without Qt** (`cargo build --no-default-features`, e.g. `--probe`, `--plan`,
+  `--run-install`, `--oem-finish`, `--net-status`, `--wifi-list`, `--wifi-connect`, `--cleanup`) and
+  test switches are documented in [`setup/README.md`](setup/README.md).
 
 ### Shared library — `althyn-common` (`common/`)
 
@@ -367,10 +381,24 @@ cargo build -p althyn-bar
 cargo run -p althyn-launcher
 ```
 
+After a fresh clone, initialise the submodules first:
+
+```bash
+git submodule update --init --recursive
+```
+
 The workspace contains the packages in `common` (`althyn-common`), `dock`, `error`, `home`,
-`launcher`, `lock`, `power`, `settings`, `statusbar`, and `setup/oem`. The compositor
-(`compositor/`) is its own Cargo project with a separate lockfile; `install.sh` builds it too
-(with `--features udev` for real hardware; `--features hwc` for Droidian).
+`launcher`, `lock`, `power`, `settings`, and `statusbar`. Two components are separate Cargo
+projects built on their own:
+
+- `compositor/` — the Wayland compositor `althyn-core` (separate lockfile; `install.sh` builds it
+  with `--features udev` for real hardware, or `--features hwc` on Droidian).
+- `setup/` — the `althyn-live-setup` submodule producing `althyn-setup` (welcome flow + live
+  installer). Build it with `cargo build --release` inside `setup/`.
+
+```bash
+(cd setup && cargo build --release)
+```
 
 ## Layout and executables
 
@@ -387,7 +415,7 @@ The workspace contains the packages in `common` (`althyn-common`), `dock`, `erro
 | `runner/` | `althyn` (session launcher script) + helper scripts, fonts, session/portal files |
 | `settings/` | `vamora-settings` |
 | `statusbar/` | `althyn-bar` |
-| `setup/oem/` | `althyn-setup` |
+| `setup/` | `althyn-live-setup` submodule — `althyn-setup` (welcome + live installer) |
 | `branding/` | wallpapers, Instrument Sans font files |
 | `scripts/` | helper scripts (`build-layer-shell-qt.sh`) |
 | `docs/` | specifications, screenshots, icons/animations/requirements notes |
@@ -412,8 +440,9 @@ In a terminal `install.sh` shows a menu (Althyn desktop environment, VamoraSys, 
 LayerShellQt, and the planned AlthynDM). Re-running it updates an existing installation. The
 installer:
 
-- installs binaries (`althyn-dock`, `althyn-home`, `althyn-launcher`, `althyn-power`,
-  `althyn-error`, `althyn-lock`, `vamora-settings`, `althyn-bar`, `althyn-setup`, `althyn-core`,
+- initialises/builds the `setup/` submodule and installs its `althyn-setup` binary alongside the
+  workspace and compositor binaries (`althyn-dock`, `althyn-home`, `althyn-launcher`,
+  `althyn-power`, `althyn-error`, `althyn-lock`, `vamora-settings`, `althyn-bar`, `althyn-core`,
   `althyn`) into `/usr/local/bin` and removes legacy `vamora-*` names;
 - installs `althyn-calc` if a built calculator binary exists in a sibling `althyn-calc` repo;
 - installs the session entries `/usr/share/wayland-sessions/session.vamora.althyn.desktop` and
@@ -433,7 +462,8 @@ session menu. Runtime needs: `vamorasys`, `swaybg` (Wayland wallpaper), and `ope
 - [`compositor/README.md`](compositor/README.md) — compositor backends, build flags, Smithay notes, limitations.
 - [`statusbar/README.md`](statusbar/README.md) — status bar, start menu, calendar, colour API and bar states.
 - [`statusbar/tiles/README.md`](statusbar/tiles/README.md) — control-centre tile provider JSON format.
-- [`home/README.md`](home/README.md), [`power/README.md`](power/README.md), [`setup/README.md`](setup/README.md) — component notes.
+- [`home/README.md`](home/README.md), [`power/README.md`](power/README.md) — component notes.
+- [`setup/README.md`](setup/README.md) — `althyn-live-setup` submodule: welcome flow, installer, partitioning, OEM mode and image requirements.
 - [`settings/CHANGES.md`](settings/CHANGES.md) — Settings features and UX/accessibility changes.
 - [`docs/ANIMATIONS.md`](docs/ANIMATIONS.md) — unlock animation curves and timing.
 - [`docs/ICON-PACKS.md`](docs/ICON-PACKS.md) — icon themes and `VamoraPackage` packs.

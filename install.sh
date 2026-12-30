@@ -53,7 +53,7 @@ set -euo pipefail
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
-BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-setup althyn-lock)
+BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-lock)
 # Names used before the rename; removed from the install destination.
 LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu vamora-statusbar vamora-welcome vamora-compositor)
 
@@ -62,6 +62,7 @@ COMPOSITOR_DIR="$REPO_ROOT/compositor"
 # The calculator lives in its own repo next to Althyn. It is not built here;
 # if a release binary already exists it is installed as `althyn-calc`.
 CALC_DIR="${ALTHYN_CALC_DIR:-$REPO_ROOT/../althyn-calc}"
+SETUP_DIR="$REPO_ROOT/setup"
 
 CHROOT_DIR=""
 SKIP_BUILD=0
@@ -370,6 +371,13 @@ if [ "$SKIP_BUILD" -eq 0 ]; then
     || die "the lock screen needs the PAM headers: sudo apt install libpam0g-dev"
   info "building Althyn (cargo build --release --workspace)"
   run cargo build --release --workspace
+
+  # ---- live setup (git submodule, standalone Cargo project) ----
+  if [ ! -f "$SETUP_DIR/Cargo.toml" ]; then
+    die "setup/ submodule is missing — run: git submodule update --init --recursive"
+  fi
+  info "building Althyn live setup (cargo build --release in setup/)"
+  ( cd "$SETUP_DIR" && run cargo build --release )
 fi
 
 # ---- compositor ----
@@ -422,6 +430,7 @@ if [ "$DRY_RUN" -eq 0 ]; then
   for bin in "${BINARIES[@]}"; do
     [ -x "target/release/$bin" ] || die "target/release/$bin is missing — build it first (drop --skip-build, or build just this crate)."
   done
+  [ -x "$SETUP_DIR/target/release/althyn-setup" ] || die "setup/target/release/althyn-setup is missing — run git submodule update --init --recursive, then build it (drop --skip-build)."
 fi
 
 # ───────────────────────────── install ─────────────────────────────
@@ -441,6 +450,7 @@ info "installing binaries → ${DESTROOT}/usr/local/bin/"
 for bin in "${BINARIES[@]}"; do
   put "target/release/$bin" "/usr/local/bin/$bin" 755
 done
+put "$SETUP_DIR/target/release/althyn-setup" "/usr/local/bin/althyn-setup" 755
 if [ "$WITH_COMPOSITOR" -eq 1 ]; then
   put "$COMPOSITOR_DIR/target/release/$COMPOSITOR_BIN" "/usr/local/bin/$COMPOSITOR_BIN" 755
 fi

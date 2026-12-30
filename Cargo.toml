@@ -11,8 +11,7 @@ members = [
     "power",
     "settings",
     "statusbar",
-    "setup/oem",
 ]
-# Built separately (its own lockfile, optional `udev` feature), see
-# compositor/README.md and install.sh.
-exclude = ["compositor"]
+# Built separately (its own lockfile / Cargo project), see their READMEs:
+# compositor/ (Althyn compositor) and setup/ (althyn-live-setup submodule).
+exclude = ["compositor", "setup"]
