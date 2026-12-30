@@ -130,3 +130,13 @@ mod unlock_tests {
         assert!(j.contains("\"name\":\"Bouncy\"") && j.contains("\"back\":true"));
     }
 }
+
+/// Whether the Althyn compositor has the screen locked (see its `lock::publish`).
+/// Always false outside a Wayland session.
+pub fn screen_locked() -> bool {
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return false;
+    }
+    let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") else { return false };
+    std::fs::read_to_string(std::path::Path::new(&dir).join("vamora-locked")).is_ok_and(|s| s.trim() == "1")
+}

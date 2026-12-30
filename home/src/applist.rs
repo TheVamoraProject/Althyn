@@ -37,6 +37,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "animSlow"]
         fn anim_slow(self: &AppList) -> f64;
+        /// The lock screen is up.
+        #[qinvokable]
+        #[cxx_name = "screenLocked"]
+        fn screen_locked(self: &AppList) -> bool;
         #[qinvokable]
         #[cxx_name = "loadLayout"]
         fn load_layout(self: &AppList) -> QString;
@@ -113,6 +117,7 @@ impl qobject::AppList {
     pub fn unlock_animation(&self) -> i32 { althyn_common::shell::setting_int("homescreen.unlock_animation", 1).max(1) }
     pub fn unlock_spec(&self) -> QString { QString::from(althyn_common::shell::unlock_setting_json().as_str()) }
     pub fn anim_slow(&self) -> f64 { althyn_common::shell::anim_slow() }
+    pub fn screen_locked(&self) -> bool { althyn_common::shell::screen_locked() }
     pub fn get_grid(&self) -> QString {
         let raw = althyn_common::shell::setting("homescreen.grid");
         let grid = if parse_grid(&raw).is_some() { raw } else { "4x6".to_string() };

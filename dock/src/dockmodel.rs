@@ -65,6 +65,10 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "animSlow"]
         fn anim_slow(self: &DockModel) -> f64;
+        /// The lock screen is up.
+        #[qinvokable]
+        #[cxx_name = "screenLocked"]
+        fn screen_locked(self: &DockModel) -> bool;
 
         /// Launches a dock entry's Exec string.
         #[qinvokable]
@@ -215,6 +219,7 @@ impl qobject::DockModel {
     pub fn launch_icon_file(&self) -> QString { QString::from(launch_dir().join("vamora-launch.png").to_string_lossy().as_ref()) }
     pub fn unlock_spec(&self) -> QString { QString::from(althyn_common::shell::unlock_setting_json().as_str()) }
     pub fn anim_slow(&self) -> f64 { althyn_common::shell::anim_slow() }
+    pub fn screen_locked(&self) -> bool { althyn_common::shell::screen_locked() }
 
     pub fn launch_app(&self, exec: &QString) {
         let cleaned = clean_exec(&format!("{}", exec));

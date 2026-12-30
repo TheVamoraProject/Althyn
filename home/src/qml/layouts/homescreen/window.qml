@@ -402,6 +402,30 @@ Window {
         }
     }
     Component.onCompleted: load()
+
+    // The unlock animation plays after every unlock, not only when the home
+    // screen starts. While locked the icons wait in their start pose.
+    property bool locked: false
+    function eachPage(f) {
+        for (var i = 0; i < pagesRepeater.count; i++) {
+            var page = pagesRepeater.itemAt(i)
+            if (page) f(page)
+        }
+    }
+    Timer {
+        interval: window.locked ? 30 : 200
+        running: true
+        repeat: true
+        onTriggered: {
+            var now = appList.screenLocked()
+            if (now === window.locked) return
+            window.locked = now
+            if (now) holdTimer.restart()
+            else { holdTimer.stop(); window.eachPage(function (p) { p.replayEntrance() }) }
+        }
+    }
+    // only once the lock screen has dropped over the icons
+    Timer { id: holdTimer; interval: 800; onTriggered: window.eachPage(function (p) { p.holdEntrance() }) }
     Timer { interval:3000; running:true; repeat:true; onTriggered:refresh() }
     // Entrance animation window: long enough for the slowest-staggered icon
     // (bottom-right of a full page) to finish blooming, comfortably before

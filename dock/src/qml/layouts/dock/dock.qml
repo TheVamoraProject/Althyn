@@ -462,6 +462,22 @@ Window {
             Translate { y: dockBar.unlock.dockRise * screen.height * (1 - dockBar.prog) }
         ]
         Component.onCompleted: unlockAnim.start()
+        // and again after every unlock (see the home screen)
+        property bool locked: false
+        function hold() { unlockAnim.stop(); fade = 0; prog = 0 }
+        Timer {
+            interval: dockBar.locked ? 30 : 200
+            running: true
+            repeat: true
+            onTriggered: {
+                var now = dockModel.screenLocked()
+                if (now === dockBar.locked) return
+                dockBar.locked = now
+                if (now) holdTimer.restart()
+                else { holdTimer.stop(); dockBar.hold(); unlockAnim.start() }
+            }
+        }
+        Timer { id: holdTimer; interval: 800; onTriggered: dockBar.hold() }
         SequentialAnimation {
             id: unlockAnim
             ScriptAction { script: { var p = dockBar.parent.mapFromItem(null, screen.width / 2, screen.height / 2 - window.y); dockBar.qx = p.x; dockBar.qy = p.y } }

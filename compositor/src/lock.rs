@@ -198,6 +198,7 @@ impl State {
             return;
         }
         self.lock.locked = true;
+        publish(true);
         DROP.set(Drop::Waiting(Instant::now()));
         self.lock.last_input = Instant::now();
         self.swipe = None;
@@ -229,6 +230,7 @@ impl State {
     }
 
     fn unlock(&mut self) {
+        publish(false);
         self.lock.locked = false;
         self.lock.screen_off = false;
         self.lock.last_input = Instant::now();
@@ -346,4 +348,11 @@ impl State {
         pointer.motion(self, under, &event);
         pointer.frame(self);
     }
+}
+
+/// Tells the shell (home screen, dock) whether the screen is locked, so they can
+/// play the unlock animation: `$XDG_RUNTIME_DIR/vamora-locked`, "1" or "0".
+pub fn publish(locked: bool) {
+    let dir = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into());
+    let _ = std::fs::write(std::path::Path::new(&dir).join("vamora-locked"), if locked { "1" } else { "0" });
 }

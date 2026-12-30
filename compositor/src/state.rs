@@ -312,7 +312,11 @@ impl State {
                 m => m,
             },
             swipe: None,
-            lock: crate::lock::Lock::new(),
+            lock: {
+                // clear what an earlier session may have left behind
+                crate::lock::publish(false);
+                crate::lock::Lock::new()
+            },
             overview: crate::shell::Overview {
                 // a stored "recents" is left over from last session: start on the home screen
                 open: config_mode == config::WmMode::Overview,

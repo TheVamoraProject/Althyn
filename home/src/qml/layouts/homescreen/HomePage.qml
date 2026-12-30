@@ -172,6 +172,13 @@ Item {
         }
     }
 
+    function holdEntrance() {
+        for (var i = 0; i < cellRepeater.count; i++) {
+            var c = cellRepeater.itemAt(i)
+            if (c) c.holdEntrance()
+        }
+    }
+
     Repeater {
         id: cellRepeater
         model: page.items
@@ -228,11 +235,15 @@ Item {
             // Same animation again on a cell that is already on screen: back to the start pose,
             // then run it (assigning prog / fade also drops their "firstLoad" bindings, which
             // is fine: the animation ends at 1 and nothing resets them afterwards).
-            function replayEntrance() {
+            function holdEntrance() {
                 if (!spec) return
                 entranceAnim.stop()
                 fade = 0
                 prog = 0
+            }
+            function replayEntrance() {
+                if (!spec) return
+                holdEntrance()
                 entranceAnim.start()
             }
             SequentialAnimation {
