@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import "ClockFonts.js" as ClockFonts
 
 // Wallpaper, date and clock of one lock screen style. The lock screen and the
 // editor's previews both draw this, so what you pick is what you get.
@@ -15,7 +16,6 @@ Item {
     property color ink: "white"      // the date
     signal picked()
 
-    readonly property var fonts: ["Instrument Sans", "DejaVu Serif", "DejaVu Sans Mono", "DejaVu Sans"]
     // 0 is the system wallpaper; the rest are branding/wallpapers/lock-*.jpg
     readonly property var walls: ["", "sky", "rose", "amber", "forest", "night"]
     readonly property var desk: wallpaper.split("\n")
@@ -24,7 +24,8 @@ Item {
     property color accentShade: "transparent"
     readonly property string picture: look.wall === 0 ? desk[0]
         : "file:///etc/VamoraSys/wallpapers/lock-" + walls[look.wall] + (width < height ? "-mobile" : "") + ".jpg"
-    readonly property string family: fonts[look.font]
+    readonly property string family: ClockFonts.all[look.font]
+    readonly property bool clockFont: look.font >= ClockFonts.system.length
 
     clip: true
 
@@ -64,35 +65,56 @@ Item {
                 anchors.centerIn: parent
                 text: Qt.formatDate(face.now, "dddd, d MMMM")
                 color: face.ink
-                font { family: face.family; pixelSize: 19 }
+                // many clock fonts only have digits
+                font { family: face.clockFont ? "Instrument Sans" : face.family; pixelSize: 19 }
             }
         }
         Item {
             id: clock
-            readonly property real px: (face.look.clock === "tall" ? 112 : face.look.clock === "stack" ? 92
+            readonly property real base: (face.look.clock === "tall" ? 112 : face.look.clock === "stack" ? 92
                 : face.look.clock === "corner" ? 64 : 96) * face.look.size
+            readonly property real px: base
+            // Tall clock fonts draw outside their line box: measure the digits
+            // so they neither cover the date nor each other.
+            TextMetrics { id: ink; font { family: face.family; pixelSize: clock.px; weight: Font.Normal } text: "0" }
+            FontMetrics { id: line; font: ink.font }
+            readonly property real inkTop: line.ascent + ink.tightBoundingRect.y
+            readonly property real over: face.clockFont ? Math.max(0, -inkTop) : 0
+            readonly property real under: face.clockFont ? Math.max(0, inkTop + ink.tightBoundingRect.height - line.height) : 0
+            readonly property real tall: digits.implicitHeight + over + under
+            // wide faces shrink to stay on the screen
+            readonly property real fit: Math.min(1, (face.width - 56) / Math.max(1, digits.implicitWidth),
+                face.height * 0.62 / Math.max(1, tall * stretch))
             // tall digits are stretched, so reserve the stretched height
             readonly property real stretch: face.look.clock === "tall" ? 1.6 : 1
-            width: digits.implicitWidth + 24
-            height: digits.implicitHeight * stretch
+            width: digits.implicitWidth * fit + 24
+            height: tall * fit * stretch
             anchors.horizontalCenter: block.corner ? undefined : parent.horizontalCenter
             Outline { }
             Grid {
                 id: digits
                 anchors.centerIn: parent
+                anchors.verticalCenterOffset: (clock.over - clock.under) / 2 * clock.fit * clock.stretch
                 columns: block.split ? 1 : 3
-                rowSpacing: -clock.px * 0.3
+                rowSpacing: face.clockFont ? ink.tightBoundingRect.height + clock.px * 0.12 - line.height : -clock.px * 0.3
                 horizontalItemAlignment: Grid.AlignHCenter
-                transform: Scale { origin.y: digits.height / 2; yScale: clock.stretch }
+                transform: Scale { origin.x: digits.width / 2; origin.y: digits.height / 2; xScale: clock.fit; yScale: clock.fit * clock.stretch }
                 Digits { text: Qt.formatTime(face.now, "hh"); color: face.look.hour }
-                Digits { visible: !block.split; text: ":"; color: face.look.hour }
+                Digits {
+                    visible: !block.split; text: ":"; color: face.look.hour
+                    font.family: ClockFonts.noColon(face.family) ? "Instrument Sans" : face.family
+                    font.pixelSize: ClockFonts.noColon(face.family) ? clock.base * 0.8 : clock.px
+                }
                 Digits { text: Qt.formatTime(face.now, "mm"); color: face.look.minute }
             }
         }
     }
 
     component Digits: Text {
-        font { family: face.family; pixelSize: clock.px; weight: Font.DemiBold }
+        // clock fonts have their own weight: asking for more would fake-bold them
+        font { family: face.family; pixelSize: clock.px; weight: face.clockFont ? Font.Normal : Font.DemiBold }
+        // the default distance-field renderer mangles some of these glyphs
+        renderType: Text.CurveRendering
     }
     component Outline: Rectangle {
         anchors.fill: parent

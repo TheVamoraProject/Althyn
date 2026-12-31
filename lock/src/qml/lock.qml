@@ -19,7 +19,7 @@ Item {
     readonly property color accent: auth.accent()
     readonly property string name: auth.user()
     // the lock screen's style; the editor changes it (not saved yet)
-    property var look: ({ wall: 0, clock: "classic", font: 0, size: 1, hour: "#ffffff", minute: "#ffffff", effect: 0 })
+    property var look: ({ wall: 0, clock: "classic", font: 7, size: 1, hour: "#ffffff", minute: "#ffffff", effect: 0 })
 
     Auth {
         id: auth

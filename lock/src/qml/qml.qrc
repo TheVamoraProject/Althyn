@@ -3,6 +3,7 @@
         <file>lock.qml</file>
         <file>LockEditor.qml</file>
         <file>LockFace.qml</file>
+        <file>ClockFonts.js</file>
         <file>StatusIcons.qml</file>
         <file>Notifications.qml</file>
         <file>icons/image.svg</file>

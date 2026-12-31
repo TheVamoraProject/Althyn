@@ -565,6 +565,12 @@ put "branding/fonts/instrument-sans/OFL.txt" "/usr/share/fonts/truetype/instrume
 put "runner/fonts/10-vamora-instrument-sans.conf" "/etc/fonts/conf.d/10-vamora-instrument-sans.conf" 644
 command -v fc-cache >/dev/null 2>&1 && run $SUDO fc-cache -f >/dev/null 2>&1 || note "fc-cache not found: run it once so Instrument Sans is picked up"
 
+info "installing lock screen clock fonts"
+for f in branding/fonts/clock/*.ttf; do
+  put "$f" "/usr/share/fonts/truetype/vamora-clock/$(basename "$f")" 644
+done
+command -v fc-cache >/dev/null 2>&1 && run $SUDO fc-cache -f >/dev/null 2>&1 || true
+
 info "installing X11 compositor config"
 put "runner/x11/picom.conf" "/etc/VamoraSys/althyn/picom.conf" 644
 

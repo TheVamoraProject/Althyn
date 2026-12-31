@@ -1,4 +1,5 @@
 import QtQuick
+import "ClockFonts.js" as ClockFonts
 import Qt5Compat.GraphicalEffects
 
 // Lock screen customization, opened by holding the lock screen. A dummy: it
@@ -52,9 +53,9 @@ Item {
     }
     readonly property var groups: [
         { title: "My styles", looks: [ed.start] },
-        { title: "Classic", looks: [look(1, "classic", 0), look(2, "classic", 0), look(3, "classic", 1)] },
-        { title: "Scenery", looks: [look(4, "tall", 0, "#d9fbf4", "#d9fbf4"), look(5, "corner", 0), look(3, "stack", 0)] },
-        { title: "Serif", looks: [look(3, "stack", 1, "#fff6d5", "#fff6d5"), look(2, "tall", 1), look(4, "classic", 1)] }
+        { title: "Classic", looks: [look(1, "classic", 12), look(2, "classic", 20), look(3, "classic", 21)] },
+        { title: "Scenery", looks: [look(4, "tall", 16, "#d9fbf4", "#d9fbf4"), look(5, "corner", 5), look(3, "stack", 19)] },
+        { title: "Serif", looks: [look(3, "stack", 17, "#fff6d5", "#fff6d5"), look(2, "tall", 13), look(4, "classic", 8)] }
     ]
     property var start: applied
 
@@ -454,19 +455,25 @@ Item {
             spacing: panel.height < 440 ? 4 : 10
             visible: ed.tab === 1
             Header { text: "FONT" }
-            Row {
+            ListView {
+                width: parent.width
+                height: 52
+                orientation: ListView.Horizontal
                 spacing: 8
-                Repeater {
-                    model: ["Instrument Sans", "DejaVu Serif", "DejaVu Sans Mono", "DejaVu Sans"]
-                    Rectangle {
-                        required property string modelData
-                        required property int index
-                        width: (panel.width - 32 - 24) / 4; height: 52; radius: 14
-                        color: ed.cCard
-                        border { width: ed.draft.font === index ? 2 : 1; color: ed.draft.font === index ? ed.cAccent : ed.cBorder }
-                        Text { anchors.centerIn: parent; text: "35"; color: ed.cText; font { family: parent.modelData; pixelSize: 22; weight: Font.DemiBold } }
-                        MouseArea { anchors.fill: parent; onClicked: ed.set("font", parent.index) }
-                    }
+                clip: true
+                model: ClockFonts.all
+                currentIndex: ed.draft.font
+                // open on the chosen font
+                onVisibleChanged: if (visible) positionViewAtIndex(ed.draft.font, ListView.Center)
+                delegate: Rectangle {
+                    required property string modelData
+                    required property int index
+                    width: (panel.width - 32 - 24) / 4; height: 52; radius: 14
+                    color: ed.cCard
+                    clip: true
+                    border { width: ed.draft.font === index ? 2 : 1; color: ed.draft.font === index ? ed.cAccent : ed.cBorder }
+                    Text { anchors.centerIn: parent; text: "35"; color: ed.cText; font { family: parent.modelData; pixelSize: 22; weight: parent.index < ClockFonts.system.length ? Font.DemiBold : Font.Normal } }
+                    MouseArea { anchors.fill: parent; onClicked: ed.set("font", parent.index) }
                 }
             }
             Header { text: "SIZE" }
