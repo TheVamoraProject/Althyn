@@ -1725,7 +1725,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: 6
                         Pill { label: "Install"; on: true; enabled: awpPath.text !== ""; onTapped: wp.change(["install", awpPath.text.trim()]) }
-                        Pill { label: "Remove selected"; enabled: !!wp.picked && wp.picked.source === "user"; onTapped: { var id = wp.current; wp.apply("edgeon"); wp.change(["uninstall", id]) } }
+                        Pill { label: "Remove selected"; enabled: !!wp.picked && wp.picked.source === "user"; onTapped: { var id = wp.current; wp.apply(wp.run(["default"])); wp.change(["uninstall", id]) } }
                     }
                     Text { visible: wp.status !== ""; text: wp.status; color: vamifyPage.pageMuted; font.pixelSize: 12; wrapMode: Text.WrapAnywhere; Layout.fillWidth: true }
                 }

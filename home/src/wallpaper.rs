@@ -2,7 +2,7 @@
 //! doing, so a dynamic wallpaper can react: the shell state, page changes and app taps.
 //!
 //! Fire-and-forget on a worker thread: the UI never waits for D-Bus, and when no wallpaper service is
-//! running (swaybg/feh setups) the calls are dropped and not retried for a few seconds.
+//! running (a still-image wallpaper) the calls are dropped and not retried for a few seconds.
 
 use std::sync::{OnceLock, mpsc};
 use std::time::{Duration, Instant};

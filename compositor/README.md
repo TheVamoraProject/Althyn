@@ -18,7 +18,7 @@ It is a plain window manager: just a base more features are coming soon.
   it to hide / change colour for maximized windows), viewporter, fractional-scale,
   cursor-shape, data-device + primary-selection, linux-dmabuf, shm, xdg-output.
 - **Layer shell** is what places the status bar (top, reserves its height), the dock,
-  the home screen (bottom layer), the wallpaper (`swaybg`) and the menu popups
+  the home screen (bottom layer), the wallpaper (`althyn-wp`) and the menu popups
   (overlay). Windows are kept inside the area the layers leave free.
 - **VamoraSys settings**: `wm.focus_mode`, `wm.animations`, `wm.transparency`,
   `wm.window_effects` and `keyboard.*` are read with `vamorasys settings get` and

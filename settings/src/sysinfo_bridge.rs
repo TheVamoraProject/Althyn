@@ -1613,8 +1613,8 @@ fn wallpaper_cmd(args: &str) -> String {
             .ok()
             .and_then(|h| std::fs::read_to_string(format!("{h}/.VamoraSys/althyn/wp/current")).ok())
             .map(|s| s.trim().to_string())
-            .or_else(|| std::fs::read_to_string("/etc/VamoraSys/althyn/wp/.default").ok().map(|s| s.trim().to_string()))
-            .unwrap_or_else(|| "edgeon".into()),
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| wallpaper_cmd("default")),
         ["apply", id] => match Command::new("althyn-wp").arg(id).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
             Ok(mut child) => {
                 std::thread::spawn(move || child.wait()); // no zombies

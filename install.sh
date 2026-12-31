@@ -8,7 +8,9 @@
 # Running it again later (after a `git pull`) re-builds and re-installs
 # over the top — that's the "updater" half, same command either way.
 #
-#   ./install.sh                 build + install onto this machine
+#   ./install.sh                 install the packages it needs (apt), then
+#                                 build + install everything onto this machine
+#   ./install.sh --no-deps       don't install packages or Rust
 #   ./install.sh --skip-build    reinstall using whatever's already in
 #                                 target/release (no rebuild)
 #   ./install.sh --chroot DIR    stage into DIR/config/includes.chroot
@@ -19,14 +21,14 @@
 #                                 (althyn --run-x11) still works without it,
 #                                 the Wayland session does not
 #   ./install.sh --with-layer-shell-qt
-#                                 also build + install LayerShellQt from
-#                                 source (see scripts/) if it is missing
-#   ./install.sh -y, --yes       no menu: VamoraSys + Althyn + the compositor (if its
-#                                 libraries are there); LayerShellQt only with its flag
+#                                 build + install LayerShellQt from source (see
+#                                 scripts/) if it is missing (default)
+#   ./install.sh -y, --yes       no menu: install everything
 #   ./install.sh --no-vamorasys  skip the VamoraSys step (you manage it yourself)
 #   ./install.sh --vamorasys-dir DIR
 #                                 where the VamoraSys source is (default: a
-#                                 VamoraSys folder next to this repo)
+#                                 VamoraSys folder next to this repo, cloned
+#                                 there if missing)
 #   ./install.sh --dry-run       show what would happen, change nothing
 #
 # Binaries -> /usr/local/bin/ (althyn-dock, althyn-home, althyn-launcher,
@@ -37,7 +39,9 @@
 # vamora-statusbar, ...) is removed so nothing stale is left on PATH.
 # Sessions -> /usr/share/xsessions/vamora.desktop
 #             /usr/share/wayland-sessions/session.vamora.althyn.desktop
-# Wallpapers -> /etc/VamoraSys/wallpapers/
+# Wallpapers -> /etc/VamoraSys/wallpapers/ (pictures)
+#               /etc/VamoraSys/althyn/wp/ (althyn-wp wallpapers, incl. Lock Sky,
+#               Edgeon 3D, adaptive Edgeon and Waves)
 # Control center tiles -> /etc/VamoraSys/althyn/statusbar/controlcenter/tiles/
 #
 # In a terminal the script opens a small menu (same look and keys as
@@ -66,7 +70,8 @@ CALC_DIR="${ALTHYN_CALC_DIR:-$REPO_ROOT/../althyn-calc}"
 CHROOT_DIR=""
 SKIP_BUILD=0
 WITH_COMPOSITOR=1
-WITH_LAYER_SHELL_QT=0
+WITH_LAYER_SHELL_QT=1
+WITH_DEPS=1
 ASSUME_YES=0
 WITH_VAMORASYS=1
 VAMORASYS_DIR="${VAMORASYS_SRC:-}"
@@ -116,6 +121,7 @@ while [ $# -gt 0 ]; do
     --no-compositor) WITH_COMPOSITOR=0; COMPOSITOR_FORCED=1; shift ;;
     --with-layer-shell-qt) WITH_LAYER_SHELL_QT=1; LSQT_FORCED=1; shift ;;
     -y|--yes) ASSUME_YES=1; shift ;;
+    --no-deps) WITH_DEPS=0; shift ;;
     --no-vamorasys) WITH_VAMORASYS=0; shift ;;
     --vamorasys-dir)
       [ $# -ge 2 ] || die "--vamorasys-dir needs a path"
@@ -207,7 +213,7 @@ build_menu() {
   if [ "$COMPOSITOR_FORCED" -eq 1 ]; then
     [ "$WITH_COMPOSITOR" -eq 1 ] && menu_add compositor "Wayland compositor (althyn-core)" "needed for the Wayland session" on \
                                  || menu_add compositor "Wayland compositor (althyn-core)" "skipped by --no-compositor, X11 session only" off
-  elif [ -n "$missing" ] && [ "$SKIP_BUILD" -eq 0 ]; then
+  elif [ -n "$missing" ] && [ "$SKIP_BUILD" -eq 0 ] && { [ "$WITH_DEPS" -eq 0 ] || ! command -v apt-get >/dev/null 2>&1; }; then
     menu_add compositor "Wayland compositor (althyn-core)" "missing libraries: $missing" off
   else
     menu_add compositor "Wayland compositor (althyn-core)" "needed for the Wayland session; X11 works without it" on
@@ -318,6 +324,58 @@ else
   fi
 fi
 
+# ───────────────────────────── packages ─────────────────────────────
+# Everything needed to build and run Althyn. Names your release does not have are
+# skipped with a warning instead of failing the whole apt run.
+APT_PACKAGES=(
+  build-essential pkg-config cmake git curl unzip extra-cmake-modules
+  libwayland-dev wayland-protocols libxkbcommon-dev libinput-dev libudev-dev libseat-dev
+  libpam0g-dev libgbm-dev libdrm-dev libegl-dev libgles-dev
+  qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-wayland-dev qt6-quick3d-dev
+  qt6-svg-plugins qmake6
+  qml6-module-qtcore qml6-module-qtqml qml6-module-qtqml-workerscript qml6-module-qtquick
+  qml6-module-qtquick-controls qml6-module-qtquick-dialogs qml6-module-qtquick-effects
+  qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-templates
+  qml6-module-qtquick-window qml6-module-qtquick3d qml6-module-qt5compat-graphicaleffects
+  liblayershellqtinterface-dev layer-shell-qt
+  openbox picom xwayland breeze-cursor-theme
+  grim wf-recorder wl-clipboard libnotify-bin xdg-desktop-portal-wlr xdg-desktop-portal-gtk
+  pipewire wireplumber
+)
+
+install_packages() {
+  if ! command -v apt-get >/dev/null 2>&1; then
+    warn "no apt-get here: install the packages in docs/REQUIREMENTS.md yourself."
+    return 0
+  fi
+  info "installing packages (apt)"
+  run $SUDO apt-get update || warn "apt-get update failed; using the package lists already there"
+  local p have=() missing=()
+  for p in "${APT_PACKAGES[@]}"; do
+    if apt-cache show "$p" >/dev/null 2>&1; then have+=("$p"); else missing+=("$p"); fi
+  done
+  [ ${#missing[@]} -eq 0 ] || warn "not available from apt, skipped: ${missing[*]}"
+  run $SUDO apt-get install -y "${have[@]}"
+}
+
+# The compositor needs Rust 1.85 or newer, which many distro cargo packages are not.
+install_rust() {
+  export PATH="$HOME/.cargo/bin:$PATH"
+  if command -v rustc >/dev/null 2>&1 && [ "$(rustc --version | cut -d. -f2)" -ge 85 ]; then return 0; fi
+  info "installing Rust (rustup)"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    note "would run: rustup installer from https://sh.rustup.rs"
+  else
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+    command -v rustup >/dev/null 2>&1 && rustup default stable
+  fi
+}
+
+if [ "$WITH_DEPS" -eq 1 ] && [ "$IS_CHROOT" -eq 0 ]; then
+  install_packages
+  [ "$SKIP_BUILD" -eq 1 ] || install_rust
+fi
+
 # ───────────────────────────── VamoraSys (required) ─────────────────────────────
 # An existing install is only updated (update.sh replaces the binaries and keeps
 # every database); a missing one gets install.sh. Both run as the normal user and
@@ -328,7 +386,15 @@ install_vamorasys() {
     warn "VamoraSys is not installed by --chroot; add it to the image separately."
     return 0
   fi
-  if ! src="$(find_vamorasys_src)"; then
+  if ! src="$(find_vamorasys_src)" && [ "$WITH_DEPS" -eq 1 ] && [ -z "$VAMORASYS_DIR" ] \
+     && [ ! -e "$REPO_ROOT/../VamoraSys" ]; then
+    info "fetching VamoraSys next to this repo"
+    run git clone --depth 1 https://github.com/TheVamoraProject/VamoraSys.git "$REPO_ROOT/../VamoraSys" \
+      || warn "could not clone VamoraSys"
+    src="$(find_vamorasys_src)" || src=""
+    if [ -z "$src" ] && [ "$DRY_RUN" -eq 1 ]; then return 0; fi
+  fi
+  if [ -z "${src:-}" ]; then
     if [ "$INTERACTIVE" -eq 1 ]; then
       printf '  %sVamoraSys source folder not found next to this repo.%s\n' "$YELLOW" "$RESET"
       read -r -e -p "  Path to the VamoraSys folder (empty to skip): " VAMORASYS_DIR
@@ -382,7 +448,7 @@ if [ "$WITH_COMPOSITOR" -eq 1 ]; then
   [ -f "$COMPOSITOR_DIR/Cargo.toml" ] || die "compositor/ is missing — use --no-compositor to skip it."
   if [ "$SKIP_BUILD" -eq 0 ]; then
     missing="$(compositor_missing_libs)"
-    if [ -n "$missing" ]; then
+    if [ -n "$missing" ] && [ "$DRY_RUN" -eq 0 ]; then
       warn "the compositor needs these development libraries, not found: $missing"
       note "Debian/Ubuntu: sudo apt install pkg-config libwayland-dev libxkbcommon-dev libinput-dev libudev-dev libseat-dev libpam0g-dev libgbm-dev libdrm-dev libegl-dev libgles-dev xwayland"
       die "install them, or run with --no-compositor (only the X11 session will work then)."
@@ -410,7 +476,8 @@ fi
 if ! layer_shell_qt_present; then
   if [ "$WITH_LAYER_SHELL_QT" -eq 1 ] && [ -z "$CHROOT_DIR" ]; then
     info "building LayerShellQt (scripts/build-layer-shell-qt.sh)"
-    ( cd "$(mktemp -d)" && run $SUDO env PREFIX=/usr/local "$REPO_ROOT/scripts/build-layer-shell-qt.sh" )
+    ( cd "$(mktemp -d)" && run $SUDO env PREFIX=/usr/local "$REPO_ROOT/scripts/build-layer-shell-qt.sh" ) \
+      || warn "LayerShellQt did not build (usually a Qt version mismatch, see scripts/build-layer-shell-qt.sh)"
   else
     warn "LayerShellQt (QML module org.kde.layershell) was not found."
     note "The status bar, dock and home screen will not start without it."
@@ -507,15 +574,23 @@ for f in branding/wallpapers/*; do
 done
 
 command -v unzip >/dev/null 2>&1 || { echo "unzip is needed to install wallpapers" >&2; exit 1; }
-for awp in wallpaper/dist/*.awp; do
-  w="$(basename "$awp" .awp)"
+# Extra wallpapers older installers shipped; only these system copies are removed.
+for w in bloom tint placeholder; do
+  run $SUDO rm -rf "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
+done
+for w in lock-sky edgeon-static edgeon waves; do
+  awp="wallpaper/dist/$w.awp"
   run $SUDO mkdir -p "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
   run $SUDO unzip -qo "$awp" -d "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
 done
-# Lock Sky is the default for new installs only; updates keep what they had.
+# Mark Lock Sky as the default on new installs. Without this file althyn-wp
+# picks Lock Sky too; a wallpaper the user chose is never changed.
 if [ "$UPDATING" -eq 0 ]; then
   run $SUDO sh -c 'echo lock-sky > "$1"' _ "$DESTROOT/etc/VamoraSys/althyn/wp/.default"
 fi
+
+# Some .awp files store their entries owner-only; unpacked by root, nobody else could read them.
+run $SUDO chmod -R a+rX "$DESTROOT/etc/VamoraSys/althyn/wp"
 
 info "installing control center tile providers"
 for f in statusbar/tiles/*.json; do

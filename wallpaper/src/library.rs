@@ -257,16 +257,20 @@ fn install_image(dest_root: &Path, src: &Path, ext: &str, force: bool) -> Result
     Ok(format!("installed {name} (image) -> {}", dest.display()))
 }
 
-/// What to show when nothing was chosen yet. A fresh install writes
-/// `lock-sky` into `.default`; updated systems have no such file and keep Edgeon.
+/// What to show when nothing was chosen yet: the `.default` file if it names an
+/// installed wallpaper, else Lock Sky, else adaptive Edgeon. The built-in 3D
+/// Edgeon is only left when none of those is installed.
 pub fn default_id() -> String {
-    roots()
-        .system
-        .iter()
-        .filter_map(|d| fs::read_to_string(d.join(".default")).ok())
-        .map(|s| s.trim().to_string())
-        .find(|id| resolve(id).is_some())
-        .unwrap_or_else(|| "edgeon".into())
+    let set = roots().system.iter().find_map(|d| fs::read_to_string(d.join(".default")).ok());
+    pick_default(set.as_deref().map(str::trim), |id| resolve(id).is_some())
+}
+
+fn pick_default(set: Option<&str>, installed: impl Fn(&str) -> bool) -> String {
+    set.into_iter()
+        .chain(["lock-sky", "edgeon-static"])
+        .find(|id| installed(id))
+        .unwrap_or("edgeon")
+        .to_string()
 }
 
 pub fn install(src: &str, system: bool, force: bool) -> Result<String, String> {
@@ -320,6 +324,16 @@ mod tests {
         let d = dir.join(name);
         fs::create_dir_all(&d).unwrap();
         fs::write(d.join("wallpaper.json"), r#"{"type":"dynamic","name":"T"}"#).unwrap();
+    }
+
+    #[test]
+    fn default_order() {
+        let all = |_: &str| true;
+        assert_eq!(pick_default(Some("waves"), all), "waves");
+        assert_eq!(pick_default(None, all), "lock-sky");
+        assert_eq!(pick_default(Some("gone"), |id| id != "gone"), "lock-sky");
+        assert_eq!(pick_default(None, |id| id != "lock-sky"), "edgeon-static");
+        assert_eq!(pick_default(None, |_| false), "edgeon");
     }
 
     #[test]

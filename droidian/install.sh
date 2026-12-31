@@ -14,7 +14,7 @@ sudo apt install -y build-essential pkg-config cmake git curl mold \
   liblayershellqtinterface-dev layer-shell-qt \
   libxkbcommon-dev libinput-dev libudev-dev libseat-dev libpam0g-dev \
   libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects \
-  xwayland swaybg breeze-cursor-theme android-headers-30 libhybris-dev
+  xwayland breeze-cursor-theme android-headers-30 libhybris-dev
 
 # Debian's libQt6Gui cannot draw through libhybris; Droidian builds one for
 # OpenGL ES. Only that file is swapped (installing the package would remove the
@@ -45,7 +45,8 @@ fi
 # Qt crates often fail to link with the default GNU ld
 export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=mold"
 
-./install.sh
+# packages and Rust were handled above; the desktop apt list does not fit a phone
+./install.sh --no-deps
 
 # ── switching between Phosh and Althyn ──
 user="$(id -un)"

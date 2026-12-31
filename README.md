@@ -32,8 +32,8 @@ and daemon.
 ### Session runner — `althyn` (`runner/althyn`)
 
 - Starts the Wayland session (`althyn-core -s <startup script>`) or the X11 session
-  (`althyn --run-x11`, using `openbox-session`, `feh`, `picom` with a GLX → xrender fallback).
-- Starts `swaybg`, `vamorasysd`, the status bar, dock and home screen with the right protocol flags
+  (`althyn --run-x11`, using `openbox-session`, `althyn-wp`, `picom` with a GLX → xrender fallback).
+- Starts `althyn-wp`, `vamorasysd`, the status bar, dock and home screen with the right protocol flags
   (`--run-x11` on X11; layer-shell on Wayland).
 - On the first run, runs the welcome screen (`althyn-setup`) before the homescreen/bar/dock and
   records a first-run marker in `~/.VamoraSys/althyn/runner/first-run-done`.
@@ -334,8 +334,8 @@ Droidian builds use the `hwc` backend and have their own installer/instructions 
 ### Runtime dependencies
 
 - **Core:** `vamorasys` and `vamorasysd` (built and installed automatically by `install.sh`)
-- **Wayland session:** `swaybg`, plus `xwayland` for X11 apps
-- **X11 session (fallback):** `openbox`, `feh`, `picom`
+- **Wayland session:** `xwayland` for X11 apps (the wallpaper is Althyn's own `althyn-wp`)
+- **X11 session (fallback):** `openbox`, `picom`
 - **Shell:** Qt 6 with QtQuick, QtQuick Controls, Qt5Compat.GraphicalEffects, and the
   LayerShellQt QML module (`org.kde.layershell`)
 - **Desktop integration (optional, per feature):**
@@ -348,7 +348,7 @@ Droidian builds use the `hwc` backend and have their own installer/instructions 
   - Connected Devices: Althyn Interconnectivity (`vamora-share`)
 
 ```bash
-sudo apt install -y swaybg openbox feh picom
+sudo apt install -y openbox picom   # ./install.sh does this for you
 ```
 
 The X11 session's compositor (picom) runs on the GPU through GLX;
@@ -415,14 +415,15 @@ projects built on their own:
 ## Install
 
 ```bash
-./install.sh                 # build + install to /usr/local/bin (uses sudo for install only)
+./install.sh                 # install packages (apt), build, install everything
+./install.sh --no-deps       # don't install packages or Rust
 ./install.sh --skip-build    # reinstall using existing target/release binaries
 ./install.sh --chroot DIR    # stage into a live-build project instead (no sudo)
 ./install.sh --no-compositor # skip althyn-core (X11 session only)
 ./install.sh --no-vamorasys  # skip the VamoraSys install/update step
 ./install.sh --vamorasys-dir DIR  # VamoraSys source directory (default: sibling folder)
 ./install.sh --with-layer-shell-qt # build/install LayerShellQt from source if missing
-./install.sh -y | --yes      # non-interactive install (VamoraSys + Althyn + compositor)
+./install.sh -y | --yes      # non-interactive install of everything
 ./install.sh --dry-run       # show what would happen, change nothing
 ```
 
@@ -444,7 +445,7 @@ installer:
 - writes an install breadcrumb to `/usr/local/share/althyn/installed` (commit + timestamp).
 
 After installing, log out and pick **"Vamora Althyn"** (Wayland) or **"Vamora Althyn (X11)"** in the
-session menu. Runtime needs: `vamorasys`, `swaybg` (Wayland wallpaper), and `openbox`, `feh`,
+session menu. Runtime needs: `vamorasys`, and `openbox`,
 `picom` (X11 session). For Droidian, see [`droidian/README.md`](droidian/README.md).
 
 ## Documentation

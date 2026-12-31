@@ -21,6 +21,7 @@ althyn-wp: Vamora wallpaper service (Wayland layer-shell / X11 Openbox)
   althyn-wp pack <folder> [out.awp]   build a .awp package from a folder with wallpaper.json
   althyn-wp install <file.awp|folder> [--system] [--force]   add a wallpaper or a pack
   althyn-wp uninstall <id>            remove an installed wallpaper/pack (defaults can't be removed)
+  althyn-wp default                   print the wallpaper used when none was chosen
   althyn-wp list [--json]             installed wallpapers (id, type, source)
   althyn-wp showcase [wallpaper]      desktop demo window with a fake AOD / lockscreen / homescreen
   althyn-wp                           restore the last wallpaper (or the built-in one)
@@ -127,6 +128,10 @@ fn main() {
                 }
                 Err(e) => die(&e),
             }
+        }
+        Some("default") => {
+            println!("{}", library::default_id());
+            exit(0);
         }
         Some("list") => {
             let all = library::all();
@@ -259,8 +264,8 @@ fn main() {
     let cfg = match if per_output { Ok(config::Config::default()) } else { config::load(&target) } {
         Ok(c) => c,
         Err(e) if !explicit => {
-            eprintln!("althyn-wp: could not restore {target}: {e}; using the built-in wallpaper");
-            config::load("edgeon").unwrap_or_else(|e| die(&e))
+            eprintln!("althyn-wp: could not restore {target}: {e}; using the default wallpaper");
+            config::load(&library::default_id()).or_else(|_| config::load("edgeon")).unwrap_or_else(|e| die(&e))
         }
         Err(e) => die(&e),
     };

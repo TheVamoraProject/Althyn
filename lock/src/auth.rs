@@ -206,12 +206,15 @@ impl qobject::Auth {
         }
         // Same choice as the desktop: the remembered one, else the install default.
         let home = std::env::var("HOME").unwrap_or_default();
-        let id = [format!("{home}/.VamoraSys/althyn/wp/current"), "/etc/VamoraSys/althyn/wp/.default".into()]
-            .iter()
-            .filter_map(|f| std::fs::read_to_string(f).ok())
+        let id = std::fs::read_to_string(format!("{home}/.VamoraSys/althyn/wp/current"))
+            .ok()
             .map(|s| s.trim().to_string())
-            .find(|s| !s.is_empty())
-            .unwrap_or_else(|| "edgeon".into());
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                let out = std::process::Command::new("althyn-wp").arg("default").output().ok()?;
+                out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+            })
+            .unwrap_or_else(|| "lock-sky".into());
         let out = std::process::Command::new("althyn-wp")
             .args(["preview", &id, if self.dark() { "dark" } else { "light" }, &self.accent().to_string()])
             .arg(if portrait { "1" } else { "0" })

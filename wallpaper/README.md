@@ -7,13 +7,7 @@ It takes the same options as `swaybg`. Package format: `FORMAT.md`.
 > display manager and Althyn Alpha 2. The Settings wallpaper page is not connected.
 
 ## Install
-From the repo root, as your normal user (Rust 1.85+, Qt 6.8+ with Quick 3D and Quick Effects;
-LayerShellQt on Wayland):
-
-    ./install-wp.sh               # wallpaper only, any desktop
-    ./install-wp.sh --althyn      # + new `althyn` runner and homescreen (Althyn already installed)
-    ./install-wp.sh --as-swaybg   # + /usr/local/bin/swaybg -> althyn-wp
-    ./install-wp.sh --uninstall   # restores what was there before
+`althyn-wp` is installed with Althyn: run `./install.sh` from the repo root.
 
 ## Use
     althyn-wp edgeon
