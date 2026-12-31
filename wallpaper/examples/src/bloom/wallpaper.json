@@ -1,0 +1,47 @@
+{
+  "format": 1,
+  "author": "VamoraOS",
+  "version": "1.0.0",
+  "name": "Bloom",
+  "type": "adaptive",
+  "description": "Image per accent and light/dark",
+  "light": "blue-l.jpg",
+  "dark": "blue-d.jpg",
+  "accent_variants": [
+    {
+      "accent": "#2563eb",
+      "light": "blue-l.jpg",
+      "dark": "blue-d.jpg"
+    },
+    {
+      "accent": "#7c3aed",
+      "light": "purple-l.jpg",
+      "dark": "purple-d.jpg"
+    },
+    {
+      "accent": "#db2777",
+      "light": "pink-l.jpg",
+      "dark": "pink-d.jpg"
+    },
+    {
+      "accent": "#dc2626",
+      "light": "red-l.jpg",
+      "dark": "red-d.jpg"
+    },
+    {
+      "accent": "#ea580c",
+      "light": "orange-l.jpg",
+      "dark": "orange-d.jpg"
+    },
+    {
+      "accent": "#16a34a",
+      "light": "green-l.jpg",
+      "dark": "green-d.jpg"
+    },
+    {
+      "accent": "#0d9488",
+      "light": "teal-l.jpg",
+      "dark": "teal-d.jpg"
+    }
+  ]
+}

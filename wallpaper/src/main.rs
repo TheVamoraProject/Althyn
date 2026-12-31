@@ -76,7 +76,7 @@ fn main() {
     // A swaybg command line: parse it first, the rest of the options go on below.
     let mut args = args;
     let mut outputs = Vec::new();
-    let is_sub = matches!(args.first().map(String::as_str), Some("install" | "uninstall" | "list" | "showcase" | "ctl"));
+    let is_sub = matches!(args.first().map(String::as_str), Some("preview" | "install" | "uninstall" | "list" | "showcase" | "ctl"));
     let swaybg_cli = !is_sub && swaybg::wants(&args);
     if swaybg_cli {
         let mut warnings = Vec::new();
@@ -91,6 +91,21 @@ fn main() {
     }
 
     match args.first().map(String::as_str) {
+        Some("preview") => {
+            // preview <id> <dark|light> <accent> <portrait 0|1>: image URL, then the tint (may be empty)
+            let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
+            let cfg = config::load(arg(1)).unwrap_or_else(|e| die(&e));
+            let (dark, accent) = (arg(2) == "dark", arg(3));
+            // url, tint, shade (dynamic wallpapers: their preview.png)
+            if cfg.kind == "dynamic" {
+                let p = library::resolve(arg(1)).map(|e| e.preview).filter(|p| !p.is_empty());
+                println!("{}\n\n0", p.map(|p| format!("file://{p}")).unwrap_or_default());
+            } else {
+                let shade = if dark && cfg.shade > 0.0 { cfg.shade.max(cfg.dark_shade) } else { cfg.shade };
+                println!("{}\n{}\n{shade}", cfg.pick(dark, accent, arg(4) == "1"), cfg.tint(accent).unwrap_or(""));
+            }
+            exit(0)
+        }
         Some("install") => {
             let src = args.get(1).filter(|a| !a.starts_with('-')).unwrap_or_else(|| die("install <file.awp|folder> [--system] [--force]"));
             let system = args.iter().any(|a| a == "--system");
@@ -207,7 +222,7 @@ fn main() {
     let per_output = !outputs.is_empty();
     *swaybg::OUTPUTS.lock().unwrap() = outputs;
     let explicit = path.is_some();
-    let target = path.or_else(|| if showcase { None } else { library::recall() }).unwrap_or_else(|| "edgeon".into());
+    let target = path.or_else(|| if showcase { None } else { library::recall() }).unwrap_or_else(library::default_id);
 
     // swaybg behaviour: the new process takes over, so `kill $!` and `pkill` work as scripts expect.
     if swaybg_cli && ipc::send("ping").is_ok() {

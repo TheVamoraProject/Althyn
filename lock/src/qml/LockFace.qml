@@ -1,8 +1,9 @@
 import QtQuick
+import QtQuick.Effects
 
 // Wallpaper, date and clock of one lock screen style. The lock screen and the
 // editor's previews both draw this, so what you pick is what you get.
-// Dummy until there is a wallpaper system.
+// `wallpaper` is the desktop one: "url\ntint\nshade" from althyn-wp.
 Item {
     id: face
     property var look: ({ wall: 0, clock: "classic", font: 0, size: 1, hour: "#ffffff", minute: "#ffffff", effect: 0 })
@@ -13,12 +14,15 @@ Item {
     property bool bare: false      // only date and clock, no wallpaper
     property color ink: "white"      // the date
     signal picked()
-    readonly property real clockBottom: block.y + block.height
 
     readonly property var fonts: ["Instrument Sans", "DejaVu Serif", "DejaVu Sans Mono", "DejaVu Sans"]
     // 0 is the system wallpaper; the rest are branding/wallpapers/lock-*.jpg
     readonly property var walls: ["", "sky", "rose", "amber", "forest", "night"]
-    readonly property string picture: look.wall === 0 ? wallpaper
+    readonly property var desk: wallpaper.split("\n")
+    readonly property string tint: look.wall === 0 && desk.length > 1 ? desk[1] : ""
+    readonly property real shade: look.wall === 0 && desk.length > 2 ? Number(desk[2]) || 0 : 0
+    property color accentShade: "transparent"
+    readonly property string picture: look.wall === 0 ? desk[0]
         : "file:///etc/VamoraSys/wallpapers/lock-" + walls[look.wall] + (width < height ? "-mobile" : "") + ".jpg"
     readonly property string family: fonts[look.font]
 
@@ -30,7 +34,13 @@ Item {
         source: face.bare ? "" : face.picture
         sourceSize.width: 1920
         fillMode: Image.PreserveAspectCrop
+        layer.enabled: face.tint !== ""
+        layer.effect: MultiEffect {
+            colorization: 1.0
+            colorizationColor: face.tint
+        }
     }
+    Rectangle { anchors.fill: parent; visible: !face.bare && face.shade > 0; color: face.accentShade; opacity: face.shade }
     Rectangle { anchors.fill: parent; visible: !face.bare; color: "black"; opacity: face.look.effect === 1 ? 0.45 : 0.2 }
     Rectangle { anchors.fill: parent; visible: !face.bare && face.look.effect === 2; color: "#38ffffff" }
 

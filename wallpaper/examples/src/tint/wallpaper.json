@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "author": "VamoraOS",
+  "version": "1.0.0",
+  "name": "Tint",
+  "type": "static",
+  "description": "Grey image shaded with the accent",
+  "image": "bg.jpg",
+  "shade": {
+    "accent": 0.45,
+    "dark_black": 0.35
+  }
+}

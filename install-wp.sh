@@ -38,7 +38,8 @@ if [ "$REMOVE" -eq 1 ]; then
   done
   if ours; then $SUDO rm -f "$LINK"; fi
   $SUDO rm -f "$BIN/althyn-wp"
-  $SUDO rm -rf "$WALLS/edgeon"
+  for w in edgeon edgeon-static lock-sky waves bloom tint placeholder; do $SUDO rm -rf "$WALLS/$w"; done
+  $SUDO rm -f "$WALLS/.default"
   echo "althyn-wp removed"
   exit 0
 fi
@@ -64,10 +65,16 @@ PKGS=(-p althyn-wp)
 cargo build --release "${PKGS[@]}"
 T="${CARGO_TARGET_DIR:-target}/release"
 
+UPDATING=0
+if [ -e "$BIN/althyn-wp" ] || [ -e "$BIN/althyn" ]; then UPDATING=1; fi
 $SUDO install -Dm755 "$T/althyn-wp" "$BIN/althyn-wp"
 command -v unzip >/dev/null || die "unzip not found"
-$SUDO mkdir -p "$WALLS/edgeon"
-$SUDO unzip -qo wallpaper/dist/edgeon.awp -d "$WALLS/edgeon"
+for awp in wallpaper/dist/*.awp; do
+  w="$(basename "$awp" .awp)"
+  $SUDO mkdir -p "$WALLS/$w"
+  $SUDO unzip -qo "$awp" -d "$WALLS/$w"
+done
+if [ "$UPDATING" -eq 0 ]; then echo lock-sky | $SUDO tee "$WALLS/.default" >/dev/null; fi
 if [ "$ALTHYN" -eq 1 ]; then
   $SUDO mkdir -p "$BACKUP"
   for f in althyn althyn-home; do

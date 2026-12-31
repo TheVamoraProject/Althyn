@@ -78,6 +78,14 @@ pub mod qobject {
         fn set_appearance_theme(self: Pin<&mut SysInfo>, theme: QString) -> QString;
 
         /// Runs: vamorasys settings get appearance.accent_color
+        /// The machine name, for "user@host".
+        #[qinvokable]
+        fn hostname(self: &SysInfo) -> QString;
+
+        /// Runs `althyn-wp`; `args` is newline separated. See `wallpaper_cmd`.
+        #[qinvokable]
+        fn wallpaper(self: &SysInfo, args: &QString) -> QString;
+
         #[cxx_name = "getAccentColor"]
         #[qinvokable]
         fn get_accent_color(self: &SysInfo) -> QString;
@@ -430,6 +438,15 @@ impl qobject::SysInfo {
             }
             Err(error) => qs(&format!("error: {error}")),
         }
+    }
+
+    fn hostname(&self) -> QString {
+        let name = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        QString::from(name.trim())
+    }
+
+    fn wallpaper(&self, args: &QString) -> QString {
+        QString::from(&wallpaper_cmd(&args.to_string()))
     }
 
     pub fn get_accent_color(&self) -> QString {
@@ -1580,5 +1597,35 @@ mod tests {
         };
         println!("Detected device model: {model}");
         assert!(!is_placeholder_hardware(&model));
+    }
+}
+
+/// `apply <id>` starts the wallpaper (the new process takes over the old one),
+/// `current` returns the remembered id, everything else returns althyn-wp's output.
+fn wallpaper_cmd(args: &str) -> String {
+    use std::process::{Command, Stdio};
+    // no shell in between, so expand "~/" ourselves
+    let home = std::env::var("HOME").unwrap_or_default();
+    let args: Vec<String> = args.lines().map(|a| a.strip_prefix("~/").map_or_else(|| a.to_string(), |r| format!("{home}/{r}"))).collect();
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        ["current"] => std::env::var("HOME")
+            .ok()
+            .and_then(|h| std::fs::read_to_string(format!("{h}/.VamoraSys/althyn/wp/current")).ok())
+            .map(|s| s.trim().to_string())
+            .or_else(|| std::fs::read_to_string("/etc/VamoraSys/althyn/wp/.default").ok().map(|s| s.trim().to_string()))
+            .unwrap_or_else(|| "edgeon".into()),
+        ["apply", id] => match Command::new("althyn-wp").arg(id).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
+            Ok(mut child) => {
+                std::thread::spawn(move || child.wait()); // no zombies
+                "ok".into()
+            }
+            Err(e) => format!("error: althyn-wp: {e}"),
+        },
+        _ => match Command::new("althyn-wp").args(&args).output() {
+            Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).trim().to_string(),
+            Ok(o) => format!("error: {}", String::from_utf8_lossy(&o.stderr).trim()),
+            Err(e) => format!("error: althyn-wp: {e}"),
+        },
     }
 }

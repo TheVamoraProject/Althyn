@@ -15,7 +15,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const USER_SUBDIR: &str = ".VamoraSys/althyn/wp";
-pub const SYSTEM_DIRS: &[&str] = &["/etc/VamoraSys/althyn/wp", "/etc/VamoraSys/wallpapers"];
+pub const SYSTEM_DIRS: &[&str] = &["/etc/VamoraSys/althyn/wp"];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Entry {
@@ -28,6 +28,7 @@ pub struct Entry {
     pub author: String,
     pub version: String,
     pub description: String,
+    pub preview: String,
 }
 
 pub struct Roots {
@@ -85,7 +86,17 @@ fn entry(path: &Path, id: String, source: &str, pack: Option<String>) -> Option<
     let name = if cfg.name.is_empty() { name_of(path) } else { cfg.name.clone() };
     let meta: serde_json::Value = fs::read_to_string(path.join("wallpaper.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     let field = |k: &str| meta[k].as_str().unwrap_or_default().to_string();
-    Some(Entry { author: field("author"), version: field("version"), description: field("description"), id, name, kind: cfg.kind, source: source.into(), pack, path: path.to_string_lossy().into_owned() })
+    // preview.png if shipped, else the image itself
+    let preview = [Some("preview.png".to_string()), Some(field("image")), Some(field("light"))]
+        .into_iter()
+        .flatten()
+        .filter(|f| !f.is_empty())
+        .map(|f| path.join(f))
+        .find(|p| p.is_file())
+        .or_else(|| path.is_file().then(|| path.to_path_buf()).filter(|p| p.extension().is_some_and(|e| e != "awp")))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Some(Entry { preview, author: field("author"), version: field("version"), description: field("description"), id, name, kind: cfg.kind, source: source.into(), pack, path: path.to_string_lossy().into_owned() })
 }
 
 pub fn scan(root: &Path, source: &str) -> Vec<Entry> {
@@ -119,7 +130,7 @@ pub fn all() -> Vec<Entry> {
     let r = roots();
     let mut v = vec![Entry {
         id: "edgeon".into(),
-        name: "Edgeon (built-in 3D)".into(),
+        name: "Edgeon 3D".into(),
         kind: "dynamic".into(),
         source: "system".into(),
         pack: None,
@@ -127,6 +138,7 @@ pub fn all() -> Vec<Entry> {
         author: "VamoraOS".into(),
         version: String::new(),
         description: String::new(),
+        preview: String::new(),
     }];
     for s in &r.system {
         v.extend(scan(s, "system"));
@@ -195,12 +207,15 @@ fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
 pub fn install_to(dest_root: &Path, src: &str, force: bool) -> Result<String, String> {
     let p = config::expand(src).canonicalize().map_err(|e| format!("{src}: {e}"))?;
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if ["png", "jpg", "jpeg", "webp", "bmp", "gif"].contains(&ext.as_str()) && p.is_file() {
+        return install_image(dest_root, &p, &ext, force);
+    }
     let (root, name) = if p.is_dir() {
         (p.clone(), slug(&name_of(&p)))
     } else if ext == "awp" {
         (config::unpack(&p)?, slug(&p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()))
     } else {
-        return Err("install needs a .awp file or a folder".into());
+        return Err("install needs an image, a .awp file or a folder".into());
     };
     if name.is_empty() {
         return Err("cannot derive a name".into());
@@ -218,6 +233,40 @@ pub fn install_to(dest_root: &Path, src: &str, force: bool) -> Result<String, St
     }
     copy_dir(&from, &dest)?;
     Ok(format!("installed {name} ({what}) -> {}", dest.display()))
+}
+
+/// A bare picture becomes a static wallpaper folder, so it has metadata like any other.
+fn install_image(dest_root: &Path, src: &Path, ext: &str, force: bool) -> Result<String, String> {
+    let title = src.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = slug(&title);
+    if name.is_empty() {
+        return Err("cannot derive a name".into());
+    }
+    let dest = dest_root.join(&name);
+    if dest.exists() {
+        if !force {
+            return Err(format!("{name} is already installed (use --force to replace it)"));
+        }
+        fs::remove_dir_all(&dest).map_err(|e| e.to_string())?;
+    }
+    let file = format!("image.{ext}");
+    let meta = serde_json::json!({ "format": 1, "type": "static", "name": title, "image": file });
+    fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    fs::copy(src, dest.join(&file)).map_err(|e| e.to_string())?;
+    fs::write(dest.join("wallpaper.json"), meta.to_string()).map_err(|e| e.to_string())?;
+    Ok(format!("installed {name} (image) -> {}", dest.display()))
+}
+
+/// What to show when nothing was chosen yet. A fresh install writes
+/// `lock-sky` into `.default`; updated systems have no such file and keep Edgeon.
+pub fn default_id() -> String {
+    roots()
+        .system
+        .iter()
+        .filter_map(|d| fs::read_to_string(d.join(".default")).ok())
+        .map(|s| s.trim().to_string())
+        .find(|id| resolve(id).is_some())
+        .unwrap_or_else(|| "edgeon".into())
 }
 
 pub fn install(src: &str, system: bool, force: bool) -> Result<String, String> {

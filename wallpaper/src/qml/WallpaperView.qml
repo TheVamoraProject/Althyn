@@ -298,7 +298,8 @@ Item {
 
             property bool showB: false
             property Item pending: null
-            readonly property url wanted: view.isDynamic ? "" : view.out ? view.out.image : view.backend.pickImage(view.backend.dark, view.backend.accent, view.backend.revision)
+            readonly property url wanted: view.isDynamic ? "" : view.out ? view.out.image : view.backend.pickImage(view.backend.dark, view.backend.accent, view.height > view.width, view.backend.revision)
+            readonly property string tint: view.backend.tint(view.backend.accent, view.backend.revision)
             onWantedChanged: { request(wanted); view.updateSnapshot() }
 
             function request(u) {
@@ -320,6 +321,12 @@ Item {
             Image {
                 id: imgA
                 anchors.fill: parent
+                layer.enabled: images.tint !== ""
+                layer.effect: MultiEffect {
+                    colorization: 1.0
+                    colorizationColor: images.tint
+                    brightness: view.backend.dark ? -0.45 : 0
+                }
                 asynchronous: true; cache: false
                 fillMode: stage.fillMode(view.fitMode)
                 sourceSize: view.fitMode === "center" || view.fitMode === "tile" ? undefined : Qt.size(4096, 4096)
@@ -332,6 +339,12 @@ Item {
             Image {
                 id: imgB
                 anchors.fill: parent
+                layer.enabled: images.tint !== ""
+                layer.effect: MultiEffect {
+                    colorization: 1.0
+                    colorizationColor: images.tint
+                    brightness: view.backend.dark ? -0.45 : 0
+                }
                 asynchronous: true; cache: false
                 fillMode: stage.fillMode(view.fitMode)
                 sourceSize: view.fitMode === "center" || view.fitMode === "tile" ? undefined : Qt.size(4096, 4096)

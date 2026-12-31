@@ -430,6 +430,9 @@ put() { # put SRC DEST-RELATIVE-TO-DESTROOT MODE
   run $SUDO install -Dm"$mode" "$src" "$DESTROOT$rel"
 }
 
+UPDATING=0
+if [ -e "$DESTROOT/usr/local/bin/althyn" ]; then UPDATING=1; fi
+
 for old in "${LEGACY_BINARIES[@]}"; do
   if [ -e "$DESTROOT/usr/local/bin/$old" ] || [ -L "$DESTROOT/usr/local/bin/$old" ]; then
     info "removing old binary name $DESTROOT/usr/local/bin/$old"
@@ -504,8 +507,15 @@ for f in branding/wallpapers/*; do
 done
 
 command -v unzip >/dev/null 2>&1 || { echo "unzip is needed to install wallpapers" >&2; exit 1; }
-run $SUDO mkdir -p "$DESTROOT/etc/VamoraSys/althyn/wp/edgeon"
-run $SUDO unzip -qo wallpaper/dist/edgeon.awp -d "$DESTROOT/etc/VamoraSys/althyn/wp/edgeon"
+for awp in wallpaper/dist/*.awp; do
+  w="$(basename "$awp" .awp)"
+  run $SUDO mkdir -p "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
+  run $SUDO unzip -qo "$awp" -d "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
+done
+# Lock Sky is the default for new installs only; updates keep what they had.
+if [ "$UPDATING" -eq 0 ]; then
+  run $SUDO sh -c 'echo lock-sky > "$1"' _ "$DESTROOT/etc/VamoraSys/althyn/wp/.default"
+fi
 
 info "installing control center tile providers"
 for f in statusbar/tiles/*.json; do

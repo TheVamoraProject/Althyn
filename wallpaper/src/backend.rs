@@ -70,7 +70,11 @@ pub mod qobject {
         /// Image URL for the given mode/accent. `rev` only makes QML re-evaluate on `set`.
         #[qinvokable]
         #[cxx_name = "pickImage"]
-        fn pick_image(self: &WpBackend, dark: bool, accent: &QString, rev: i32) -> QString;
+        fn pick_image(self: &WpBackend, dark: bool, accent: &QString, portrait: bool, rev: i32) -> QString;
+
+        /// Custom colour to tint the art with, or "" when none.
+        #[qinvokable]
+        fn tint(self: &WpBackend, accent: &QString, rev: i32) -> QString;
 
         /// swaybg-style settings for one screen as JSON ("" = not used, "{}" = leave this screen alone).
         #[qinvokable]
@@ -223,8 +227,12 @@ impl qobject::WpBackend {
         auto::spawn(thread);
     }
 
-    pub fn pick_image(&self, dark: bool, accent: &QString, _rev: i32) -> QString {
-        QString::from(self.cfg.pick(dark, &accent.to_string()).as_str())
+    pub fn tint(&self, accent: &QString, _rev: i32) -> QString {
+        QString::from(self.cfg.tint(&accent.to_string()).unwrap_or(""))
+    }
+
+    pub fn pick_image(&self, dark: bool, accent: &QString, portrait: bool, _rev: i32) -> QString {
+        QString::from(self.cfg.pick(dark, &accent.to_string(), portrait).as_str())
     }
 
     pub fn output_config(&self, screen: &QString, _rev: i32) -> QString {

@@ -20,6 +20,9 @@ const IMAGE_EXTS: &[&str] = &["png", "jpg", "jpeg", "webp", "bmp", "gif", "svg",
 #[derive(Clone, Debug, Default)]
 pub struct Variant {
     pub rgb: (u8, u8, u8),
+    /// Art for portrait screens (same as dark/light when not shipped).
+    pub dark_mobile: String,
+    pub light_mobile: String,
     pub dark: String,
     pub light: String,
 }
@@ -43,6 +46,8 @@ pub struct Config {
     /// None = the accent always matters (default for third-party scenes).
     pub accent_rule: Option<(String, String)>,
     pub variants: Vec<Variant>,
+    /// Flat (landscape, portrait) art that gets tinted with a custom colour.
+    pub custom: Option<(String, String)>,
 }
 
 impl Default for Config {
@@ -59,6 +64,7 @@ impl Default for Config {
             params: "[]".into(),
             accent_rule: None,
             variants: Vec::new(),
+            custom: None,
         }
     }
 }
@@ -79,6 +85,7 @@ struct Manifest {
     accent_param: Option<ManifestAccentParam>,
     #[serde(default)]
     accent_variants: Vec<ManifestVariant>,
+    custom: Option<ManifestCustom>,
 }
 
 #[derive(Deserialize)]
@@ -99,17 +106,39 @@ struct ManifestVariant {
     image: Option<String>,
     dark: Option<String>,
     light: Option<String>,
+    dark_mobile: Option<String>,
+    light_mobile: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ManifestCustom {
+    image: String,
+    image_mobile: Option<String>,
 }
 
 impl Config {
+    /// The accent to tint the flat art with, when no shipped variant is close to it.
+    pub fn tint<'a>(&self, accent: &'a str) -> Option<&'a str> {
+        let rgb = parse_hex(accent)?;
+        (self.custom.is_some() && !self.variants.iter().any(|v| dist(v.rgb, rgb) <= 2000)).then_some(accent)
+    }
+
     /// Image URL for the current mode/accent (nearest accent variant wins).
-    pub fn pick(&self, dark: bool, accent: &str) -> String {
+    pub fn pick(&self, dark: bool, accent: &str, portrait: bool) -> String {
+        if let (Some(_), Some((wide, tall))) = (self.tint(accent), &self.custom) {
+            return if portrait { tall.clone() } else { wide.clone() };
+        }
         let base = if dark { &self.dark } else { &self.light };
         let Some(rgb) = parse_hex(accent) else { return base.clone() };
         self.variants
             .iter()
             .min_by_key(|v| dist(v.rgb, rgb))
-            .map(|v| if dark { v.dark.clone() } else { v.light.clone() })
+            .map(|v| match (portrait, dark) {
+                (false, false) => v.light.clone(),
+                (false, true) => v.dark.clone(),
+                (true, false) => v.light_mobile.clone(),
+                (true, true) => v.dark_mobile.clone(),
+            })
             .unwrap_or_else(|| base.clone())
     }
 }
@@ -243,10 +272,14 @@ pub(crate) fn load_manifest(file: &Path) -> Result<Config, String> {
     for v in &m.accent_variants {
         let rgb = parse_hex(&v.accent).ok_or(format!("bad accent in variants: {}", v.accent))?;
         let any = opt_rel(dir, &v.image)?;
+        let d = opt_rel(dir, &v.dark)?.or(any.clone()).unwrap_or(dark.clone());
+        let l = opt_rel(dir, &v.light)?.or(any).unwrap_or(light.clone());
         variants.push(Variant {
             rgb,
-            dark: opt_rel(dir, &v.dark)?.or(any.clone()).unwrap_or(dark.clone()),
-            light: opt_rel(dir, &v.light)?.or(any).unwrap_or(light.clone()),
+            dark_mobile: opt_rel(dir, &v.dark_mobile)?.unwrap_or(d.clone()),
+            light_mobile: opt_rel(dir, &v.light_mobile)?.unwrap_or(l.clone()),
+            dark: d,
+            light: l,
         });
     }
 
@@ -287,6 +320,14 @@ pub(crate) fn load_manifest(file: &Path) -> Result<Config, String> {
         params,
         accent_rule: m.accent_param.map(|a| (a.id, a.value)),
         variants,
+        custom: match &m.custom {
+            Some(c) => {
+                let wide = rel(dir, &c.image)?;
+                let tall = opt_rel(dir, &c.image_mobile)?.unwrap_or(wide.clone());
+                Some((wide, tall))
+            }
+            None => None,
+        },
     })
 }
 
@@ -307,14 +348,14 @@ mod tests {
             dark: "d".into(),
             light: "l".into(),
             variants: vec![
-                Variant { rgb: (255, 0, 0), dark: "red-d".into(), light: "red-l".into() },
-                Variant { rgb: (0, 0, 255), dark: "blue-d".into(), light: "blue-l".into() },
+                Variant { dark_mobile: String::new(), light_mobile: String::new(), rgb: (255, 0, 0), dark: "red-d".into(), light: "red-l".into() },
+                Variant { dark_mobile: String::new(), light_mobile: String::new(), rgb: (0, 0, 255), dark: "blue-d".into(), light: "blue-l".into() },
             ],
             ..Config::default()
         };
-        assert_eq!(c.pick(true, "#ee1111"), "red-d");
-        assert_eq!(c.pick(false, "#2563eb"), "blue-l");
-        assert_eq!(c.pick(true, "garbage"), "d");
+        assert_eq!(c.pick(true, "#ee1111", false), "red-d");
+        assert_eq!(c.pick(false, "#2563eb", false), "blue-l");
+        assert_eq!(c.pick(true, "garbage", false), "d");
     }
 
     #[test]

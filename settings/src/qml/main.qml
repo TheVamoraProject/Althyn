@@ -697,7 +697,7 @@ ApplicationWindow {
                        : (card.account.username ? String(card.account.username) : "Your profile")
             return "Profile, " + name
         }
-        Accessible.description: card.account.username ? card.account.username + "@vamora" : "Account and other users"
+        Accessible.description: card.account.username ? card.account.username + "@" + SysInfo.hostname() : "Account and other users"
         Accessible.onPressAction: card.activate()
 
         function activate() {
@@ -758,7 +758,7 @@ ApplicationWindow {
 
                 Text {
                     Layout.fillWidth: true
-                    text: card.account.username ? card.account.username + "@vamora" : "Account & other users"
+                    text: card.account.username ? card.account.username + "@" + SysInfo.hostname() : "Account & other users"
                     color: root.txtSecondary
                     font.pixelSize: 12
                     elide: Text.ElideRight

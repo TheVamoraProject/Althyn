@@ -60,7 +60,10 @@ USE_WP=0
 if command -v althyn-wp >/dev/null 2>&1 && [ ! -d /var/lib/lxc/android ]; then USE_WP=1; fi
 # No argument = restore the last wallpaper chosen; Edgeon the first time.
 WP_ARG="${ALTHYN_WALLPAPER:-}"
-if [ -z "$WP_ARG" ] && [ ! -s "$HOME/.VamoraSys/althyn/wp/current" ]; then WP_ARG=edgeon; fi
+# Updated from an older Althyn: bring the remembered wallpaper to its new place.
+OLD_WP="$HOME/.VamoraSys/apps/Althyn/wp/current"
+NEW_WP="$HOME/.VamoraSys/althyn/wp/current"
+if [ ! -s "$NEW_WP" ] && [ -s "$OLD_WP" ]; then mkdir -p "${NEW_WP%/*}" && cp "$OLD_WP" "$NEW_WP"; fi
 
 FIRST_RUN=0
 [ -f "$FIRST_RUN_MARKER" ] || FIRST_RUN=1

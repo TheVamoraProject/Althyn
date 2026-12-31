@@ -4,7 +4,7 @@ import Qt5Compat.GraphicalEffects
 import org.kde.layershell 1.0 as LayerShell
 import lib.vamora.althyn.lock
 
-// Two pages: the clock (with the navigation handle), and, after a swipe up,
+// Two pages: the clock (name and picture at the bottom), and, after a swipe up,
 // unlocking: face and fingerprint start scanning, the password always works.
 Item {
     id: root
@@ -38,7 +38,7 @@ Item {
         open = true
         scan()
     }
-    function close() { auth.openAfterUnlock(0); open = false; password = ""; error = "" }
+    function close() { open = false; password = ""; error = "" }
     function type(t) { reveal(); if (!auth.busy) { password += t; error = "" } }
     function erase() { idle.restart(); if (!auth.busy) password = password.slice(0, -1) }
     function submit() { idle.restart(); if (password.length) auth.submit(password); else scan() }
@@ -76,7 +76,8 @@ Item {
             LockFace {
                 anchors.fill: parent
                 look: root.look
-                wallpaper: auth.wallpaper()
+                wallpaper: auth.wallpaper(win.height > win.width)
+                accentShade: auth.accent()
                 now: win.now
                 // drawn on the clock page below, so it moves with the swipe
                 clockShown: false
@@ -145,45 +146,31 @@ Item {
                     Behavior on y { enabled: win.lift === 0; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                     ClockOnly {
-                        id: clockFace
                         anchors.fill: parent
                         look: root.look
                         now: win.now
                     }
-                    Notifications {
-                        id: notes
-                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 56 }
-                        width: Math.min(360, parent.width - 24)
-                        maxHeight: parent.height - clockFace.clockBottom - 80
-                        since: auth.lockedAt()
-                        onPicked: id => { auth.openAfterUnlock(id); root.reveal() }
-                        Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: notes.json = auth.notifications() }
-                    }
                     Rectangle {
-                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 56 }
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 190 }
                         width: hintText.implicitWidth + 28
                         height: 30
                         radius: 15
                         color: "#90303030"
                         opacity: win.hint ? 1 : 0
-                        z: 1
                         Behavior on opacity { NumberAnimation { duration: 160 } }
                         Text { id: hintText; anchors.centerIn: parent; text: "Hold to customize"; color: "white"; font { family: "Instrument Sans"; pixelSize: 13 } }
                     }
-                    Label {
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 20
-                        text: root.desk ? "Click anywhere to unlock" : "Swipe up to unlock"
-                        font.pixelSize: 13
-                        opacity: 0.65
-                    }
-                    // the navigation handle, sized and placed as the compositor's in monocle
-                    Rectangle {
-                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 3 }
-                        width: 134
-                        height: 5
-                        radius: 2.5
-                        color: "white"
+                    Column {
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 28 }
+                        spacing: 10
+                        Avatar { size: 64; anchors.horizontalCenter: parent.horizontalCenter }
+                        Label { text: root.name; font.pixelSize: 17 }
+                        Label {
+                            text: root.desk ? "Click anywhere to unlock" : "Swipe up to unlock"
+                            horizontalAlignment: Text.AlignHCenter
+                            font.pixelSize: 13
+                            opacity: 0.65
+                        }
                     }
                 }
 
@@ -290,21 +277,13 @@ Item {
                 }
             }
 
-            // on both pages; the editor covers the whole screen without it
-            StatusIcons {
-                id: statusIcons
-                anchors { top: parent.top; right: parent.right }
-                visible: !win.customizing
-                Timer { interval: 1000; running: true; repeat: true; triggeredOnStart: true; onTriggered: statusIcons.line = auth.status() }
-            }
-
             Loader {
                 id: editor
                 anchors.fill: parent
                 active: win.customizing
                 sourceComponent: LockEditor {
                     applied: root.look
-                    wallpaper: auth.wallpaper()
+                    wallpaper: auth.wallpaper(win.height > win.width)
                     accent: root.accent
                     dark: auth.dark()
                     grid: auth.grid()

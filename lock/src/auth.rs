@@ -42,26 +42,12 @@ pub mod qobject {
         fn user(self: &Auth) -> QString;
 
         #[qinvokable]
-        fn wallpaper(self: &Auth) -> QString;
+        /// The desktop wallpaper as "url\ntint\nshade" for this screen shape.
+        #[qinvokable]
+        fn wallpaper(self: &Auth, portrait: bool) -> QString;
 
         #[qinvokable]
         fn accent(self: &Auth) -> QString;
-
-        /// The status icons' numbers, see `status::line`.
-        #[qinvokable]
-        fn status(self: &Auth) -> QString;
-
-        /// Notification history as JSON, newest first.
-        #[qinvokable]
-        fn notifications(self: &Auth) -> QString;
-
-        #[qinvokable]
-        #[cxx_name = "openAfterUnlock"]
-        fn open_after_unlock(self: &Auth, id: i32);
-
-        #[qinvokable]
-        #[cxx_name = "lockedAt"]
-        fn locked_at(self: &Auth) -> f64;
 
         #[qinvokable]
         fn dark(self: &Auth) -> bool;
@@ -213,26 +199,28 @@ impl qobject::Auth {
         QString::from(crate::pam::full_name().as_str())
     }
 
-    pub fn wallpaper(&self) -> QString {
-        let path = std::env::var("VAMORA_WALLPAPER")
-            .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into());
-        QString::from(format!("file://{path}").as_str())
-    }
-
-    pub fn status(&self) -> QString {
-        QString::from(crate::status::line().as_str())
-    }
-
-    pub fn notifications(&self) -> QString {
-        QString::from(crate::status::notifications().as_str())
-    }
-
-    pub fn open_after_unlock(&self, id: i32) {
-        crate::status::open_after_unlock(id.max(0) as u32);
-    }
-
-    pub fn locked_at(&self) -> f64 {
-        crate::status::locked_at()
+    pub fn wallpaper(&self, portrait: bool) -> QString {
+        const FALLBACK: &str = "file:///etc/VamoraSys/wallpapers/background.jpg";
+        if let Ok(path) = std::env::var("VAMORA_WALLPAPER") {
+            return QString::from(format!("file://{path}").as_str());
+        }
+        // Same choice as the desktop: the remembered one, else the install default.
+        let home = std::env::var("HOME").unwrap_or_default();
+        let id = [format!("{home}/.VamoraSys/althyn/wp/current"), "/etc/VamoraSys/althyn/wp/.default".into()]
+            .iter()
+            .filter_map(|f| std::fs::read_to_string(f).ok())
+            .map(|s| s.trim().to_string())
+            .find(|s| !s.is_empty())
+            .unwrap_or_else(|| "edgeon".into());
+        let out = std::process::Command::new("althyn-wp")
+            .args(["preview", &id, if self.dark() { "dark" } else { "light" }, &self.accent().to_string()])
+            .arg(if portrait { "1" } else { "0" })
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+            .filter(|s| !s.is_empty() && !s.starts_with('\n'));
+        QString::from(out.as_deref().unwrap_or(FALLBACK))
     }
 
     pub fn dark(&self) -> bool {

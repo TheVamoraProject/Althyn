@@ -431,7 +431,7 @@ Item {
 
                 Text {
                     Layout.fillWidth: true
-                    text: String(row.user.username || "") + "@vamora · "
+                    text: String(row.user.username || "") + "@" + SysInfo.hostname() + " · "
                           + (row.user.is_admin === true ? "Administrator" : "Local account")
                     color: page.pageMuted
                     font.pixelSize: 12
@@ -732,7 +732,7 @@ Item {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: String(page.currentUser.username || "") + "@vamora"
+                                    text: String(page.currentUser.username || "") + "@" + SysInfo.hostname()
                                     color: page.pageMuted
                                     font.pixelSize: 13
                                     elide: Text.ElideRight
@@ -1012,7 +1012,7 @@ Item {
                 id: promptField
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
-                placeholderText: "Password for " + String(page.currentUser.username || "") + "@vamora"
+                placeholderText: "Password for " + String(page.currentUser.username || "") + "@" + SysInfo.hostname()
                 onAccepted: passwordPrompt.confirm()
             }
 
@@ -1353,7 +1353,7 @@ Item {
             var result = SysInfo.accountAdd(page.verifiedPassword, username, fullName, password)
             if (result === "ok") {
                 close()
-                page.afterChange("Account created for " + username + "@vamora.")
+                page.afterChange("Account created for " + username + "@" + SysInfo.hostname() + ".")
             } else if (page.isIncorrect(result)) {
                 page.verifiedPassword = ""
                 close()
@@ -1661,7 +1661,7 @@ Item {
 
                         Text {
                             Layout.fillWidth: true
-                            text: String(manageDialog.targetUsername) + "@vamora · Administrator"
+                            text: String(manageDialog.targetUsername) + "@" + SysInfo.hostname() + " · Administrator"
                             color: page.pageMuted
                             font.pixelSize: 12
                             elide: Text.ElideRight
