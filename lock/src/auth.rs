@@ -200,7 +200,7 @@ impl qobject::Auth {
     }
 
     pub fn wallpaper(&self, portrait: bool) -> QString {
-        const FALLBACK: &str = "file:///etc/VamoraSys/wallpapers/background.jpg";
+        const FALLBACK: &str = "file:///etc/VamoraSys/wallpapers/lock-sky.jpg";
         if let Ok(path) = std::env::var("VAMORA_WALLPAPER") {
             return QString::from(format!("file://{path}").as_str());
         }

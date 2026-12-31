@@ -70,7 +70,7 @@ impl qobject::DeviceInfo {
     }
 }
 
-pub const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/background.jpg";
+pub const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/lock-sky.jpg";
 
 pub fn wallpaper_file() -> String {
     std::env::var("VAMORA_WALLPAPER").unwrap_or_else(|_| DEFAULT_WALLPAPER.into())

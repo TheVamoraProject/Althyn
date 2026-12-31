@@ -50,7 +50,7 @@ for arg in "$@"; do
   esac
 done
 
-WALLPAPER="/etc/VamoraSys/wallpapers/background.jpg"
+WALLPAPER="/etc/VamoraSys/wallpapers/lock-sky.jpg"
 RUNNER_DIR="$HOME/.VamoraSys/althyn/runner"
 FIRST_RUN_MARKER="$RUNNER_DIR/first-run-done"
 mkdir -p "$RUNNER_DIR"
@@ -216,7 +216,7 @@ else
   STARTUP_SCRIPT="$RUNNER_DIR/wayland-startup.sh"
   {
     echo '#!/bin/sh'
-    # D-Bus / systemd activated apps (GNOME Terminal, Nautilus, portals) don't
+    # D-Bus / systemd activated apps (GNOME Terminal, portals) don't
     # inherit this shell's environment: hand them the compositor's display.
     echo 'command -v dbus-update-activation-environment >/dev/null 2>&1 && dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE'
     # cursor theme for every app (`vamorasys cursor` to change it)

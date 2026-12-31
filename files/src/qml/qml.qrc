@@ -1,0 +1,31 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+    <qresource prefix="/">
+        <file>main.qml</file>
+        <file>components/AppIcon.qml</file>
+        <file>components/CircleButton.qml</file>
+        <file>components/ConfirmDialog.qml</file>
+        <file>components/ContextMenu.qml</file>
+        <file>components/DeviceRow.qml</file>
+        <file>components/FileGlyph.qml</file>
+        <file>components/FileRow.qml</file>
+        <file>components/FileTile.qml</file>
+        <file>components/FolderCustomizeDialog.qml</file>
+        <file>components/FolderGlyph.qml</file>
+        <file>components/GlassSurface.qml</file>
+        <file>components/IconGlyph.qml</file>
+        <file>components/InputDialog.qml</file>
+        <file>components/PathBar.qml</file>
+        <file>components/PillButton.qml</file>
+        <file>components/PreviewDialog.qml</file>
+        <file>components/PropertiesDialog.qml</file>
+        <file>components/SectionHeader.qml</file>
+        <file>components/SettingsRow.qml</file>
+        <file>components/SheetPopup.qml</file>
+        <file>components/StyledSlider.qml</file>
+        <file>components/ThinScrollBar.qml</file>
+        <file>components/ToggleRow.qml</file>
+        <file>components/ViewOptionsPopup.qml</file>
+        <file>components/WindowControl.qml</file>
+    </qresource>
+</RCC>

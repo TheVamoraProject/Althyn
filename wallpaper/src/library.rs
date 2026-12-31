@@ -2,7 +2,7 @@
 //!
 //! * user:   `~/.VamoraSys/althyn/wp/`     (installable / removable)
 //! * system: `/etc/VamoraSys/althyn/wp/`     (defaults, can't be removed)
-//!           `/etc/VamoraSys/wallpapers/`                  (legacy: loose images such as background.jpg)
+//!           `/etc/VamoraSys/wallpapers/`                  (legacy: loose images e.g. lock-sky.jpg)
 //!
 //! Every installed wallpaper is a folder with a `wallpaper.json`. A folder
 //! *without* one that contains more folders is a **pack**: each sub-folder is a

@@ -57,7 +57,7 @@ set -euo pipefail
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" &>/dev/null && pwd)"
 cd "$REPO_ROOT"
 
-BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-lock althyn-wp)
+BINARIES=(althyn-dock althyn-home althyn-launcher althyn-power althyn-error vamora-settings althyn-bar althyn-lock althyn-wp althyn-files)
 # Names used before the rename; removed from the install destination.
 LEGACY_BINARIES=(vamora-dock vamora-homescreen vamora-launcher vamora-powermenu vamora-statusbar vamora-welcome vamora-compositor)
 
@@ -583,9 +583,9 @@ for w in lock-sky edgeon-static edgeon waves; do
   run $SUDO mkdir -p "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
   run $SUDO unzip -qo "$awp" -d "$DESTROOT/etc/VamoraSys/althyn/wp/$w"
 done
-# Mark Lock Sky as the default on new installs. Without this file althyn-wp
-# picks Lock Sky too; a wallpaper the user chose is never changed.
-if [ "$UPDATING" -eq 0 ]; then
+# Mark Lock Sky as the default when the system has no default yet. Without this
+# file althyn-wp picks Lock Sky too; a wallpaper the user chose is never changed.
+if [ ! -e "$DESTROOT/etc/VamoraSys/althyn/wp/.default" ]; then
   run $SUDO sh -c 'echo lock-sky > "$1"' _ "$DESTROOT/etc/VamoraSys/althyn/wp/.default"
 fi
 

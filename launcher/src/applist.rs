@@ -142,7 +142,7 @@ impl qobject::AppList {
     pub fn wallpaper_path(&self) -> QString {
         QString::from(
             std::env::var("VAMORA_WALLPAPER")
-                .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into())
+                .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/lock-sky.jpg".into())
                 .as_str(),
         )
     }

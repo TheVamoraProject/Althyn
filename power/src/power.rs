@@ -68,7 +68,7 @@ impl qobject::PowerActions {
 
     pub fn wallpaper_path(&self) -> QString {
         let p = env::var("VAMORA_WALLPAPER")
-            .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/background.jpg".into());
+            .unwrap_or_else(|_| "/etc/VamoraSys/wallpapers/lock-sky.jpg".into());
         QString::from(format!("file://{}", p).as_str())
     }
 

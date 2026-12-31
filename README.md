@@ -398,6 +398,7 @@ projects built on their own:
 | `common/` | `althyn-common` (shared Rust library) |
 | `dock/` | `althyn-dock` |
 | `error/` | `althyn-error` |
+| `files/` | `althyn-files` (file manager) |
 | `home/` | `althyn-home` |
 | `launcher/` | `althyn-launcher` |
 | `lock/` | `althyn-lock` |
@@ -433,8 +434,8 @@ installer:
 
 - initialises/builds the `setup/` submodule and installs its `althyn-setup` binary alongside the
   workspace and compositor binaries (`althyn-dock`, `althyn-home`, `althyn-launcher`,
-  `althyn-power`, `althyn-error`, `althyn-lock`, `vamora-settings`, `althyn-bar`, `althyn-core`,
-  `althyn`) into `/usr/local/bin` and removes legacy `vamora-*` names;
+  `althyn-power`, `althyn-error`, `althyn-lock`, `althyn-files`, `vamora-settings`, `althyn-bar`,
+  `althyn-core`, `althyn`) into `/usr/local/bin` and removes legacy `vamora-*` names;
 - installs `althyn-calc` if a built calculator binary exists in a sibling `althyn-calc` repo;
 - installs the session entries `/usr/share/wayland-sessions/session.vamora.althyn.desktop` and
   `/usr/share/xsessions/vamora.desktop`, plus the helper scripts and xdg-desktop-portal configs;

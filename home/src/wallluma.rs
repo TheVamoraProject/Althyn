@@ -23,7 +23,7 @@ pub mod qobject {
 use std::sync::{Arc, Once, RwLock};
 use std::time::Duration;
 
-const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/background.jpg";
+const DEFAULT_WALLPAPER: &str = "/etc/VamoraSys/wallpapers/lock-sky.jpg";
 
 #[derive(Default)]
 pub struct WallLumaRust;
@@ -54,7 +54,7 @@ static CURRENT: RwLock<Option<Arc<Thumb>>> = RwLock::new(None);
 
 /// The wallpaper to measure: whatever the wallpaper service (althyn-wp) reports it looks like right now
 /// (it changes with the shell state, palette and theme), checked every couple of seconds. Without the
-/// service: `$VAMORA_WALLPAPER` or the default background.jpg, like before.
+/// service: `$VAMORA_WALLPAPER` or the default lock-sky.jpg, like before.
 fn thumb() -> Option<Arc<Thumb>> {
     static START: Once = Once::new();
     START.call_once(|| {

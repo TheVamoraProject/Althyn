@@ -5,6 +5,7 @@ members = [
     "common",
     "dock",
     "error",
+    "files",
     "home",
     "launcher",
     "lock",
