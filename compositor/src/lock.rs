@@ -180,6 +180,17 @@ fn watch_logind(tx: channel::Sender<()>) -> zbus::Result<()> {
     Ok(())
 }
 
+/// Booted from live media, or waiting for the OEM first-boot setup.
+fn passwordless_session() -> bool {
+    let live_cmdline = std::fs::read_to_string("/proc/cmdline").is_ok_and(|c| {
+        c.split_whitespace().any(|w| w == "boot=live" || w == "boot=casper" || w.starts_with("live-media"))
+    });
+    live_cmdline
+        || ["/run/live/medium", "/usr/lib/live/mount/medium", "/etc/althyn/oem-pending"]
+            .iter()
+            .any(|p| std::path::Path::new(p).exists())
+}
+
 fn program() -> Option<std::path::PathBuf> {
     if let Some(path) = std::env::var_os("ALTHYN_LOCK") {
         return Some(path.into());
@@ -192,6 +203,11 @@ fn program() -> Option<std::path::PathBuf> {
 impl State {
     pub fn lock_screen(&mut self) {
         if self.lock.locked {
+            return;
+        }
+        // Live session and OEM first boot have no password to unlock with.
+        if passwordless_session() {
+            self.lock.last_input = Instant::now();
             return;
         }
         // Never lock a session that has no way to unlock.
