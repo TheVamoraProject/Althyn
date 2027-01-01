@@ -30,17 +30,65 @@ pub fn read() -> Volume {
     try_read().unwrap_or(Volume { level: 100, muted: false })
 }
 
-/// `None` when `wpctl` cannot be run or answers nonsense (a caller that already has a value
-/// should keep it instead of jumping to a made-up one).
+/// `pactl info`: "Default Sink: sink.primary_output"
+pub fn parse_pactl_default_sink(info: &str) -> Option<String> {
+    info.lines()
+        .find_map(|line| line.trim().strip_prefix("Default Sink:"))
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+}
+
+/// `pactl list sinks`: the volume and mute state of the sink called `default`.
+/// PulseAudio 14 has no `get-sink-volume`/`get-sink-mute`, so the full list is parsed.
+pub fn parse_pactl_sink_state(text: &str, default: &str) -> Option<Volume> {
+    for block in text.split("\nSink #") {
+        let mut name = String::new();
+        let mut muted = false;
+        let mut level = None;
+        for line in block.lines() {
+            let line = line.trim();
+            if let Some(v) = line.strip_prefix("Name:") {
+                name = v.trim().to_string();
+            } else if let Some(v) = line.strip_prefix("Mute:") {
+                muted = v.trim().eq_ignore_ascii_case("yes");
+            } else if level.is_none()
+                && let Some(v) = line.strip_prefix("Volume:")
+                && let Some(before) = v.split('%').next()
+                && let Some(num) = before.rsplit(|c: char| !c.is_ascii_digit()).next()
+                && let Ok(pct) = num.parse::<i32>()
+            {
+                level = Some(pct.clamp(0, 100));
+            }
+        }
+        if !name.is_empty() && name == default {
+            return level.map(|level| Volume { level, muted });
+        }
+    }
+    None
+}
+
+fn pactl_default_sink() -> Option<String> {
+    run("pactl", &["info"]).and_then(|s| parse_pactl_default_sink(&s))
+}
+
+fn pactl_sink_state() -> Option<Volume> {
+    let default = pactl_default_sink()?;
+    let sinks = run("pactl", &["list", "sinks"])?;
+    parse_pactl_sink_state(&sinks, &default)
+}
+
+/// `None` when neither PipeWire/WirePlumber nor PulseAudio can be read (a caller that already
+/// has a value should keep it instead of jumping to a made-up one).
 pub fn try_read() -> Option<Volume> {
-    let out = Command::new("timeout")
+    if let Ok(out) = Command::new("timeout")
         .args(["1", "wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
         .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
+        && out.status.success()
+        && let Some(volume) = parse_get_volume(&String::from_utf8_lossy(&out.stdout))
+    {
+        return Some(volume);
     }
-    parse_get_volume(&String::from_utf8_lossy(&out.stdout))
+    pactl_sink_state()
 }
 
 
@@ -138,7 +186,8 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
 pub fn try_read_output() -> Option<Output> {
     let default = run("pactl", &["get-default-sink"])
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+        .or_else(pactl_default_sink);
     if let (Some(default), Some(sinks)) = (default, run("pactl", &["list", "sinks"])) {
         if let Some(kind) = parse_pactl_sinks(&sinks, &default) {
             return Some(kind);
@@ -163,6 +212,30 @@ mod tests {
         assert_eq!(parse_get_volume("Volume: 0.65 [MUTED]"), Some(Volume { level: 65, muted: true }));
         assert_eq!(parse_get_volume("Volume: 1.50"), Some(Volume { level: 100, muted: false }));
         assert_eq!(parse_get_volume("Volume: 0.005"), Some(Volume { level: 1, muted: false }));
+    }
+
+    #[test]
+    fn reads_pulseaudio_sink_state() {
+        let info = "Server Name: pulseaudio\nDefault Sink: sink.primary_output\nDefault Source: source.primary_input\n";
+        assert_eq!(parse_pactl_default_sink(info).as_deref(), Some("sink.primary_output"));
+        assert_eq!(parse_pactl_default_sink("Server Name: pulseaudio\n"), None);
+        let sinks = "Sink #0
+\tState: RUNNING
+\tName: sink.primary_output
+\tMute: yes
+\tVolume: front-left: 3276 /   5% / -78.07 dB,   front-right: 3276 /   5% / -78.07 dB
+\t        balance 0.00
+\tBase Volume: 65536 / 100% / 0.00 dB
+\tMonitor Source: sink.primary_output.monitor
+
+Sink #1
+\tName: other
+\tMute: no
+\tVolume: mono: 65536 / 100% / 0.00 dB
+";
+        assert_eq!(parse_pactl_sink_state(sinks, "sink.primary_output"), Some(Volume { level: 5, muted: true }));
+        assert_eq!(parse_pactl_sink_state(sinks, "other"), Some(Volume { level: 100, muted: false }));
+        assert_eq!(parse_pactl_sink_state(sinks, "missing"), None);
     }
 
     #[test]

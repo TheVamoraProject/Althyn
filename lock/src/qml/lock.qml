@@ -4,7 +4,7 @@ import Qt5Compat.GraphicalEffects
 import org.kde.layershell 1.0 as LayerShell
 import lib.vamora.althyn.lock
 
-// Two pages: the clock (name and picture at the bottom), and, after a swipe up,
+// Two pages: the clock (shortcuts and home bar at the bottom), and, after a swipe up,
 // unlocking: face and fingerprint start scanning, the password always works.
 Item {
     id: root
@@ -18,8 +18,22 @@ Item {
     property bool symbols: false
     readonly property color accent: auth.accent()
     readonly property string name: auth.user()
-    // the lock screen's style; the editor changes it (not saved yet)
-    property var look: ({ wall: 0, clock: "classic", font: 7, size: 1, hour: "#ffffff", minute: "#ffffff", effect: 0 })
+    // the style picked in the editor, and the `lockscreen.*` settings over it
+    property var saved: {
+        const start = { wall: 0, clock: "classic", font: "Vamora Clock Bodoni Moda", size: 1,
+                        hour: "#ffffff", minute: "#ffffff", colon: "#ffffff", date: "#ffffff", effect: 0 }
+        try { return Object.assign(start, JSON.parse(auth.loadLook())) } catch (e) { return start }
+    }
+    property var config: JSON.parse(auth.config())
+    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.config = JSON.parse(auth.config()) }
+    readonly property var look: Object.assign({}, saved, {
+        font: config.clockFont !== "default" ? config.clockFont : saved.font,
+        showClock: config.clock, showDate: config.date, dateFormat: config.dateFormat })
+    function applyLook(look) {
+        saved = look
+        auth.saveLook(JSON.stringify(look), look.font)
+        config = Object.assign({}, config, { clockFont: look.font })
+    }
 
     Auth {
         id: auth
@@ -38,7 +52,7 @@ Item {
         open = true
         scan()
     }
-    function close() { open = false; password = ""; error = "" }
+    function close() { open = false; password = ""; error = ""; auth.setPending("") }
     function type(t) { reveal(); if (!auth.busy) { password += t; error = "" } }
     function erase() { idle.restart(); if (!auth.busy) password = password.slice(0, -1) }
     function submit() { idle.restart(); if (password.length) auth.submit(password); else scan() }
@@ -151,7 +165,7 @@ Item {
                         now: win.now
                     }
                     Rectangle {
-                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 190 }
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 110 }
                         width: hintText.implicitWidth + 28
                         height: 30
                         radius: 15
@@ -160,17 +174,29 @@ Item {
                         Behavior on opacity { NumberAnimation { duration: 160 } }
                         Text { id: hintText; anchors.centerIn: parent; text: "Hold to customize"; color: "white"; font { family: "Instrument Sans"; pixelSize: 13 } }
                     }
-                    Column {
-                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 28 }
-                        spacing: 10
-                        Avatar { size: 64; anchors.horizontalCenter: parent.horizontalCenter }
-                        Label { text: root.name; font.pixelSize: 17 }
-                        Label {
-                            text: root.desk ? "Click anywhere to unlock" : "Swipe up to unlock"
-                            horizontalAlignment: Text.AlignHCenter
-                            font.pixelSize: 13
-                            opacity: 0.65
-                        }
+                    QuickButton {
+                        visible: root.config.shortcuts && target !== "none"
+                        target: root.config.left
+                        anchors { left: parent.left; bottom: parent.bottom; leftMargin: 40; bottomMargin: 38 }
+                    }
+                    QuickButton {
+                        visible: root.config.shortcuts && target !== "none"
+                        target: root.config.right
+                        anchors { right: parent.right; bottom: parent.bottom; rightMargin: 40; bottomMargin: 38 }
+                    }
+                    Label {
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 16
+                        text: root.desk ? "Click anywhere to unlock" : "Swipe up to unlock"
+                        font.pixelSize: 13
+                        opacity: 0.8
+                    }
+                    // the monocle navigation bar's handle (compositor/src/navigation.rs)
+                    Rectangle {
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 3 }
+                        width: 134; height: 5; radius: 2.5
+                        color: "white"
+                        opacity: 0.85
                     }
                 }
 
@@ -290,7 +316,7 @@ Item {
                     // follow light/dark while it is open
                     Timer { interval: 1000; running: true; repeat: true; onTriggered: { parent.dark = auth.dark(); parent.grid = auth.grid() } }
                     now: win.now
-                    onApply: look => root.look = look
+                    onApply: look => root.applyLook(look)
                     onClosed: win.customizing = false
                 }
             }
@@ -328,6 +354,34 @@ Item {
             layer.enabled: true
             layer.effect: OpacityMask {
                 maskSource: Rectangle { width: picture.width; height: picture.height; radius: width / 2 }
+            }
+        }
+    }
+
+    // flashlight works while locked; anything else opens after unlocking
+    component QuickButton: Rectangle {
+        id: btn
+        property string target
+        property bool lit: false
+        width: 48; height: 48; radius: 24
+        color: lit ? "white" : area.pressed ? "#80404040" : "#59202020"
+        border { width: 1; color: "#30ffffff" }
+        Image {
+            id: glyph
+            anchors.centerIn: parent
+            width: 22; height: 22
+            sourceSize: Qt.size(66, 66)
+            source: "icons/" + (btn.target === "flashlight" || btn.target === "camera" ? btn.target : "app") + ".svg"
+            visible: false
+        }
+        ColorOverlay { anchors.fill: glyph; source: glyph; color: btn.lit ? "black" : "white" }
+        MouseArea {
+            id: area
+            anchors.fill: parent
+            anchors.margins: -8
+            onClicked: {
+                if (btn.target === "flashlight") btn.lit = auth.torch(!btn.lit)
+                else { auth.setPending(btn.target); root.reveal() }
             }
         }
     }

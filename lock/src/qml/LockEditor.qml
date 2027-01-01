@@ -1,10 +1,10 @@
 import QtQuick
 import "ClockFonts.js" as ClockFonts
+import "Palette.js" as Palette
 import Qt5Compat.GraphicalEffects
 
-// Lock screen customization, opened by holding the lock screen. A dummy: it
-// writes no settings, "Apply" only lasts until this lock app exits, and it
-// can never unlock.
+// Lock screen customization, opened by holding the lock screen. "Apply" hands
+// the style to lock.qml, which saves it. It can never unlock.
 Item {
     id: ed
 
@@ -49,21 +49,29 @@ Item {
     signal closed()
 
     function look(wall, clock, font, hour, minute) {
-        return { wall: wall, clock: clock, font: font, size: 1, hour: hour || "#ffffff", minute: minute || "#ffffff", effect: 0 }
+        const ink = hour || "#ffffff"
+        return { wall: wall, clock: clock, font: typeof font === "number" ? ClockFonts.all[font] : font, size: 1,
+                 hour: ink, minute: minute || "#ffffff", colon: ink, date: "#ffffff", effect: 0 }
     }
     readonly property var groups: [
         { title: "My styles", looks: [ed.start] },
+        { title: "Nature", looks: [look(6, "rhombus", 11, "#fff6e8", "#fff6e8"), look(7, "poster", 0, "#ffe3b0", "#ffe3b0"),
+                                   look(8, "tall", 16, "#d9f3ff", "#d9f3ff"), look(9, "classic", 8, "#3b1f0b", "#3b1f0b")] },
         { title: "Classic", looks: [look(1, "classic", 12), look(2, "classic", 20), look(3, "classic", 21)] },
         { title: "Scenery", looks: [look(4, "tall", 16, "#d9fbf4", "#d9fbf4"), look(5, "corner", 5), look(3, "stack", 19)] },
         { title: "Serif", looks: [look(3, "stack", 17, "#fff6d5", "#fff6d5"), look(2, "tall", 13), look(4, "classic", 8)] }
     ]
     property var start: applied
+    // on/off switches and date format come from VamoraSys, whatever the style
+    function styled(look) {
+        return Object.assign({}, look, { showClock: applied.showClock, showDate: applied.showDate, dateFormat: applied.dateFormat })
+    }
 
     property real shown: 0        // 0 = lock screen, 1 = editor
     property real editing: 0      // 0 = carousel, 1 = one style
     property real sheet: 0        // 0 = closed, 1 = open
     property real vpos: 0         // group
-    property var hpos: [0, 0, 0, 0]
+    property var hpos: [0, 0, 0, 0, 0]
     property real page: 0         // 0 = lock screen, 1 = home screen
     property var draft: applied
     property bool changed: false
@@ -121,10 +129,38 @@ Item {
             ed.start = chosen
             ed.draft = chosen
             ed.vpos = 0
-            ed.hpos = [0, 0, 0, 0]
+            ed.hpos = [0, 0, 0, 0, 0]
             ed.editing = 0
             ed.busy = false
             ed.leave()
+        }
+    }
+
+    // ── colours that suit the wallpaper ──
+    property var palettes: []
+    readonly property var swatches: ["#ffffff", "#18181b", "#b4b4b4", "#ef4444", "#22c55e", "#ffc2c2", "#ffd2b0",
+        "#ffe3b0", "#fff3b0", "#ddf5b0", "#b0ecd8", "#b8dcff", "#d6c8ff"]
+    function paint(p) {
+        draft = Object.assign({}, draft, { hour: p.hour, colon: p.colon, minute: p.minute, date: p.date })
+        changed = true
+    }
+    Canvas {
+        id: sampler
+        readonly property string url: hero.picture
+        width: 24; height: 24
+        opacity: 0.01
+        z: -1
+        renderStrategy: Canvas.Immediate
+        function fetch() { if (url) { if (isImageLoaded(url)) requestPaint(); else loadImage(url) } }
+        onUrlChanged: fetch()
+        onAvailableChanged: if (available) fetch()
+        onImageLoaded: requestPaint()
+        onPaint: {
+            if (!url || !isImageLoaded(url)) return
+            const ctx = getContext("2d")
+            // the top of the picture is what sits behind the clock
+            ctx.drawImage(url, 0, 0, 24, 37)
+            ed.palettes = Palette.suggest(ctx.getImageData(0, 0, 24, 24).data)
         }
     }
 
@@ -210,7 +246,7 @@ Item {
                             : ed.height * (0.51 + row.off * 0.68)
                     visible: Math.abs(side) < 1.6 && !(mid && ed.editing > 0)
                     opacity: (mid ? Math.min(1, ed.shown * 6) : ed.shown) * (1 - ed.editing)
-                    look: ed.groups[row.index].looks[index]
+                    look: ed.styled(ed.groups[row.index].looks[index])
 
                     Pill {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
@@ -311,7 +347,7 @@ Item {
             opacity: ed.editing * (1 - ed.sheet)
             visible: opacity > 0 && ed.page < 0.5
             spacing: 36
-            Action { icon: "image"; text: "Wallpaper"; onHit: ed.set("wall", (ed.draft.wall + 1) % 6) }
+            Action { icon: "image"; text: "Wallpaper"; onHit: ed.set("wall", (ed.draft.wall + 1) % ClockFonts.walls.length) }
             Action { icon: "blend"; text: "Effects"; onHit: { ed.set("effect", (ed.draft.effect + 1) % 3); ed.say(["No effect", "Dimmed", "Frosted"][ed.draft.effect]) } }
         }
         Row {
@@ -320,7 +356,7 @@ Item {
             visible: ed.page >= 0.5
             spacing: 36
             Action { icon: "lock"; text: "Lock screen"; onHit: ed.go("page", 0) }
-            Action { icon: "image"; text: "Select"; onHit: ed.set("wall", (ed.draft.wall + 1) % 6) }
+            Action { icon: "image"; text: "Select"; onHit: ed.set("wall", (ed.draft.wall + 1) % ClockFonts.walls.length) }
             Action { icon: "droplet"; text: "Blur"; on: ed.homeBlur; onHit: ed.homeBlur = !ed.homeBlur }
         }
     }
@@ -383,22 +419,22 @@ Item {
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 22
-            width: 200; height: 36; radius: 18
+            width: 267; height: 36; radius: 18
             color: ed.cSurface
             Rectangle {
-                x: 3 + ed.tab * 97; y: 3
-                width: 97; height: 30; radius: 15
+                x: 3 + ed.tab * 87; y: 3
+                width: 87; height: 30; radius: 15
                 color: ed.cAccent
                 Behavior on x { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             }
             Row {
                 x: 3
                 Repeater {
-                    model: ["Clock", "Font"]
+                    model: ["Clock", "Font", "Colour"]
                     Item {
                         required property string modelData
                         required property int index
-                        width: 97; height: 36
+                        width: 87; height: 36
                         Label { anchors.centerIn: parent; text: parent.modelData; color: ed.tab === parent.index ? ed.cOnAccent : ed.cMuted; font { pixelSize: 13; weight: Font.DemiBold } }
                         MouseArea { anchors.fill: parent; onClicked: ed.tab = parent.index }
                     }
@@ -419,7 +455,7 @@ Item {
                 orientation: ListView.Horizontal
                 spacing: 10
                 clip: true
-                model: ["classic", "tall", "corner", "stack"]
+                model: ["classic", "rhombus", "poster", "tall", "corner", "stack"]
                 delegate: Rectangle {
                     id: style
                     required property string modelData
@@ -435,7 +471,7 @@ Item {
                         bare: true
                         ink: ed.cText
                         now: ed.now
-                        look: ({ wall: 0, clock: style.modelData, font: ed.draft.font, size: 1, hour: ed.cText, minute: ed.cText, effect: 0 })
+                        look: ({ wall: 0, clock: style.modelData, font: ed.draft.font, size: 1, hour: ed.cText, minute: ed.cText, colon: ed.cText, date: ed.cText, effect: 0 })
                     }
                     Rectangle {
                         anchors.fill: parent
@@ -454,28 +490,10 @@ Item {
             width: parent.width - 32
             spacing: panel.height < 440 ? 4 : 10
             visible: ed.tab === 1
-            Header { text: "FONT" }
-            ListView {
-                width: parent.width
-                height: 52
-                orientation: ListView.Horizontal
-                spacing: 8
-                clip: true
-                model: ClockFonts.all
-                currentIndex: ed.draft.font
-                // open on the chosen font
-                onVisibleChanged: if (visible) positionViewAtIndex(ed.draft.font, ListView.Center)
-                delegate: Rectangle {
-                    required property string modelData
-                    required property int index
-                    width: (panel.width - 32 - 24) / 4; height: 52; radius: 14
-                    color: ed.cCard
-                    clip: true
-                    border { width: ed.draft.font === index ? 2 : 1; color: ed.draft.font === index ? ed.cAccent : ed.cBorder }
-                    Text { anchors.centerIn: parent; text: "35"; color: ed.cText; font { family: parent.modelData; pixelSize: 22; weight: parent.index < ClockFonts.system.length ? Font.DemiBold : Font.Normal } }
-                    MouseArea { anchors.fill: parent; onClicked: ed.set("font", parent.index) }
-                }
-            }
+            Header { text: "CLOCK FONTS" }
+            FontRow { model: ClockFonts.all }
+            Header { text: "YOUR FONTS"; visible: mine.count > 0 }
+            FontRow { id: mine; visible: count > 0; model: ClockFonts.installed(Qt.fontFamilies()) }
             Header { text: "SIZE" }
             // VamoraUI slider: 26 px pill, knob with a 3 px accent border
             Rectangle {
@@ -493,22 +511,56 @@ Item {
                     onPositionChanged: mouse => pick(mouse.x)
                 }
             }
-            Header { text: "COLOUR" }
+        }
+
+        // colours: suggestions from the wallpaper, then one row per part
+        Column {
+            x: 16; y: 70
+            width: parent.width - 32
+            spacing: panel.height < 440 ? 4 : 8
+            visible: ed.tab === 2
+            Header { text: "SUGGESTED FOR THIS WALLPAPER" }
+            Row {
+                spacing: 8
+                Repeater {
+                    model: ed.palettes
+                    Rectangle {
+                        id: chip
+                        required property var modelData
+                        width: (panel.width - 32 - 24) / 4; height: 46; radius: 14
+                        color: ed.cCard
+                        border { width: 1; color: ed.cBorder }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 7
+                            spacing: -4
+                            Repeater {
+                                model: [chip.modelData.hour, chip.modelData.colon, chip.modelData.minute]
+                                Rectangle { required property color modelData; width: 16; height: 16; radius: 8; color: modelData; border { width: 1; color: "#40808080" } }
+                            }
+                        }
+                        Label { anchors.horizontalCenter: parent.horizontalCenter; y: 27; text: chip.modelData.name; color: ed.cText; font.pixelSize: 10 }
+                        MouseArea { anchors.fill: parent; onClicked: ed.paint(chip.modelData) }
+                    }
+                }
+            }
             Rectangle {
                 width: parent.width
-                height: 104
+                height: parts.height
                 radius: 14
                 color: ed.cCard
                 border { width: 1; color: ed.cBorder }
                 Column {
+                    id: parts
                     width: parent.width
                     Repeater {
-                        model: [{ name: "Hours", key: "hour" }, { name: "Minutes", key: "minute" }]
+                        model: [{ name: "Hours", key: "hour" }, { name: "Colon", key: "colon" },
+                                { name: "Minutes", key: "minute" }, { name: "Date", key: "date" }]
                         Item {
                             id: colours
                             required property var modelData
                             required property int index
-                            width: parent.width; height: 52
+                            width: parent.width; height: panel.height < 440 ? 36 : 44
                             Rectangle { visible: colours.index > 0; x: 16; width: parent.width - 16; height: 1; color: ed.cBorder }
                             Label { x: 16; anchors.verticalCenter: parent.verticalCenter; text: colours.modelData.name; color: ed.cText }
                             ListView {
@@ -517,7 +569,7 @@ Item {
                                 orientation: ListView.Horizontal
                                 spacing: 6
                                 clip: true
-                                model: ["#ffffff", "#b4b4b4", "#ffc2c2", "#ffd2b0", "#ffe3b0", "#fff3b0", "#ddf5b0", "#b0ecd8", "#b8dcff", "#d6c8ff"]
+                                model: ed.swatches
                                 delegate: Rectangle {
                                     required property string modelData
                                     width: 30; height: 30; radius: 15
@@ -597,6 +649,34 @@ Item {
         MouseArea { id: area; anchors.fill: parent; anchors.margins: -6; onClicked: parent.hit() }
     }
 
+    component FontRow: ListView {
+        width: parent.width
+        height: 48
+        orientation: ListView.Horizontal
+        spacing: 8
+        clip: true
+        // open on the chosen font
+        onVisibleChanged: if (visible) positionViewAtIndex(Math.max(0, model.indexOf(ed.draft.font)), ListView.Center)
+        delegate: Rectangle {
+            id: tile
+            required property string modelData
+            width: (panel.width - 32 - 24) / 4; height: 48; radius: 14
+            color: ed.cCard
+            clip: true
+            border { width: ed.draft.font === modelData ? 2 : 1; color: ed.draft.font === modelData ? ed.cAccent : ed.cBorder }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; y: 2; text: "35"; color: ed.cText; font { family: tile.modelData; pixelSize: 20 } }
+            Text {
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 4 }
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: tile.modelData.replace("Vamora Clock ", "")
+                color: ed.cMuted
+                font { family: "Instrument Sans"; pixelSize: 9 }
+            }
+            MouseArea { anchors.fill: parent; onClicked: ed.set("font", tile.modelData) }
+        }
+    }
+
     component Header: Text {
         color: ed.cMuted
         font { family: "Instrument Sans"; pixelSize: 10; weight: Font.DemiBold; letterSpacing: 1.1 }
@@ -670,6 +750,7 @@ Item {
         property var look
         property alias outlines: face.outlines
         property alias clockShown: face.clockShown
+        property alias picture: face.picture
         property bool soft: false
         signal picked()
         x: cx - width / 2

@@ -90,7 +90,9 @@ Window {
     // Only as wide as the dock plus a little hover margin, centred. Everything
     // to the left/right of it (even the 3px edge strip) belongs to the windows
     // and desktop underneath; the window grows with the dock as apps are added.
-    width: Math.max(dockBarWidth + 120, menuApp !== null ? 260 : 0)
+    // Never wider than the output: layer-shell clamps the surface, which would
+    // otherwise leave the QML window and its contents disagreeing on the width.
+    width: Math.min(screen.width, Math.max(dockBarWidth + 120, menuApp !== null ? 260 : 0))
     // No Behavior here on purpose — resizing the actual OS window every
     // animation frame is what caused the lag. The window snaps instantly;
     // only the bar inside it animates. See windowExpanded below.
@@ -158,8 +160,8 @@ Window {
         interval: 400
         running: true
         onTriggered: {
-            window.width = window.dockBarWidth + 120
-            window.width = Qt.binding(function() { return Math.max(window.dockBarWidth + 120, window.menuApp !== null ? 260 : 0) })
+            window.width = Math.min(screen.width, window.dockBarWidth + 120)
+            window.width = Qt.binding(function() { return Math.min(screen.width, Math.max(window.dockBarWidth + 120, window.menuApp !== null ? 260 : 0)) })
         }
     }
 

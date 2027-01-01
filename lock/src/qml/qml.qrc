@@ -4,6 +4,10 @@
         <file>LockEditor.qml</file>
         <file>LockFace.qml</file>
         <file>ClockFonts.js</file>
+        <file>Palette.js</file>
+        <file>icons/flashlight.svg</file>
+        <file>icons/camera.svg</file>
+        <file>icons/app.svg</file>
         <file>StatusIcons.qml</file>
         <file>Notifications.qml</file>
         <file>icons/image.svg</file>

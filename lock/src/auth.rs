@@ -61,6 +61,28 @@ pub mod qobject {
         #[cxx_name = "setHeld"]
         fn set_held(self: &Auth, held: bool);
 
+        /// The `lockscreen.*` switches as JSON.
+        #[qinvokable]
+        fn config(self: &Auth) -> QString;
+
+        /// The style saved by the editor (JSON, empty if none).
+        #[qinvokable]
+        #[cxx_name = "loadLook"]
+        fn load_look(self: &Auth) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "saveLook"]
+        fn save_look(self: &Auth, look: &QString, font: &QString);
+
+        /// A shortcut to open once unlocked; empty cancels.
+        #[qinvokable]
+        #[cxx_name = "setPending"]
+        fn set_pending(self: &Auth, target: &QString);
+
+        /// Turns the torch LED on or off; returns whether it is now on.
+        #[qinvokable]
+        fn torch(self: &Auth, on: bool) -> bool;
+
         #[qsignal]
         fn failed(self: Pin<&mut Auth>);
     }
@@ -74,6 +96,43 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
 static HELD: AtomicBool = AtomicBool::new(false);
+static PENDING: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// The command a shortcut runs. "camera" is whichever camera app is installed.
+fn command_for(target: &str) -> &str {
+    match target {
+        "camera" => "for c in megapixels snapshot gnome-snapshot plasma-camera cheese guvcview; do command -v $c >/dev/null && exec $c; done",
+        other => other,
+    }
+}
+
+/// Starts the pending shortcut (it outlives us) and unlocks.
+fn unlocked() -> ! {
+    let target = std::mem::take(&mut *PENDING.lock().unwrap());
+    if !target.is_empty() {
+        use std::os::unix::process::CommandExt;
+        let _ = std::process::Command::new("sh")
+            .args(["-c", &format!("sleep 0.4; {}", command_for(&target))])
+            .process_group(0)
+            .spawn();
+    }
+    // Not `exit`: tearing Qt down from this thread could crash,
+    // and a crash keeps the session locked.
+    // SAFETY: ends the process, nothing needs flushing.
+    unsafe { _exit(42) }
+}
+
+fn look_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    std::path::Path::new(&home).join(".VamoraSys/althyn/lock-look.json")
+}
+
+fn lock_setting(key: &str, default: &str) -> String {
+    althyn_common::sys::get(&format!("lockscreen.{key}"))
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.into())
+}
 
 #[derive(Default)]
 pub struct AuthRust {
@@ -130,10 +189,7 @@ impl qobject::Auth {
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             if crate::pam::check(&password) {
-                // Not `exit`: tearing Qt down from this thread could crash,
-                // and a crash keeps the session locked.
-                // SAFETY: ends the process, nothing needs flushing.
-                unsafe { _exit(42) }
+                unlocked()
             }
             let _ = thread.queue(|mut auth| {
                 auth.as_mut().set_busy(false);
@@ -151,8 +207,7 @@ impl qobject::Auth {
         std::thread::spawn(move || {
             // a scan already running when the editor opened is ignored
             if crate::pam::check_face() && !HELD.load(Ordering::SeqCst) {
-                // SAFETY: as in `submit`.
-                unsafe { _exit(42) }
+                unlocked()
             }
             let _ = thread.queue(|mut auth| auth.as_mut().set_scanning(false));
         });
@@ -166,8 +221,7 @@ impl qobject::Auth {
         let thread = self.qt_thread();
         std::thread::spawn(move || {
             if crate::pam::check_finger() && !HELD.load(Ordering::SeqCst) {
-                // SAFETY: as in `submit`.
-                unsafe { _exit(42) }
+                unlocked()
             }
             let _ = thread.queue(|mut auth| auth.as_mut().set_touching(false));
         });
@@ -234,6 +288,59 @@ impl qobject::Auth {
     pub fn grid(&self) -> QString {
         let grid = althyn_common::shell::setting("homescreen.grid");
         QString::from(if grid.is_empty() { "4x6" } else { grid.as_str() })
+    }
+
+    pub fn config(&self) -> QString {
+        let on = |key| lock_setting(key, "1") != "0";
+        let json = serde_json::json!({
+            "clock": on("clock"),
+            "date": on("date"),
+            "clockFont": lock_setting("clock_font", "default"),
+            "dateFormat": lock_setting("date_format", "default"),
+            "shortcuts": on("shortcuts"),
+            "left": lock_setting("shortcut_left", "flashlight"),
+            "right": lock_setting("shortcut_right", "camera"),
+        });
+        QString::from(json.to_string().as_str())
+    }
+
+    pub fn load_look(&self) -> QString {
+        QString::from(std::fs::read_to_string(look_path()).unwrap_or_default().as_str())
+    }
+
+    pub fn save_look(&self, look: &QString, font: &QString) {
+        let path = look_path();
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(path, look.to_string());
+        let _ = std::process::Command::new("vamorasys")
+            .args(["settings", "set", "lockscreen.clock_font", &font.to_string()])
+            .status();
+    }
+
+    pub fn set_pending(&self, target: &QString) {
+        *PENDING.lock().unwrap() = target.to_string();
+    }
+
+    pub fn torch(&self, on: bool) -> bool {
+        let mut done = false;
+        for led in std::fs::read_dir("/sys/class/leds").into_iter().flatten().flatten() {
+            let name = led.file_name().to_string_lossy().to_lowercase();
+            if !(name.contains("torch") || name.contains("flash")) {
+                continue;
+            }
+            let max = std::fs::read_to_string(led.path().join("max_brightness")).unwrap_or_else(|_| "1".into());
+            let value = if on { max.trim() } else { "0" };
+            // sysfs is often root-only; brightnessctl goes through logind
+            done |= std::fs::write(led.path().join("brightness"), value).is_ok()
+                || std::process::Command::new("brightnessctl")
+                    .arg(format!("--device={}", led.file_name().to_string_lossy()))
+                    .args(["--class=leds", "set", value])
+                    .status()
+                    .is_ok_and(|s| s.success());
+        }
+        on && done
     }
 
     pub fn set_held(&self, held: bool) {
