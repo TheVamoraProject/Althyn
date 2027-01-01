@@ -502,10 +502,30 @@ ApplicationWindow {
         NumberAnimation { target: root.contentItem; property: "scale"; from: root.windowIsMaximized ? 1 : 0.965; to: 1; duration: 260; easing.type: Easing.OutCubic }
     }
 
+    // ── Deep links ────────────────────────────────────────────────────────
+    // `vamora-settings --page <page>[/<section>]`, e.g. `--page vamify/homescreen`.
+    // <page> is a settingId from settingsList, "profile" or "vamify".
+    property string pendingSection: ""
+    function openFromArguments() {
+        var args = Qt.application.arguments
+        var i = args.indexOf("--page")
+        if (i < 0 || i + 1 >= args.length) return
+        var parts = args[i + 1].split("/")
+        var id = parts[0] === "vamify" ? "personalization" : parts[0]
+        if (id !== "profile" && categoryTitleFor(id) === "Settings") return
+        pendingSection = parts[1] || ""
+        openSetting(id)
+        // pages that were already loaded don't fire onLoaded again
+        mobileDetailPane.applySection()
+        desktopDetailPane.applySection()
+        Qt.callLater(function() { root.pendingSection = "" })
+    }
+
     Component.onCompleted: {
         refreshAppearanceTheme()
         refreshProfile()
         SysInfo.startNavigation()
+        openFromArguments()
         if (root.wmAnimations) openAnim.start()
     }
 
@@ -855,13 +875,21 @@ ApplicationWindow {
                                              pageLoader.item.activeSection !== undefined &&
                                              pageLoader.item.activeSection !== "overview"
 
+        function applySection() {
+            if (root.pendingSection !== "" && pageLoader.item && pageLoader.item.activeSection !== undefined)
+                pageLoader.item.activeSection = root.pendingSection
+        }
+
         Loader {
             id: pageLoader
             anchors.fill: parent
             source: root.pageFor(root.selected)
             transform: Translate { id: pageShift }
             // Each page eases in (fade + short rise) when picked.
-            onLoaded: if (root.wmAnimations) pageEnter.restart()
+            onLoaded: {
+                applySection()
+                if (root.wmAnimations) pageEnter.restart()
+            }
 
             ParallelAnimation {
                 id: pageEnter
@@ -993,6 +1021,7 @@ ApplicationWindow {
 
         // Detail pane: the loaded page owns its own scrolling.
         DetailPane {
+            id: desktopDetailPane
             anchors { top: parent.top; bottom: parent.bottom; left: sidebarArea.right; leftMargin: desktopRoot.gap; right: parent.right }
         }
     }

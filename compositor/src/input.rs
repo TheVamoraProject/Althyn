@@ -287,6 +287,14 @@ impl State {
                 }
                 if key_state == KeyState::Pressed
                     && modifiers.logo && !modifiers.ctrl && !modifiers.alt
+                    && sym == keysyms::KEY_space
+                {
+                    crate::shortcut::cancel_tap();
+                    crate::shortcut::toggle_launcher();
+                    return FilterResult::Intercept(0);
+                }
+                if key_state == KeyState::Pressed
+                    && modifiers.logo && !modifiers.ctrl && !modifiers.alt
                     && matches!(sym, keysyms::KEY_y | keysyms::KEY_Y)
                 {
                     crate::shortcut::cancel_tap();

@@ -6,6 +6,7 @@
         <file>layouts/homescreen/AppTile.qml</file>
         <file>layouts/homescreen/Handle.qml</file>
         <file>layouts/homescreen/WidgetTile.qml</file>
+        <file>layouts/homescreen/WidgetPicker.qml</file>
         <file>layouts/homescreen/VamoraContextMenu.qml</file>
     </qresource>
 </RCC>

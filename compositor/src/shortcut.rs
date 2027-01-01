@@ -87,6 +87,16 @@ fn open_start_menu() {
     });
 }
 
+/// Super+Space: opens the launcher, or closes it when it is already open.
+pub fn toggle_launcher() {
+    std::thread::spawn(|| {
+        let _ = Command::new("sh")
+            .args(["-c", "pkill -x althyn-launcher || exec althyn-launcher"])
+            .stdin(Stdio::null())
+            .status();
+    });
+}
+
 /// The compositor used the held modifier for its own shortcut, so letting go
 /// of it must not count as a tap (which would open the start menu).
 pub fn cancel_tap() {

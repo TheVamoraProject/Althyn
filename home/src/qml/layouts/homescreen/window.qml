@@ -107,12 +107,6 @@ Window {
     function defaultLayout() {
         var items=[]; for (var i=0;i<apps.length;i++) items.push({type:"app",id:apps[i].id,x:i%gridCols,y:Math.floor(i/gridCols)%gridRows,width:1,height:1,page:Math.floor(i/(gridCols*gridRows)),appName:apps[i].appName,iconPath:apps[i].iconPath,execStr:apps[i].execStr,desktopPath:apps[i].desktopPath,directRound:apps[i].directRound,bgColor:apps[i].bgColor})
         var pageCount=Math.max(1,Math.min(100,Math.ceil(items.length/(gridCols*gridRows)))); var pages=[]; for(var p=0;p<pageCount;p++) pages.push(items.filter(function(x){return x.page===p;}))
-        // Any widget on disk is, same as an app on disk, already "added" —
-        // drop it into the first free spot that fits its declared size.
-        for (var w=0; w<availableWidgets.length; w++) {
-            var wd=availableWidgets[w]; var spot=findFreeSpot(pages, wd.width, wd.height); if (!spot) continue
-            pages[spot.page].push({type:"widget",package:wd.package,name:wd.name,x:spot.x,y:spot.y,width:wd.width,height:wd.height,page:spot.page})
-        }
         var pagesOut=[]; for(var pp=0;pp<pages.length;pp++) pagesOut.push({id:pp,items:pages[pp]})
         return {version:1,grid:{columns:gridCols,rows:gridRows},pages:pagesOut,folders:{}}
     }
@@ -135,15 +129,6 @@ Window {
         }
         if(!result.length) result=[[]]
         for(var a=0;a<apps.length;a++) { var found=false; for(var q=0;q<result.length;q++) for(var r=0;r<result[q].length;r++) if(result[q][r].type==="app"&&result[q][r].id===apps[a].id) found=true; if(found) continue; var placed=false; for(var q2=0;q2<result.length&&!placed;q2++) for(var y=0;y<gridRows&&!placed;y++) for(var x=0;x<gridCols&&!placed;x++){var occupied=result[q2].some(function(i){return itemsOverlap(i,x,y,1,1)}); if(!occupied){result[q2].push({type:"app",id:apps[a].id,x:x,y:y,width:1,height:1,page:q2,appName:apps[a].appName,iconPath:apps[a].iconPath,execStr:apps[a].execStr,desktopPath:apps[a].desktopPath,directRound:apps[a].directRound,bgColor:apps[a].bgColor});placed=true}} if(!placed&&result.length<100) result.push([{type:"app",id:apps[a].id,x:0,y:0,width:1,height:1,page:result.length,appName:apps[a].appName,iconPath:apps[a].iconPath,execStr:apps[a].execStr,desktopPath:apps[a].desktopPath,directRound:apps[a].directRound,bgColor:apps[a].bgColor}]); }
-        // Same "already added, just find it a spot" treatment for any
-        // widget whose .widget manifest exists but isn't on a page yet.
-        for (var wi=0; wi<availableWidgets.length; wi++) {
-            var wd2=availableWidgets[wi]; var wFound=false
-            for(var wq=0;wq<result.length;wq++) for(var wr=0;wr<result[wq].length;wr++) if(result[wq][wr].type==="widget"&&result[wq][wr].package===wd2.package) wFound=true
-            if (wFound) continue
-            var spot=findFreeSpot(result, wd2.width, wd2.height); if (!spot) continue
-            result[spot.page].push({type:"widget",package:wd2.package,name:wd2.name,x:spot.x,y:spot.y,width:wd2.width,height:wd2.height,page:spot.page})
-        }
         pagesModel=result
     }
     function persist(){ layout.pages=[]; for(var p=0;p<pagesModel.length;p++) layout.pages.push({id:p,items:pagesModel[p]}); appList.saveLayout(JSON.stringify(layout)) }
@@ -342,6 +327,31 @@ Window {
             window.persist(); window.buildPages()
         }
     }
+    // ---- Add Widget (see WidgetPicker.qml) ----
+    function openWidgetPicker() {
+        availableWidgets = JSON.parse(appList.getWidgetsJson())
+        var added = []
+        pagesModel.forEach(function(pg) { pg.forEach(function(it) { if (it.type === "widget") added.push(it.package) }) })
+        widgetPicker.added = added
+        widgetPicker.open()
+    }
+    // On the current page if it fits, else the first page with room (or a new one).
+    function addWidget(wd) {
+        var model = pagesModel.map(function(pg) { return pg.slice() })
+        var w = Math.min(wd.width, gridCols), h = Math.min(wd.height, gridRows)
+        var target = pagesView.currentIndex
+        var spot = nearestFree(model[target] || [], 0, 0, w, h, null)
+        if (!spot) {
+            var fs = findFreeSpot(model, w, h)
+            if (!fs) return
+            target = fs.page; spot = {x: fs.x, y: fs.y}
+        }
+        model[target].push({type: "widget", package: wd.package, name: wd.name, x: spot.x, y: spot.y, width: w, height: h, page: target})
+        pagesModel = model
+        persist()
+        widgetPicker.close()
+        Qt.callLater(function() { pagesView.currentIndex = target })
+    }
     function removeItem(item) {
         if (item.type === "app") appList.removeApp(item.desktopPath || "")
         var model = pagesModel.map(function(pg) { return pg.filter(function(it) { return !sameItem(it, item) }) })
@@ -437,14 +447,16 @@ Window {
     }
     SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { id:pagesRepeater; model:window.pagesModel.length; HomePage { onSwipeRequested: function(dir) { if (dir > 0) pagesView.incrementCurrentIndex(); else pagesView.decrementCurrentIndex() } items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; unlock:window.unlockSpec; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.targetDesktopPath=item.desktopPath||"";appContextMenu.targetAppName=item.appName||item.name||"";appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onRequestPageShift:function(item,direction){window.moveItemAcrossPages(item,direction,index)}; onEndResizeItem:window.endResize(); pageIndex:index; onDropped:function(info){window.handleDrop(index,info)}; onDragFinished:function(item,action){window.afterDrag(item,action)}; onOpenFolder:function(p){appList.openPath(p)} } } }
     VamoraContextMenu { id:appContextMenu; hostWindow:window; dark:window.isDark; property string targetDesktopPath:""; property string targetAppName:""; property var targetItem:null; model:[{label:"Resize",icon:"../../assets/icons/apps.svg",action:function(){window.beginResize(targetItem)}},{label:"---"},{label:"Remove from Homescreen",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){window.removeItem(targetItem)}},{label:"---"},{label:"App Info",icon:"../../assets/icons/info.svg"}] }
-    VamoraContextMenu { id:bgContextMenu; hostWindow:window; dark:window.isDark; model:[{label:"Add Page",icon:"../../assets/icons/apps.svg",action:function(){addPage()}},{label:"Remove Current Page",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removePage()}},{label:"Add Widget",icon:"../../assets/icons/apps.svg"},{label:"Homescreen Settings",icon:"../../assets/icons/settings.svg"},{label:"Refresh",icon:"../../assets/icons/refresh.svg",action:function(){reloadAnimated()}},{label:"---"},{label:"Power",icon:"../../assets/icons/power.svg",destructive:true,action:function(){appList.launchApp("althyn-power")}}] }
+    VamoraContextMenu { id:bgContextMenu; hostWindow:window; dark:window.isDark; model:[{label:"Add Page",icon:"../../assets/icons/apps.svg",action:function(){addPage()}},{label:"Remove Current Page",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removePage()}},{label:"Add Widget",icon:"../../assets/icons/apps.svg",action:function(){openWidgetPicker()}},{label:"Homescreen Settings",icon:"../../assets/icons/settings.svg",action:function(){appList.launchApp("vamora-settings --page vamify/homescreen")}},{label:"Refresh",icon:"../../assets/icons/refresh.svg",action:function(){reloadAnimated()}},{label:"---"},{label:"Power",icon:"../../assets/icons/power.svg",destructive:true,action:function(){appList.launchApp("althyn-power")}}] }
+
+    WidgetPicker { id: widgetPicker; anchors.fill: parent; widgets: window.availableWidgets; cellW: pagesView.width / window.gridCols; cellH: pagesView.height / window.gridRows; dark: window.isDark; onPicked: function(wd) { window.addWidget(wd) } }
 
     // Phone/tablet: swiping up from the bottom of the screen opens the start menu.
     DragHandler {
         id: swipeUp
         property bool fired: false
         target: null
-        enabled: appList.isTouchDevice()
+        enabled: appList.isTouchDevice() && !widgetPicker.visible
         onActiveChanged: if (active) fired = false
         onTranslationChanged: {
             if (!active || fired || centroid.pressPosition.y < window.height * 0.86)
@@ -467,6 +479,7 @@ Window {
         anchors.fill: pagesView
         z: 100
         acceptedButtons: Qt.NoButton
+        enabled: !widgetPicker.visible
         property real acc: 0
         property bool locked: false
         Timer { id: wheelIdle; interval: 220; onTriggered: { pageWheel.acc = 0; pageWheel.locked = false } }
