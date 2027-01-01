@@ -15,6 +15,8 @@ Item {
     property bool bare: false      // only date and clock, no wallpaper
     property color ink: "white"      // the date
     signal picked()
+    // dragged in the editor: where the clock's centre goes, as screen fractions
+    signal moved(real x, real y)
 
     readonly property var desk: wallpaper.split("\n")
     readonly property string tint: look.wall === 0 && desk.length > 1 ? desk[1] : ""
@@ -57,6 +59,9 @@ Item {
     // many clock fonts only have digits
     readonly property string textFamily: clockFont ? "Instrument Sans" : family
 
+    // guides while the clock sits on a centre line
+    Rectangle { visible: face.outlines && face.look.posX === 0.5; x: parent.width / 2 - 1; width: 2; height: parent.height; color: "#80ffffff" }
+    Rectangle { visible: face.outlines && face.look.posY === 0.5; y: parent.height / 2 - 1; height: 2; width: parent.width; color: "#80ffffff" }
     // top-left date of the rhombus face
     Text {
         visible: face.clockShown && face.showDate && face.style === "rhombus"
@@ -71,8 +76,12 @@ Item {
         readonly property bool corner: face.style === "corner" || face.style === "poster"
         readonly property bool split: face.style === "tall" || face.style === "stack"
         visible: face.clockShown
-        x: corner ? 28 : (face.width - width) / 2
-        y: face.height * (face.style === "rhombus" ? 0.14 : split || corner ? 0.1 : 0.14)
+        // look.posX / posY: the block's centre; unset = the style's own place
+        function place(centre, size, room) { return Math.max(0, Math.min(room - size, centre * room - size / 2)) }
+        x: face.look.posX !== undefined ? place(face.look.posX, width, face.width)
+            : corner ? 28 : (face.width - width) / 2
+        y: face.look.posY !== undefined ? place(face.look.posY, height, face.height)
+            : face.height * (face.style === "rhombus" ? 0.14 : split || corner ? 0.1 : 0.14)
         spacing: 4
 
         Item {
@@ -202,6 +211,31 @@ Item {
         radius: 16
         color: "#14ffffff"
         border { width: 2; color: "#a0ffffff" }
-        MouseArea { anchors.fill: parent; enabled: face.outlines; onClicked: face.picked() }
+        // tap to restyle, drag to move
+        MouseArea {
+            anchors.fill: parent
+            enabled: face.outlines
+            preventStealing: true
+            property point from
+            property point centre
+            property bool dragged: false
+            onPressed: mouse => {
+                from = mapToItem(face, mouse.x, mouse.y)
+                centre = Qt.point(block.x + block.width / 2, block.y + block.height / 2)
+                dragged = false
+            }
+            onPositionChanged: mouse => {
+                const at = mapToItem(face, mouse.x, mouse.y)
+                const dx = at.x - from.x, dy = at.y - from.y
+                if (!dragged && Math.abs(dx) + Math.abs(dy) < 12) return
+                dragged = true
+                // snap to the middle
+                let x = (centre.x + dx) / face.width, y = (centre.y + dy) / face.height
+                if (Math.abs(x - 0.5) < 0.025) x = 0.5
+                if (Math.abs(y - 0.5) < 0.02) y = 0.5
+                face.moved(Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y)))
+            }
+            onReleased: if (!dragged) face.picked()
+        }
     }
 }

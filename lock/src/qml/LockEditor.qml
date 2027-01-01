@@ -104,6 +104,11 @@ Item {
         draft = d
         changed = true
     }
+    // undefined leaves that axis where the style puts it
+    function place(x, y) {
+        draft = Object.assign({}, draft, { posX: x, posY: y })
+        changed = true
+    }
     function customize() { draft = Object.assign({}, current); changed = false; page = 0; editing = 1 }
     function back() {
         if (busy) return
@@ -295,6 +300,7 @@ Item {
             look: ed.draft
             outlines: ed.editing > 0.9
             onPicked: { ed.tab = 0; ed.sheet = 1 }
+            onMoved: (x, y) => ed.place(x, y)
 
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter
@@ -451,7 +457,7 @@ Item {
             Header { text: "STYLE" }
             ListView {
                 width: parent.width
-                height: Math.min(190, panel.height - 120)
+                height: Math.min(190, panel.height - 180)
                 orientation: ListView.Horizontal
                 spacing: 10
                 clip: true
@@ -480,6 +486,23 @@ Item {
                         border { width: ed.draft.clock === style.modelData ? 2 : 1; color: ed.draft.clock === style.modelData ? ed.cAccent : ed.cBorder }
                     }
                     MouseArea { anchors.fill: parent; onClicked: ed.set("clock", style.modelData) }
+                }
+            }
+            Header { text: "POSITION · drag the clock to move it freely" }
+            Row {
+                spacing: 8
+                Repeater {
+                    model: ["Center ↔", "Center ↕", "Reset"]
+                    Pill {
+                        required property string modelData
+                        required property int index
+                        width: (panel.width - 32 - 16) / 3; height: 36
+                        text: modelData
+                        color: ed.cSurface
+                        ink: ed.cText
+                        onHit: index === 0 ? ed.place(0.5, ed.draft.posY)
+                            : index === 1 ? ed.place(ed.draft.posX, 0.5) : ed.place(undefined, undefined)
+                    }
                 }
             }
         }
@@ -753,6 +776,7 @@ Item {
         property alias picture: face.picture
         property bool soft: false
         signal picked()
+        signal moved(real x, real y)
         x: cx - width / 2
         y: cy - height / 2
         width: ed.width * s
@@ -777,6 +801,7 @@ Item {
                 layer.enabled: shell.soft
                 layer.effect: FastBlur { radius: 48 }
                 onPicked: shell.picked()
+                onMoved: (x, y) => shell.moved(x, y)
             }
         }
         Rectangle {
