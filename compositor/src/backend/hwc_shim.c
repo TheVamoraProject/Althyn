@@ -24,10 +24,12 @@ static struct {
     HWC2EventListener listener;
     hwc2_compat_device_t *device;
     hwc2_compat_display_t *display;
+    hwc2_compat_layer_t *layer;
     volatile int connected;
     volatile hwc2_display_t id;
-    int last_fence;
-} hwc = { .last_fence = -1 };
+    /* Buffer shown by the last present; its present fence frees it for reuse. */
+    struct ANativeWindowBuffer *last_buffer;
+} hwc = { .last_buffer = NULL };
 
 static void on_vsync(HWC2EventListener *self, int32_t seq, hwc2_display_t display, int64_t ts) {
     (void)self; (void)seq; (void)display; (void)ts;
@@ -47,14 +49,16 @@ static void on_hotplug(HWC2EventListener *self, int32_t seq, hwc2_display_t disp
     }
 }
 
-/* fences are pollable file descriptors, so libsync is not needed */
-static void wait_fence(int fd) {
-    struct pollfd p = { .fd = fd, .events = POLLIN };
-    if (poll(&p, 1, 1000) <= 0)
-        SAY("timed out waiting for a fence");
-}
-
-/* called by libhybris from inside eglSwapBuffers */
+/* called by libhybris from inside eglSwapBuffers.
+ *
+ * A HWC2 present fence signals when frame n is on screen and the buffer used
+ * by frame n-1 is no longer needed (it is not a per-buffer release fence).
+ * So attach present's fence to the previously presented buffer instead of
+ * waiting on it here, and let dequeueBuffer's acquire fence wait for it.
+ * Waiting in present blocks the compositor and, with only the fence on the
+ * wrong buffer, lets the GPU redraw a buffer while HWC is still scanning it
+ * out (random black rectangles).
+ */
 static void present(void *data, struct ANativeWindow *window, struct ANativeWindowBuffer *buffer) {
     (void)data; (void)window;
     uint32_t types = 0, requests = 0;
@@ -62,23 +66,47 @@ static void present(void *data, struct ANativeWindow *window, struct ANativeWind
     hwc2_error_t err = hwc2_compat_display_validate(hwc.display, &types, &requests);
     if ((err != HWC2_ERROR_NONE && err != HWC2_ERROR_HAS_CHANGES) || types || requests) {
         SAY("validate failed: error=%d types=%u requests=%u", err, types, requests);
+        /* HWC did not take the acquire fence, give it back to the buffer. */
         HWCNativeBufferSetFence(buffer, acquire);
         return;
     }
     if (err == HWC2_ERROR_HAS_CHANGES)
         hwc2_compat_display_accept_changes(hwc.display);
-    hwc2_compat_display_set_client_target(hwc.display, 0, buffer, acquire, HAL_DATASPACE_UNKNOWN);
+    if (hwc2_compat_display_set_client_target(hwc.display, 0, buffer, acquire, HAL_DATASPACE_UNKNOWN) != HWC2_ERROR_NONE) {
+        SAY("set client target failed");
+        /* set_client_target took ownership of the acquire fence even on failure. */
+        HWCNativeBufferSetFence(buffer, -1);
+        return;
+    }
 
     int fence = -1;
     err = hwc2_compat_display_present(hwc.display, &fence);
-    if (err != HWC2_ERROR_NONE)
+    if (err != HWC2_ERROR_NONE) {
         SAY("present failed: %d", err);
-    if (hwc.last_fence >= 0) { /* one frame in flight: this paces rendering */
-        wait_fence(hwc.last_fence);
-        close(hwc.last_fence);
+        if (fence >= 0)
+            close(fence);
+        HWCNativeBufferSetFence(buffer, -1);
+        return;
     }
-    hwc.last_fence = fence >= 0 ? dup(fence) : -1;
-    HWCNativeBufferSetFence(buffer, fence);
+
+    /* Release fence for the buffer we just presented (usually none for CLIENT). */
+    int release = -1;
+    hwc2_compat_out_fences_t *fences = NULL;
+    if (hwc2_compat_display_get_release_fences(hwc.display, &fences) == HWC2_ERROR_NONE) {
+        release = hwc2_compat_out_fences_get_fence(fences, hwc.layer);
+        hwc2_compat_out_fences_destroy(fences);
+    }
+    HWCNativeBufferSetFence(buffer, release);
+
+    if (hwc.last_buffer) {
+        int old = HWCNativeBufferGetFence(hwc.last_buffer);
+        if (old >= 0)
+            close(old);
+        HWCNativeBufferSetFence(hwc.last_buffer, fence);
+    } else if (fence >= 0) {
+        close(fence);
+    }
+    hwc.last_buffer = buffer;
 }
 
 int althyn_hwc_power(int on) {
@@ -113,7 +141,7 @@ int althyn_hwc_open(struct althyn_hwc *out) {
     SAY("display %dx%d dpi=%.0f vsync=%lld ns", out->width, out->height, out->dpi, out->vsync_ns);
     althyn_hwc_power(1);
 
-    hwc2_compat_layer_t *layer = hwc2_compat_display_create_layer(hwc.display);
+    hwc2_compat_layer_t *layer = hwc.layer = hwc2_compat_display_create_layer(hwc.display);
     if (!layer) { SAY("cannot create a layer"); return 0; }
     hwc2_compat_layer_set_blend_mode(layer, HWC2_BLEND_MODE_NONE);
     hwc2_compat_layer_set_composition_type(layer, HWC2_COMPOSITION_CLIENT);
