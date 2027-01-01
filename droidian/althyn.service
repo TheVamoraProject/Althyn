@@ -20,6 +20,10 @@ Environment=XDG_SESSION_TYPE=wayland
 # XWayland crashes on libhybris
 Environment=ALTHYN_NO_XWAYLAND=1
 Environment=RUST_LOG=info
+# Mali reads hardcoded bionic TLS slots (24/32) that collide with the main
+# executable's glibc TLS (Rust std/thread_local data). libhybris's TLS patcher
+# redirects those accesses to its own per-thread slots.
+Environment=HYBRIS_PATCH_TLS=1
 # The composer takes one client per process lifetime, so restart it. Killed
 # rather than `systemctl restart`, which can pull Phosh back in.
 ExecStartPre=+-/usr/bin/pkill -f graphics.composer
