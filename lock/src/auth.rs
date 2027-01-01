@@ -61,6 +61,10 @@ pub mod qobject {
         #[cxx_name = "setHeld"]
         fn set_held(self: &Auth, held: bool);
 
+        /// What the status icons show (see status.rs).
+        #[qinvokable]
+        fn status(self: &Auth) -> QString;
+
         /// The `lockscreen.*` switches as JSON.
         #[qinvokable]
         fn config(self: &Auth) -> QString;
@@ -288,6 +292,10 @@ impl qobject::Auth {
     pub fn grid(&self) -> QString {
         let grid = althyn_common::shell::setting("homescreen.grid");
         QString::from(if grid.is_empty() { "4x6" } else { grid.as_str() })
+    }
+
+    pub fn status(&self) -> QString {
+        QString::from(crate::status::line().as_str())
     }
 
     pub fn config(&self) -> QString {

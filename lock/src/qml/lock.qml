@@ -88,6 +88,7 @@ Item {
             Timer { interval: 1000; running: true; repeat: true; onTriggered: win.now = new Date() }
 
             LockFace {
+                id: face
                 anchors.fill: parent
                 look: root.look
                 wallpaper: auth.wallpaper(win.height > win.width)
@@ -197,6 +198,18 @@ Item {
                         width: 134; height: 5; radius: 2.5
                         color: "white"
                         opacity: 0.85
+                    }
+                }
+
+                // the status bar's right side, where the real one is; taps do nothing
+                StatusIcons {
+                    id: status
+                    anchors { top: parent.top; right: parent.right }
+                    wallpaper: face.picture
+                    blurred: root.open
+                    Timer {
+                        interval: 1000; running: true; repeat: true; triggeredOnStart: true
+                        onTriggered: status.line = auth.status()
                     }
                 }
 
