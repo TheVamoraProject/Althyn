@@ -16,6 +16,10 @@ sudo apt install -y build-essential pkg-config cmake git curl mold \
   libgbm-dev libdrm-dev libegl-dev libgles-dev qml6-module-qt5compat-graphicaleffects \
   xwayland breeze-cursor-theme android-headers-30 libhybris-dev
 
+# libhybris's eglGetConfigAttrib() ignores its wrapper display, so Qt only
+# finds RGB565/no-alpha configs and transparent windows come out black.
+./droidian/fix-libhybris.sh
+
 # Debian's libQt6Gui cannot draw through libhybris; Droidian builds one for
 # OpenGL ES. Only that file is swapped (installing the package would remove the
 # Qt development packages). dpkg-divert keeps upgrades from overwriting it.

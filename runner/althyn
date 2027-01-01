@@ -50,14 +50,12 @@ for arg in "$@"; do
   esac
 done
 
-WALLPAPER="/etc/VamoraSys/wallpapers/lock-sky.jpg"
 RUNNER_DIR="$HOME/.VamoraSys/althyn/runner"
 FIRST_RUN_MARKER="$RUNNER_DIR/first-run-done"
 mkdir -p "$RUNNER_DIR"
 
-# Droidian: the home screen paints the wallpaper itself, so no althyn-wp there.
 USE_WP=0
-if command -v althyn-wp >/dev/null 2>&1 && [ ! -d /var/lib/lxc/android ]; then USE_WP=1; fi
+if command -v althyn-wp >/dev/null 2>&1; then USE_WP=1; fi
 # No argument = restore the last wallpaper chosen; the default (Lock Sky) the first time.
 WP_ARG="${ALTHYN_WALLPAPER:-}"
 # Updated from an older Althyn: bring the remembered wallpaper to its new place.
@@ -226,10 +224,6 @@ else
     esac
     export XCURSOR_THEME="${XCURSOR_THEME:-breeze_cursors}" XCURSOR_SIZE
 
-    # Droidian: a full-screen Qt window comes out opaque there and would hide
-    # a wallpaper behind it, so the home screen paints the wallpaper itself.
-    HOME_CMD="althyn-home"
-    [ -d /var/lib/lxc/android ] && HOME_CMD="althyn-home \"--paint-wallpaper=$WALLPAPER\""
     if [ "$USE_WP" -eq 1 ]; then
       echo "althyn-wp ${WP_ARG:+\"$WP_ARG\"} &"
     fi
@@ -241,10 +235,10 @@ else
       # Welcome screen first: no status bar, no dock (so no bottom-edge
       # reveal either) until it finishes.
       echo 'command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &'
-      echo "althyn-setup; $HOME_CMD & althyn-bar & althyn-dock & wait"
+      echo "althyn-setup; althyn-home & althyn-bar & althyn-dock & wait"
     else
       echo 'command -v vamorasysd >/dev/null 2>&1 && ! pgrep -x vamorasysd >/dev/null && vamorasysd &'
-      echo "$HOME_CMD &"
+      echo 'althyn-home &'
       echo 'althyn-bar &'
       echo 'althyn-dock &'
     fi
