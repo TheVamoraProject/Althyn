@@ -92,6 +92,19 @@ impl XdgShellHandler for State {
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }
 
+    /// An input method can take the keyboard off a menu's grab, which then
+    /// cannot hand focus back itself when the menu closes.
+    fn popup_destroyed(&mut self, surface: PopupSurface) {
+        let Some(keyboard) = self.seat.get_keyboard() else { return };
+        let focus = keyboard.current_focus();
+        if focus.as_ref().is_some_and(|f| f != surface.wl_surface() && f.is_alive()) {
+            return;
+        }
+        if let Some(parent) = surface.get_parent_surface() {
+            keyboard.set_focus(self, Some(parent), smithay::utils::SERIAL_COUNTER.next_serial());
+        }
+    }
+
     fn reposition_request(
         &mut self,
         surface: PopupSurface,
@@ -121,7 +134,9 @@ impl XdgShellHandler for State {
         };
 
         if let Some(keyboard) = seat.get_keyboard() {
+            // an input method's grab is no reason to close a menu
             if keyboard.is_grabbed()
+                && !smithay::wayland::input_method::InputMethodSeat::input_method(&seat).keyboard_grabbed()
                 && !(keyboard.has_grab(serial)
                     || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)))
             {

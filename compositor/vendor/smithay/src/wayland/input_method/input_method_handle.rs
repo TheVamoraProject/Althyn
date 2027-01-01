@@ -324,11 +324,9 @@ where
             }
             zwp_input_method_v2::Request::GrabKeyboard { keyboard } => {
                 let input_method = self.handle.inner.lock().unwrap();
-                self.keyboard_handle.set_grab(
-                    state,
-                    input_method.keyboard_grab.clone(),
-                    SERIAL_COUNTER.next_serial(),
-                );
+                let serial = SERIAL_COUNTER.next_serial();
+                self.keyboard_handle
+                    .set_grab(state, input_method.keyboard_grab.clone(), serial);
                 let instance = data_init.init(
                     keyboard,
                     InputMethodKeyboardUserData {
@@ -338,6 +336,7 @@ where
                 );
                 let mut keyboard = input_method.keyboard_grab.inner.lock().unwrap();
                 keyboard.grab = Some(instance.clone());
+                keyboard.serial = Some(serial);
                 keyboard.text_input_handle = self.text_input_handle.clone();
                 let guard = self.keyboard_handle.arc.internal.lock().unwrap();
                 instance.repeat_info(guard.repeat_rate, guard.repeat_delay);

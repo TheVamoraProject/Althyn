@@ -66,6 +66,7 @@ impl CompositorHandler for State {
         // xdg toplevels / popups: initial configure and first placement.
         xdg_shell::handle_commit(self, surface);
         resize_grab::handle_commit(&mut self.space, surface);
+        self.input_popup_commit(surface);
 
         // layer-shell surfaces: arrange, initial configure, exclusive focus.
         self.handle_layer_commit(surface);

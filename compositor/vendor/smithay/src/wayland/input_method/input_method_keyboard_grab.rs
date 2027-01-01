@@ -28,6 +28,8 @@ pub(crate) struct InputMethodKeyboard {
     pub grab: Option<ZwpInputMethodKeyboardGrabV2>,
     pub text_input_handle: TextInputHandle,
     pub keymap_id: Option<KeymapFileId>,
+    /// Serial the grab was set with, so releasing it leaves any later grab alone.
+    pub serial: Option<Serial>,
 }
 
 /// Handle to an input method instance
@@ -142,8 +144,12 @@ impl<D: SeatHandler + 'static> Dispatch2<ZwpInputMethodKeyboardGrabV2, D> for In
         let mut inner = self.handle.inner.lock().unwrap();
         inner.grab = None;
         inner.keymap_id = None;
+        let serial = inner.serial.take();
         drop(inner);
-        self.keyboard_handle.unset_grab(state);
+        // A popup menu may have taken the keyboard since (Althyn patch).
+        if serial.is_some_and(|serial| self.keyboard_handle.has_grab(serial)) {
+            self.keyboard_handle.unset_grab(state);
+        }
     }
 
     fn request(

@@ -75,7 +75,10 @@ impl State {
             return;
         }
         match event {
-            InputEvent::Keyboard { event } => self.on_keyboard::<I>(event),
+            InputEvent::Keyboard { event } => {
+                self.restore_seat_keymap();
+                self.on_keyboard::<I>(event)
+            }
             InputEvent::PointerMotion { event } => self.on_pointer_motion::<I>(event),
             InputEvent::PointerMotionAbsolute { event } => {
                 self.on_pointer_motion_absolute::<I>(event)
@@ -202,7 +205,7 @@ impl State {
     // Keyboard
     //
 
-    fn on_keyboard<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
+    pub(crate) fn on_keyboard<I: InputBackend>(&mut self, event: I::KeyboardKeyEvent) {
         let serial = SERIAL_COUNTER.next_serial();
         let time = Event::<I>::time(&event);
         let key_state = event.state();
@@ -217,18 +220,29 @@ impl State {
         if self.lock.locked {
             // Everything goes to the lock screen; only VT switching stays.
             self.lock_focus();
-            let vt = keyboard.input::<u32, _>(self, event.key_code(), key_state, serial, time, |_, _, handle| {
-                let sym = handle.modified_sym().raw();
-                if key_state == KeyState::Pressed
-                    && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym)
-                {
-                    FilterResult::Intercept(sym - keysyms::KEY_XF86Switch_VT_1 + 1)
-                } else {
-                    FilterResult::Forward
+            let key = keyboard.input_intercept(
+                smithay::input::keyboard::KeyboardSource::MAIN,
+                self,
+                event.key_code(),
+                key_state,
+                |_, _, handle| {
+                    let sym = handle.modified_sym().raw();
+                    if key_state == KeyState::Pressed
+                        && (keysyms::KEY_XF86Switch_VT_1..=keysyms::KEY_XF86Switch_VT_12).contains(&sym)
+                    {
+                        FilterResult::Intercept(sym - keysyms::KEY_XF86Switch_VT_1 + 1)
+                    } else {
+                        FilterResult::Forward
+                    }
+                },
+            );
+            match key {
+                Some((FilterResult::Intercept(vt), _)) => self.backend.switch_vt(vt as i32),
+                // Passwords never pass through an input method's grab.
+                Some((FilterResult::Forward, mods)) => {
+                    keyboard.input_forward_bypassing_grab(self, event.key_code(), key_state, serial, time, mods)
                 }
-            });
-            if let Some(vt) = vt {
-                self.backend.switch_vt(vt as i32);
+                None => {}
             }
             return;
         }

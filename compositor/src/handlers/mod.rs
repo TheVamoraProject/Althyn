@@ -77,6 +77,7 @@ impl TabletSeatHandler for State {
     type ToolFocus = WlSurface;
 }
 impl PointerConstraintsHandler for State {}
+impl smithay::wayland::text_input::TextInputActivation for State {}
 
 //
 // Clipboard, primary selection, drag and drop

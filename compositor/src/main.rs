@@ -16,6 +16,7 @@ mod foreign_toplevel;
 mod grabs;
 mod handlers;
 mod hotkeys;
+mod ime;
 mod input;
 mod render;
 mod titlebar;

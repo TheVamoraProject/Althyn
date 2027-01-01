@@ -20,6 +20,9 @@ use smithay::{
         compositor::{CompositorClientState, CompositorState},
         cursor_shape::CursorShapeManagerState,
         pointer_gestures::PointerGesturesState,
+        input_method::InputMethodManagerState,
+        text_input::TextInputManagerState,
+        virtual_keyboard::VirtualKeyboardManagerState,
         dmabuf::DmabufState,
         idle_inhibit::IdleInhibitManagerState,
         foreign_toplevel_list::ForeignToplevelListState,
@@ -153,6 +156,9 @@ pub struct State {
     pub keyboard_leds: Vec<smithay::reexports::input::Device>,
 
     pub seat: Seat<Self>,
+
+    /// Set while a virtual keyboard's keymap is active: the layout to go back to.
+    pub foreign_keymap: Option<smithay::input::keyboard::Layout>,
 }
 
 fn xkb_config(cfg: &KeyboardConfig) -> XkbConfig<'_> {
@@ -223,6 +229,16 @@ impl State {
         let (image_capture_source, output_capture_source, image_copy_capture) =
             crate::capture::install(&dh);
         let popups = PopupManager::default();
+
+        // Typing through an input method or an on-screen keyboard (ime.rs).
+        let may_type = |client: &smithay::reexports::wayland_server::Client| {
+            client
+                .get_data::<ClientState>()
+                .is_some_and(|c| c.input_method.load(std::sync::atomic::Ordering::Relaxed))
+        };
+        TextInputManagerState::new::<Self>(&dh);
+        InputMethodManagerState::new::<Self, _>(&dh, may_type);
+        VirtualKeyboardManagerState::new::<Self, _>(&dh, may_type);
 
         // Clipboard + drag and drop, and the middle-click selection.
         let data_device_state = DataDeviceState::new::<Self>(&dh);
@@ -362,6 +378,7 @@ impl State {
             #[cfg(feature = "udev")]
             keyboard_leds: Vec::new(),
             seat,
+            foreign_keymap: None,
         }
     }
 
@@ -397,6 +414,14 @@ impl State {
         let leds = led_mask(state);
         for device in &mut self.keyboard_leds {
             device.led_update(leds);
+        }
+    }
+
+    /// Loads the keymap from the `keyboard.*` settings.
+    pub fn apply_keyboard_config(&mut self, keyboard: &smithay::input::keyboard::KeyboardHandle<Self>) {
+        let config = self.config.keyboard.clone();
+        if let Err(err) = keyboard.set_xkb_config(self, xkb_config(&config)) {
+            warn!("could not restore the keyboard layout: {err:?}");
         }
     }
 
@@ -532,6 +557,10 @@ impl State {
                 match state.display_handle.insert_client(client_stream, data.clone()) {
                     Ok(client) => {
                         let exe = crate::appid::exe_of(&client, &state.display_handle);
+                        data.input_method.store(
+                            exe.as_deref().is_some_and(crate::ime::is_input_program),
+                            std::sync::atomic::Ordering::Relaxed,
+                        );
                         data.data_control.store(
                             matches!(exe.as_deref(), Some("wl-copy" | "wl-paste")),
                             std::sync::atomic::Ordering::Relaxed,
@@ -574,6 +603,8 @@ pub struct ClientState {
     pub compositor_state: CompositorClientState,
     /// This client may bind wlr-data-control.
     pub data_control: std::sync::atomic::AtomicBool,
+    /// This client may bind the input method and virtual keyboard globals.
+    pub input_method: std::sync::atomic::AtomicBool,
 }
 
 impl ClientData for ClientState {
