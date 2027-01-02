@@ -52,7 +52,12 @@ ApplicationWindow {
         if (a.indexOf("error") !== 0) { accentColor = a; vamoraThemeAvailable = true }
         else vamoraThemeAvailable = false
     }
-    Timer { interval: 2000; repeat: true; running: true; onTriggered: root.refreshAppearance() }
+    Connections {
+        target: VamoraTheme
+        function onSettingsChanged() { root.refreshAppearance() }
+    }
+    // Safety net only: theme changes are pushed by VamoraSys immediately.
+    Timer { interval: 5000; repeat: true; running: true; onTriggered: root.refreshAppearance() }
 
     background: Rectangle {
         radius: root.windowIsMaximized ? 0 : 18
@@ -1058,6 +1063,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        VamoraTheme.watchSettings()
         refreshAppearance()
         loadPrefs()
         loadPlaces()

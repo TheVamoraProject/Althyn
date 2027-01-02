@@ -274,22 +274,29 @@ Item {
         onTriggered: connectionsPage.bluetoothScanning = false
     }
 
+    function refreshTheme() {
+        var theme = SysInfo.getAppearanceTheme()
+
+        if (theme === "light" || theme === "dark")
+            connectionsPage.currentTheme = theme
+
+        var accent = SysInfo.getAccentColor()
+
+        if (accent.indexOf("error") !== 0)
+            connectionsPage.accentColor = accent
+    }
+
+    Connections {
+        target: SysInfo
+        function onSettingsChanged() { connectionsPage.refreshTheme() }
+    }
+
+    // Safety net for when the daemon is not running; normal updates are pushed.
     Timer {
-        interval: 1500
+        interval: 5000
         running: true
         repeat: true
-
-        onTriggered: {
-            var theme = SysInfo.getAppearanceTheme()
-
-            if (theme === "light" || theme === "dark")
-                connectionsPage.currentTheme = theme
-
-            var accent = SysInfo.getAccentColor()
-
-            if (accent.indexOf("error") !== 0)
-                connectionsPage.accentColor = accent
-        }
+        onTriggered: connectionsPage.refreshTheme()
     }
 
     component Card: Rectangle {

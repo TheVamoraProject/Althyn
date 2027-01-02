@@ -51,8 +51,8 @@ pub mod qobject {
         fn set_blur_behind(self: &ThemeManager, window: QString, rects: QString) -> bool;
 
         /// Goes up every time the VamoraSys daemon reports a change (free to call).
-        /// ThemeWatcher.qml polls this a few times a second and reloads the theme
-        /// the moment it moves, so a settings change shows up almost instantly.
+        /// ThemeWatcher.qml uses this only as a slow fallback; the normal path is
+        /// the `settingsChanged` signal pushed from the daemon.
         #[qinvokable]
         fn version(self: &ThemeManager) -> i32;
 
@@ -65,14 +65,29 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "reduceMotion"]
         fn reduce_motion(self: &ThemeManager) -> bool;
+        /// Emitted on the GUI thread the moment VamoraSys reports a setting change.
+        #[qsignal]
+        #[cxx_name = "settingsChanged"]
+        fn settings_changed(self: Pin<&mut ThemeManager>);
+
+        /// Starts pushing settingsChanged(); call once from QML onCompleted.
+        #[qinvokable]
+        #[cxx_name = "watchSettings"]
+        fn watch_settings(self: Pin<&mut ThemeManager>);
+
     }
+
+    impl cxx_qt::Threading for ThemeManager {}
 }
 
+use cxx_qt::{CxxQtType, Threading};
 use core::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Default)]
-pub struct ThemeManagerRust;
+pub struct ThemeManagerRust {
+    watching: bool,
+}
 
 static PANEL_STYLE: std::sync::Mutex<Option<(std::time::Instant, u64, String, String)>> = std::sync::Mutex::new(None);
 
@@ -216,6 +231,19 @@ impl qobject::ThemeManager {
                 LAST_DARK.load(Ordering::Relaxed)
             }
         }
+    }
+
+    pub fn watch_settings(mut self: Pin<&mut Self>) {
+        if self.rust().watching {
+            return;
+        }
+        self.as_mut().rust_mut().watching = true;
+        let qt = self.qt_thread();
+        althyn_common::sys::on_change(move || {
+            let _ = qt.queue(|mut obj| {
+                obj.as_mut().settings_changed();
+            });
+        });
     }
 }
 

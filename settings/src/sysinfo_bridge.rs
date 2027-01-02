@@ -335,15 +335,29 @@ pub mod qobject {
         #[cxx_name = "accountDelete"]
         #[qinvokable]
         fn account_delete(self: &SysInfo, current_password: QString, username: QString) -> QString;
+        /// Emitted on the GUI thread the moment VamoraSys reports a setting change.
+        #[qsignal]
+        #[cxx_name = "settingsChanged"]
+        fn settings_changed(self: Pin<&mut SysInfo>);
+
+        /// Starts pushing settingsChanged(); call once from QML onCompleted.
+        #[qinvokable]
+        #[cxx_name = "watchSettings"]
+        fn watch_settings(self: Pin<&mut SysInfo>);
+
     }
+
+    impl cxx_qt::Threading for SysInfo {}
 }
 
+use cxx_qt::{CxxQtType, Threading};
 use core::pin::Pin;
 use cxx_qt_lib::QString;
 
 use crate::controls;
 
 pub struct SysInfoRust {
+    pub watching: bool,
     pub vmf_version: QString,
     pub name: QString,
     pub os_id: QString,
@@ -370,6 +384,7 @@ impl Default for SysInfoRust {
     fn default() -> Self {
         let info = OsInfo::read();
         Self {
+            watching: false,
             vmf_version: qs(&info.vmf_version),
             name: qs(&info.name),
             os_id: qs(&info.os_id),
@@ -867,6 +882,19 @@ impl qobject::SysInfo {
             &current_password.to_string(),
             &username.to_string(),
         ))
+    }
+
+    pub fn watch_settings(mut self: Pin<&mut Self>) {
+        if self.rust().watching {
+            return;
+        }
+        self.as_mut().rust_mut().watching = true;
+        let qt = self.qt_thread();
+        althyn_common::sys::on_change(move || {
+            let _ = qt.queue(|mut obj| {
+                obj.as_mut().settings_changed();
+            });
+        });
     }
 }
 

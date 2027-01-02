@@ -115,14 +115,30 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "openPath"]
         fn open_path(self: &AppList, path: &QString);
+        /// Emitted on the GUI thread the moment VamoraSys reports a setting change.
+        #[qsignal]
+        #[cxx_name = "settingsChanged"]
+        fn settings_changed(self: Pin<&mut AppList>);
+
+        /// Starts pushing settingsChanged(); call once from QML onCompleted.
+        #[qinvokable]
+        #[cxx_name = "watchSettings"]
+        fn watch_settings(self: Pin<&mut AppList>);
+
     }
+
+    impl cxx_qt::Threading for AppList {}
 }
 
+use cxx_qt::{CxxQtType, Threading};
+use core::pin::Pin;
 use cxx_qt_lib::QString;
 use std::{path::{Path, PathBuf}, process::Command};
 
 #[derive(Default)]
-pub struct AppListRust;
+pub struct AppListRust {
+    watching: bool,
+}
 
 impl qobject::AppList {
     pub fn get_apps_json(&self) -> QString { QString::from(apps_to_json(&scan_desktop_dir()).as_str()) }
@@ -193,6 +209,19 @@ impl qobject::AppList {
         }
         out.push(']');
         QString::from(out.as_str())
+    }
+
+    pub fn watch_settings(mut self: Pin<&mut Self>) {
+        if self.rust().watching {
+            return;
+        }
+        self.as_mut().rust_mut().watching = true;
+        let qt = self.qt_thread();
+        althyn_common::sys::on_change(move || {
+            let _ = qt.queue(|mut obj| {
+                obj.as_mut().settings_changed();
+            });
+        });
     }
 }
 

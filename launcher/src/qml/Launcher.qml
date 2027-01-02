@@ -53,7 +53,10 @@ Window {
     FontLoader { id: fontMedium; source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-Medium.ttf" }
     FontLoader { id: fontSemiBold; source: "qrc:/assets/fonts/instrument-sans/InstrumentSans-SemiBold.ttf" }
 
-    AppList { id: appList }
+    AppList {
+        id: appList
+        onSettingsChanged: launcher.refreshAppearance()
+    }
 
     // Panel backing: solid, or the blurred wallpaper (tinted dark/light, plus accent).
     component PanelGlass: Item {
@@ -126,13 +129,26 @@ Window {
         errorVisible = true
     }
 
-    Component.onCompleted: {
-        // Theme detection is intentionally a single startup read.
+    function refreshAppearance() {
         darkTheme = appList.getTheme() !== "light"
         var style = String(appList.getPanelStyle()).split(" ")
         panelStyle = style[0]
         panelAccent = style[1]
-        iconCornerRadiusRaw = parseFloat(appList.getIconCornerRadius()) || iconCornerRadiusRaw
+        var radius = parseFloat(appList.getIconCornerRadius())
+        if (!isNaN(radius)) iconCornerRadiusRaw = radius
+    }
+
+    // Safety net only: theme/style changes are pushed by the daemon.
+    Timer {
+        interval: 3000
+        running: launcher.visible
+        repeat: true
+        onTriggered: launcher.refreshAppearance()
+    }
+
+    Component.onCompleted: {
+        appList.watchSettings()
+        refreshAppearance()
         allApps = JSON.parse(appList.getAppsJson())
         updateResults()
         searchField.forceActiveFocus()

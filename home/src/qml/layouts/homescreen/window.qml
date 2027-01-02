@@ -11,8 +11,8 @@ Window {
     // homescreen.unlock_animation: 1 Default, 2 Bouncy, 3 Slow, 4 MIUI, 5 Zoom Out (other numbers play Default).
     readonly property int unlockAnimation: appList.unlockAnimation()
     // accessibility.reduce_motion: no unlock/entrance motion, springs snap.
-    readonly property bool reduceMotion: appList.reduceMotion()
-    readonly property real textScale: appList.textScale()
+    property bool reduceMotion: appList.reduceMotion()
+    property real textScale: appList.textScale()
     readonly property var unlockSpec: JSON.parse(String(appList.unlockSpec()))
     readonly property real animSlow: reduceMotion ? 0.001 : appList.animSlow()
     visible: true; width: Screen.width; height: Math.max(0,Screen.height-statusBarHeight); x: 0; y: statusBarHeight
@@ -47,7 +47,15 @@ Window {
     // once at startup — same convention as the launcher and start menu.
     property real iconCornerRadiusRaw: 25
     property bool isDark: true
-    Timer { interval: 400; running: true; repeat: true; triggeredOnStart: true; onTriggered: window.isDark = appList.isDarkTheme() }
+    // Pushed from VamoraSys the instant the daemon reports a change; the slow
+    // timer below is only the fallback for when the daemon is not running.
+    function applySettings() {
+        window.isDark = appList.isDarkTheme()
+        window.reduceMotion = appList.reduceMotion()
+        window.textScale = appList.textScale()
+        window.refresh()
+    }
+    Timer { interval: 4000; running: true; repeat: true; triggeredOnStart: true; onTriggered: window.applySettings() }
     // Widgets discovered from ~/Desktop/*.widget manifests, each resolved
     // to its actual QML file. Existing "widget" items in the saved layout
     // reference one of these by package (see HomePage.qml).
@@ -62,7 +70,10 @@ Window {
     function beginResize(item) { resizingItem = item; pagesView.interactive = false }
     function endResize() { resizingItem = null; pagesView.interactive = true }
 
-    AppList { id: appList }
+    AppList {
+        id: appList
+        onSettingsChanged: window.applySettings()
+    }
 
     function defaultLayout() {
         var items=[]; for (var i=0;i<apps.length;i++) items.push({type:"app",id:apps[i].id,x:i%gridCols,y:Math.floor(i/gridCols)%gridRows,width:1,height:1,page:Math.floor(i/(gridCols*gridRows)),appName:apps[i].appName,iconPath:apps[i].iconPath,execStr:apps[i].execStr,desktopPath:apps[i].desktopPath,directRound:apps[i].directRound,bgColor:apps[i].bgColor})
@@ -460,7 +471,11 @@ Window {
             }
         }
     }
-    Component.onCompleted: load()
+    Component.onCompleted: {
+        appList.watchSettings()
+        applySettings()
+        load()
+    }
 
     // The unlock animation plays after every unlock, not only when the home
     // screen starts. While locked the icons wait in their start pose.

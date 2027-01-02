@@ -53,9 +53,23 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "getIconCornerRadius"]
         fn get_icon_corner_radius(self: &AppList) -> QString;
+        /// Emitted on the GUI thread the moment VamoraSys reports a setting change.
+        #[qsignal]
+        #[cxx_name = "settingsChanged"]
+        fn settings_changed(self: Pin<&mut AppList>);
+
+        /// Starts pushing settingsChanged(); call once from QML onCompleted.
+        #[qinvokable]
+        #[cxx_name = "watchSettings"]
+        fn watch_settings(self: Pin<&mut AppList>);
+
     }
+
+    impl cxx_qt::Threading for AppList {}
 }
 
+use cxx_qt::{CxxQtType, Threading};
+use core::pin::Pin;
 use cxx_qt_lib::QString;
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -64,7 +78,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Default)]
-pub struct AppListRust;
+pub struct AppListRust {
+    watching: bool,
+}
 
 #[derive(Clone)]
 struct App {
@@ -163,6 +179,19 @@ impl qobject::AppList {
             .map(|v| v.clamp(1.0, 100.0))
             .unwrap_or(25.0);
         QString::from(radius.to_string().as_str())
+    }
+
+    pub fn watch_settings(mut self: Pin<&mut Self>) {
+        if self.rust().watching {
+            return;
+        }
+        self.as_mut().rust_mut().watching = true;
+        let qt = self.qt_thread();
+        althyn_common::sys::on_change(move || {
+            let _ = qt.queue(|mut obj| {
+                obj.as_mut().settings_changed();
+            });
+        });
     }
 }
 

@@ -473,21 +473,30 @@ ApplicationWindow {
             appearanceTheme = result
     }
 
-    // VamoraSys change signal (about 0.1 s). A slow check stays as a safety net
-    // for when the daemon is not running.
+    // VamoraSys pushes its change signal through `SysInfo.settingsChanged` the
+    // moment the daemon emits it — no polling delay. `navInset` follows the
+    // navigation bar; the timer is only a slow safety net for when the daemon
+    // is not running.
+    Connections {
+        target: SysInfo
+        function onSettingsChanged() {
+            root.navInset = SysInfo.navInset()
+            root.refreshAppearanceTheme()
+        }
+    }
     // Pixels the navigation bar covers at the bottom (it draws over the window): scrolling
     // content pads its end by this much, so the last item rests above the bar.
     property int navInset: 0
     property int sysVersion: -1
     property int sysIdle: 0
     Timer {
-        interval: 120
+        interval: 2000
         repeat: true
         running: true
         onTriggered: {
             root.navInset = SysInfo.navInset()
             var v = SysInfo.settingsVersion()
-            if (v !== root.sysVersion || ++root.sysIdle >= 40) {
+            if (v !== root.sysVersion || ++root.sysIdle >= 5) {
                 root.sysVersion = v
                 root.sysIdle = 0
                 root.refreshAppearanceTheme()
@@ -522,6 +531,7 @@ ApplicationWindow {
     }
 
     Component.onCompleted: {
+        SysInfo.watchSettings()
         refreshAppearanceTheme()
         refreshProfile()
         SysInfo.startNavigation()

@@ -112,6 +112,16 @@ pub mod qobject {
 
         #[qsignal]
         fn failed(self: Pin<&mut Auth>);
+
+        /// Emitted on the GUI thread the moment VamoraSys reports a setting change.
+        #[qsignal]
+        #[cxx_name = "settingsChanged"]
+        fn settings_changed(self: Pin<&mut Auth>);
+
+        /// Starts pushing settingsChanged(); call once from QML onCompleted.
+        #[qinvokable]
+        #[cxx_name = "watchSettings"]
+        fn watch_settings(self: Pin<&mut Auth>);
     }
 
     impl cxx_qt::Threading for Auth {}
@@ -171,6 +181,7 @@ pub struct AuthRust {
     busy: bool,
     scanning: bool,
     touching: bool,
+    watching: bool,
 }
 
 unsafe extern "C" {
@@ -424,13 +435,23 @@ impl qobject::Auth {
     }
 
     pub fn accent(&self) -> QString {
-        let value = std::process::Command::new("vamorasys")
-            .args(["settings", "get", "appearance.accent_color"])
-            .output()
-            .ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        let value = althyn_common::sys::get("appearance.accent_color")
+            .map(|v| v.trim().to_string())
             .filter(|v| v.len() == 7 && v.starts_with('#'));
         QString::from(value.as_deref().unwrap_or("#2563eb"))
+    }
+
+    pub fn watch_settings(mut self: Pin<&mut Self>) {
+        if self.rust().watching {
+            return;
+        }
+        self.as_mut().rust_mut().watching = true;
+        let qt = self.qt_thread();
+        althyn_common::sys::on_change(move || {
+            let _ = qt.queue(|mut obj| {
+                obj.as_mut().settings_changed();
+            });
+        });
     }
 }
 

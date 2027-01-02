@@ -24,6 +24,22 @@ struct Client {
 
 static CLIENT: OnceLock<Client> = OnceLock::new();
 
+type Listener = Arc<dyn Fn() + Send + Sync + 'static>;
+static LISTENERS: OnceLock<Mutex<Vec<Listener>>> = OnceLock::new();
+
+fn listeners() -> &'static Mutex<Vec<Listener>> {
+    LISTENERS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Call every registered listener without holding the registry lock, so a
+/// listener may call back into `sys::get` / `sys::on_change`.
+fn notify_listeners() {
+    let snapshot: Vec<Listener> = listeners().lock().unwrap().clone();
+    for listener in snapshot {
+        listener();
+    }
+}
+
 fn client() -> &'static Client {
     CLIENT.get_or_init(|| {
         let cache: Cache = Arc::new(Mutex::new(None));
@@ -68,6 +84,7 @@ fn listen(cache: Cache, version: Arc<AtomicU64>) {
                     *cache.lock().unwrap() = None;
                 } else if cache.lock().unwrap().is_none() && fetch_all(&conn, &cache) {
                     version.fetch_add(1, Ordering::Relaxed);
+                    notify_listeners();
                 }
             });
         }
@@ -83,6 +100,7 @@ fn listen(cache: Cache, version: Arc<AtomicU64>) {
         };
         if fetch_all(&conn, &cache) {
             version.fetch_add(1, Ordering::Relaxed);
+            notify_listeners();
         }
         for msg in iter.flatten() {
             let Ok((key, value)) = msg.body().deserialize::<(String, String)>() else { continue };
@@ -96,6 +114,7 @@ fn listen(cache: Cache, version: Arc<AtomicU64>) {
                 }
             }
             version.fetch_add(1, Ordering::Relaxed);
+            notify_listeners();
         }
         std::thread::sleep(Duration::from_secs(5));
     }
@@ -123,4 +142,13 @@ pub fn get(key: &str) -> Option<String> {
 #[allow(dead_code)] // used by the shell apps, not by the compositor that includes this file
 pub fn version() -> u64 {
     client().version.load(Ordering::Relaxed)
+}
+
+/// Calls `callback` (from the D-Bus listener thread) the moment the daemon
+/// reports a settings change — no polling delay. The cache is already updated
+/// when it runs, so `get` sees the new values. Returns after registering; the
+/// callback lives for the rest of the process.
+pub fn on_change(callback: impl Fn() + Send + Sync + 'static) {
+    let _ = client(); // make sure the D-Bus listener is running
+    listeners().lock().unwrap().push(Arc::new(callback));
 }

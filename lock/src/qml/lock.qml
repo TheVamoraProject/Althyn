@@ -16,9 +16,10 @@ Item {
     property string error: ""
     property bool shift: false
     property bool symbols: false
-    readonly property color accent: auth.accent()
+    property color accent: auth.accent()
     readonly property string name: auth.user()
-    // Accessibility preferences (accessibility.* in VamoraSys), polled with config.
+    // Accessibility preferences (accessibility.* in VamoraSys), refreshed
+    // whenever the daemon reports a change.
     property bool reduceMotion: auth.reduceMotion()
     property bool highContrast: auth.highContrast()
     property real textScale: auth.textScale()
@@ -30,14 +31,26 @@ Item {
         try { return Object.assign(start, JSON.parse(auth.loadLook())) } catch (e) { return start }
     }
     property var config: JSON.parse(auth.config())
+    function refreshSettings() {
+        root.config = JSON.parse(auth.config())
+        root.reduceMotion = auth.reduceMotion()
+        root.highContrast = auth.highContrast()
+        root.textScale = auth.textScale()
+        root.accent = auth.accent()
+        root.desk = auth.desk()
+    }
+    // Safety net only: changes normally arrive through auth.settingsChanged.
     Timer {
-        interval: 2000; running: true; repeat: true
-        onTriggered: {
-            root.config = JSON.parse(auth.config())
-            root.reduceMotion = auth.reduceMotion()
-            root.highContrast = auth.highContrast()
-            root.textScale = auth.textScale()
-        }
+        interval: 5000; running: true; repeat: true
+        onTriggered: root.refreshSettings()
+    }
+    Connections {
+        target: auth
+        function onSettingsChanged() { root.refreshSettings() }
+    }
+    Component.onCompleted: {
+        auth.watchSettings()
+        root.refreshSettings()
     }
     readonly property var look: Object.assign({}, saved, {
         font: config.clockFont !== "default" ? config.clockFont : saved.font,
@@ -55,7 +68,6 @@ Item {
 
     // PC-like: not a phone/tablet, or a keyboard or mouse is plugged in
     property bool desk: auth.desk()
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.desk = auth.desk() }
 
     function scan() { auth.scanFace(); auth.scanFinger() }
     function reveal() {
@@ -100,12 +112,26 @@ Item {
             Timer { id: unhint; interval: 1800; onTriggered: win.hint = false }
             Timer { interval: 1000; running: true; repeat: true; onTriggered: win.now = new Date() }
 
+            property string wallpaperPath: ""
+            function refreshTheme() {
+                wallpaperPath = auth.wallpaper(height > width)
+                if (editor.item) {
+                    editor.item.dark = auth.dark()
+                    editor.item.grid = auth.grid()
+                }
+            }
+            Connections {
+                target: auth
+                function onSettingsChanged() { win.refreshTheme() }
+            }
+            Component.onCompleted: refreshTheme()
+
             LockFace {
                 id: face
                 anchors.fill: parent
                 look: root.look
-                wallpaper: auth.wallpaper(win.height > win.width)
-                accentShade: auth.accent()
+                wallpaper: win.wallpaperPath
+                accentShade: root.accent
                 now: win.now
                 // drawn on the clock page below, so it moves with the swipe
                 clockShown: false
@@ -355,12 +381,10 @@ Item {
                     applied: root.look
                     styles: JSON.parse(auth.styles())
                     onSave: look => { auth.saveStyle(JSON.stringify(look)); styles = JSON.parse(auth.styles()) }
-                    wallpaper: auth.wallpaper(win.height > win.width)
+                    wallpaper: win.wallpaperPath
                     accent: root.accent
                     dark: auth.dark()
                     grid: auth.grid()
-                    // follow light/dark while it is open
-                    Timer { interval: 1000; running: true; repeat: true; onTriggered: { parent.dark = auth.dark(); parent.grid = auth.grid() } }
                     now: win.now
                     onApply: look => root.applyLook(look)
                     onClosed: win.customizing = false

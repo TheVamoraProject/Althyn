@@ -420,8 +420,25 @@ Item {
     // "Settings › Vamify › <this>" without duplicating the title map.
     readonly property string activeSectionTitle: vamifyPage.activeSection === "overview" ? "Vamify" : vamifyPage.sectionTitle()
 
+    Connections {
+        target: SysInfo
+        function onSettingsChanged() {
+            if (!vamifyPage.visible) return
+            vamifyPage.refreshTheme()
+            vamifyPage.refreshVamifySettings(vamifyPage.activeSection)
+            if (vamifyPage.activeSection === "homescreen") {
+                vamifyPage.refreshGrid()
+                vamifyPage.refreshIconSize()
+            }
+            var accent = SysInfo.getAccentColor()
+            if (accent.indexOf("error:") !== 0)
+                vamifyPage.accentColor = accent
+        }
+    }
+
+    // Safety net for when the daemon is not running; normal updates are pushed.
     Timer {
-        interval: 1500
+        interval: 5000
         repeat: true
         running: vamifyPage.visible
         onTriggered: {

@@ -66,7 +66,16 @@ Window {
     // so the status bar sits on the same glass instead of on a dimmed desktop.
     readonly property bool full: width <= 700
 
-    ThemeManager { id: themeManager }
+    function refreshTheme() {
+        window.isDark = themeManager.refresh()
+        window.panelStyle = String(themeManager.panelStyle())
+        window.accentColor = String(themeManager.accentColor())
+    }
+
+    ThemeManager {
+        id: themeManager
+        onSettingsChanged: window.refreshTheme()
+    }
     UserInfo { id: userInfo }
     PowerActions { id: powerActions }
 
@@ -564,9 +573,8 @@ Window {
         // Capture while this window is still hidden so the overlay is not in
         // its own backdrop. There is no repeating screenshot or theme timer.
         var capturedPath = powerActions.captureScreen()
-        window.isDark = themeManager.refresh()
-        window.panelStyle = String(themeManager.panelStyle())
-        window.accentColor = String(themeManager.accentColor())
+        themeManager.watchSettings()
+        window.refreshTheme()
         // Wayland has no root-window capture: fall back to the blurred wallpaper.
         desktopImage.source = capturedPath !== "" ? capturedPath : powerActions.wallpaperPath()
         window.backdropSource = desktopImage.source

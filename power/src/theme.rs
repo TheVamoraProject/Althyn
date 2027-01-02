@@ -48,14 +48,29 @@ pub mod qobject {
         #[cxx_name = "textScale"]
         #[qinvokable]
         fn text_scale(self: &ThemeManager) -> f64;
+        /// Emitted on the GUI thread the moment VamoraSys reports a setting change.
+        #[qsignal]
+        #[cxx_name = "settingsChanged"]
+        fn settings_changed(self: Pin<&mut ThemeManager>);
+
+        /// Starts pushing settingsChanged(); call once from QML onCompleted.
+        #[qinvokable]
+        #[cxx_name = "watchSettings"]
+        fn watch_settings(self: Pin<&mut ThemeManager>);
+
     }
+
+    impl cxx_qt::Threading for ThemeManager {}
 }
 
+use cxx_qt::{CxxQtType, Threading};
 use core::pin::Pin;
 use cxx_qt_lib::QString;
 
 #[derive(Default)]
-pub struct ThemeManagerRust;
+pub struct ThemeManagerRust {
+    watching: bool,
+}
 
 impl qobject::ThemeManager {
     pub fn refresh(self: Pin<&mut Self>) -> bool {
@@ -113,6 +128,19 @@ impl qobject::ThemeManager {
 
     pub fn text_scale(&self) -> f64 {
         althyn_common::a11y::text_scale()
+    }
+
+    pub fn watch_settings(mut self: Pin<&mut Self>) {
+        if self.rust().watching {
+            return;
+        }
+        self.as_mut().rust_mut().watching = true;
+        let qt = self.qt_thread();
+        althyn_common::sys::on_change(move || {
+            let _ = qt.queue(|mut obj| {
+                obj.as_mut().settings_changed();
+            });
+        });
     }
 }
 
