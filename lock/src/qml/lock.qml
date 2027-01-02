@@ -179,13 +179,13 @@ Item {
                     onReleased: { if (!held && win.lift > 80) root.reveal(); win.lift = 0 }
                     onCanceled: win.lift = 0
                     TapHandler {
-                        enabled: !root.open && root.desk
+                        enabled: !root.open && root.desk && !win.customizing
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onTapped: root.reveal()
                     }
                 }
                 WheelHandler {
-                    enabled: !root.open && root.desk
+                    enabled: !root.open && root.desk && !win.customizing
                     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                     onWheel: root.reveal()
                 }

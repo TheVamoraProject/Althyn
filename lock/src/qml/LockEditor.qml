@@ -90,17 +90,50 @@ Item {
     readonly property real small: 0.55
     readonly property real big: 0.72
 
-    Behavior on shown { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
-    Behavior on editing { NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
-    Behavior on sheet { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-    NumberAnimation { id: slide; target: ed; duration: 380; easing.type: Easing.OutCubic }
-    NumberAnimation { id: hslide; target: ed; property: "hnow"; duration: 380; easing.type: Easing.OutCubic }
+    Behavior on shown { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+    Behavior on editing { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
+    Behavior on sheet { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+    NumberAnimation { id: slide; target: ed; duration: 260; easing.type: Easing.OutCubic }
+    NumberAnimation { id: hslide; target: ed; property: "hnow"; duration: 260; easing.type: Easing.OutCubic }
 
     // the current group's horizontal position, animatable
     property real hnow: 0
     onHnowChanged: { const h = hpos.slice(); h[group] = hnow; hpos = h }
     function go(property, to) { slide.stop(); slide.property = property; slide.from = ed[property]; slide.to = to; slide.start() }
     function goSide(to) { hslide.stop(); hnow = hpos[group]; hslide.from = hnow; hslide.to = to; hslide.start() }
+    // Wheel and two-finger scrolling: one step per notch or short swipe.
+    // Shift turns a vertical wheel sideways.
+    property real wheelX: 0
+    property real wheelY: 0
+    Timer { id: wheelIdle; interval: 180; onTriggered: { ed.wheelX = 0; ed.wheelY = 0 } }
+    Timer { id: wheelRest; interval: 260 }
+    function scrolled(wheel) {
+        wheel.accepted = true
+        if (shown < 1 || busy || asking || sheet > 0) return
+        let dx = wheel.angleDelta.x, dy = wheel.angleDelta.y
+        if (wheel.modifiers & Qt.ShiftModifier) { dx = dx || dy; dy = 0 }
+        const notch = Math.max(Math.abs(dx), Math.abs(dy)) >= 120
+        wheelIdle.restart()
+        // a trackpad keeps sending after a swipe: don't skip several
+        if (!notch && wheelRest.running) return
+        if (Math.abs(dx) > Math.abs(dy)) { wheelX += dx; wheelY = 0 }
+        else { wheelY += dy; wheelX = 0 }
+        if (Math.max(Math.abs(wheelX), Math.abs(wheelY)) < 80) return
+        const side = wheelX !== 0
+        const step = (side ? wheelX : wheelY) < 0 ? 1 : -1
+        wheelX = 0; wheelY = 0
+        wheelRest.restart()
+        if (editing > 0) {
+            if (side) go("page", step > 0 ? 1 : 0)
+        } else if (side) {
+            const now = hslide.running ? hslide.to : hpos[group]
+            goSide(Math.max(0, Math.min(groups[group].looks.length - 1, Math.round(now) + step)))
+        } else {
+            const now = slide.running && slide.property === "vpos" ? slide.to : vpos
+            hslide.stop()
+            go("vpos", Math.max(0, Math.min(groups.length - 1, Math.round(now) + step)))
+        }
+    }
     function lerp(a, b, t) { return a + (b - a) * t }
     function set(key, value) {
         const d = Object.assign({}, draft)
@@ -132,12 +165,12 @@ Item {
     function say(t) { note = t; unsay.restart() }
 
     Component.onCompleted: opening.start()
-    Timer { id: opening; interval: 650; onTriggered: ed.shown = 1 }
+    Timer { id: opening; interval: 60; onTriggered: ed.shown = 1 }
     Timer { id: quit; interval: 400; onTriggered: ed.closed() }
     Timer { id: unsay; interval: 1600; onTriggered: ed.note = "" }
     Timer {
         id: applying
-        interval: 800
+        interval: 120
         onTriggered: {
             const chosen = Object.assign({}, ed.editing > 0 ? ed.draft : ed.current)
             if (ed.creating && ed.editing > 0) {
@@ -191,7 +224,7 @@ Item {
     }
 
     // nothing reaches the lock screen underneath
-    MouseArea { anchors.fill: parent }
+    MouseArea { anchors.fill: parent; onWheel: wheel => ed.scrolled(wheel) }
 
     Spinner {
         anchors.centerIn: parent
@@ -208,6 +241,7 @@ Item {
         property point from
         property real at
         property int axis: 0
+        onWheel: wheel => ed.scrolled(wheel)
         onPressed: mouse => {
             slide.stop(); hslide.stop()
             from = Qt.point(mouse.x, mouse.y); axis = 0
@@ -311,6 +345,7 @@ Item {
         MouseArea {
             anchors.fill: parent
             property real from
+            onWheel: wheel => ed.scrolled(wheel)
             onPressed: mouse => from = mouse.x
             onReleased: mouse => {
                 if (Math.abs(mouse.x - from) > 40) ed.go("page", mouse.x < from ? 1 : 0)
@@ -501,6 +536,8 @@ Item {
             visible: ed.tab === 0
             Header { text: "STYLE" }
             ListView {
+                id: styleList
+                SideScroll { list: styleList }
                 width: parent.width
                 height: Math.min(190, panel.height - 180)
                 orientation: ListView.Horizontal
@@ -515,8 +552,9 @@ Item {
                     // the real face, shrunk, so the tile shows what you get
                     clip: true
                     LockFace {
-                        width: ed.width
-                        height: ed.height
+                        // laid out like a phone whatever the screen, so it stays readable
+                        width: 360
+                        height: width * style.height / style.width
                         scale: style.width / width
                         transformOrigin: Item.TopLeft
                         bare: true
@@ -633,6 +671,8 @@ Item {
                             Rectangle { visible: colours.index > 0; x: 16; width: parent.width - 16; height: 1; color: ed.cBorder }
                             Label { x: 16; anchors.verticalCenter: parent.verticalCenter; text: colours.modelData.name; color: ed.cText }
                             ListView {
+                                id: dots
+                                SideScroll { list: dots }
                                 x: 84; width: parent.width - 92; height: 30
                                 anchors.verticalCenter: parent.verticalCenter
                                 orientation: ListView.Horizontal
@@ -704,6 +744,18 @@ Item {
         font { family: "Instrument Sans"; pixelSize: 14 }
     }
 
+    component SideScroll: WheelHandler {
+        property ListView list
+        target: null
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onWheel: wheel => {
+            const a = wheel.angleDelta, p = wheel.pixelDelta
+            const d = p.x || p.y ? p.x || p.y : (a.x || a.y) * 0.7
+            const max = Math.max(0, list.contentWidth - list.width)
+            list.contentX = list.originX + Math.max(0, Math.min(max, list.contentX - list.originX - d))
+        }
+    }
+
     component Pill: Rectangle {
         property string text
         property color ink: "white"
@@ -712,8 +764,9 @@ Item {
         height: 30
         radius: height / 2
         color: "#444446"
-        scale: area.pressed ? 0.95 : 1
+        scale: area.pressed ? 0.95 : over.hovered ? 1.05 : 1
         Behavior on scale { NumberAnimation { duration: 100 } }
+        HoverHandler { id: over; cursorShape: Qt.PointingHandCursor }
         Label { id: label; anchors.centerIn: parent; text: parent.text; color: parent.ink; font.pixelSize: 12 }
         MouseArea { id: area; anchors.fill: parent; anchors.margins: -6; onClicked: parent.hit() }
     }
@@ -723,7 +776,9 @@ Item {
         height: 48
         orientation: ListView.Horizontal
         spacing: 8
+        id: fonts
         clip: true
+        SideScroll { list: fonts }
         // open on the chosen font
         onVisibleChanged: if (visible) positionViewAtIndex(Math.max(0, model.indexOf(ed.draft.font)), ListView.Center)
         delegate: Rectangle {
@@ -771,7 +826,8 @@ Item {
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 48; height: 48; radius: 24
-            color: parent.on ? ed.sText : tile.pressed ? ed.sHover : ed.sSurface
+            color: parent.on ? ed.sText : tile.pressed || point.hovered ? ed.sHover : ed.sSurface
+            HoverHandler { id: point; cursorShape: Qt.PointingHandCursor }
             border { width: parent.on ? 0 : 1; color: ed.sHover }
             Behavior on color { ColorAnimation { duration: 120 } }
             Icon { anchors.centerIn: parent; name: parent.parent.icon; color: parent.parent.on ? ed.sBg : ed.sText }
