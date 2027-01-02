@@ -46,6 +46,9 @@ Item {
     // readable on any accent the user picks
     readonly property color accentInk: 0.299 * accent.r + 0.587 * accent.g + 0.114 * accent.b > 0.65 ? "#09090b" : "#ffffff"
     signal apply(var look)
+    signal save(var look)
+    property var styles: []        // saved ones, from mystyles/
+    property bool creating: false  // making a new one
     signal closed()
 
     function look(wall, clock, font, hour, minute) {
@@ -54,7 +57,8 @@ Item {
                  hour: ink, minute: minute || "#ffffff", colon: ink, date: "#ffffff", effect: 0 }
     }
     readonly property var groups: [
-        { title: "My styles", looks: [ed.start] },
+        { title: "My styles", looks: [ed.start].concat(ed.styles,
+            [Object.assign({}, ed.start, { clock: "none", posX: undefined, posY: undefined, add: true })]) },
         { title: "Nature", looks: [look(6, "rhombus", 11, "#fff6e8", "#fff6e8"), look(7, "poster", 0, "#ffe3b0", "#ffe3b0"),
                                    look(8, "tall", 16, "#d9f3ff", "#d9f3ff"), look(9, "classic", 8, "#3b1f0b", "#3b1f0b")] },
         { title: "Classic", looks: [look(1, "classic", 12), look(2, "classic", 20), look(3, "classic", 21)] },
@@ -109,12 +113,18 @@ Item {
         draft = Object.assign({}, draft, { posX: x, posY: y })
         changed = true
     }
-    function customize() { draft = Object.assign({}, current); changed = false; page = 0; editing = 1 }
+    function customize() { creating = false; draft = Object.assign({}, current); changed = false; page = 0; editing = 1 }
+    // the "+" card: the current wallpaper with no clock, clock styles open
+    function newStyle() {
+        customize()
+        delete draft.add
+        creating = true; changed = true; tab = 0; sheet = 1
+    }
     function back() {
         if (busy) return
         if (asking) asking = false
         else if (sheet > 0) sheet = 0
-        else if (editing > 0) { if (changed) asking = true; else editing = 0 }
+        else if (editing > 0) { if (changed) asking = true; else { editing = 0; creating = false } }
         else leave()
     }
     function leave() { shown = 0; quit.start() }
@@ -130,6 +140,17 @@ Item {
         interval: 800
         onTriggered: {
             const chosen = Object.assign({}, ed.editing > 0 ? ed.draft : ed.current)
+            if (ed.creating && ed.editing > 0) {
+                // saved, not applied: it joins "My styles", selected
+                ed.save(chosen)
+                ed.creating = false
+                ed.changed = false
+                ed.sheet = 0
+                ed.editing = 0
+                ed.hpos = [ed.styles.length, 0, 0, 0, 0]
+                ed.busy = false
+                return
+            }
             ed.apply(chosen)
             ed.start = chosen
             ed.draft = chosen
@@ -214,6 +235,9 @@ Item {
             } else if (axis === 2) {
                 const step = Math.abs(mouse.y - from.y) > 40 ? (mouse.y < from.y ? 1 : -1) : 0
                 ed.go("vpos", clamp(Math.round(at) + step, ed.groups.length - 1))
+            } else if (ed.current.add && Math.abs(mouse.x - width / 2) <= width * ed.small / 2
+                       && Math.abs(mouse.y - height / 2) <= height * ed.big / 2) {
+                ed.newStyle()
             } else if (Math.abs(mouse.x - width / 2) > width * ed.small / 2) {
                 ed.goSide(clamp(Math.round(ed.hpos[ed.group]) + (mouse.x > width / 2 ? 1 : -1), ed.groups[ed.group].looks.length - 1))
             }
@@ -252,6 +276,18 @@ Item {
                     visible: Math.abs(side) < 1.6 && !(mid && ed.editing > 0)
                     opacity: (mid ? Math.min(1, ed.shown * 6) : ed.shown) * (1 - ed.editing)
                     look: ed.styled(ed.groups[row.index].looks[index])
+                    readonly property bool add: look.add === true
+
+                    // the empty "+" card
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: card.add
+                        radius: Math.min(26, 26 * (1 - card.s) / 0.3)
+                        color: ed.sSurface
+                        border { width: 1; color: ed.sHover }
+                        Rectangle { anchors.centerIn: parent; width: 44; height: 3; radius: 1.5; color: ed.sMuted }
+                        Rectangle { anchors.centerIn: parent; width: 3; height: 44; radius: 1.5; color: ed.sMuted }
+                    }
 
                     Pill {
                         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 12 }
@@ -259,7 +295,7 @@ Item {
                         color: "#73000000"
                         border { width: 1; color: "#40ffffff" }
                         opacity: card.mid ? ed.shown : 0
-                        visible: opacity > 0
+                        visible: opacity > 0 && !card.add
                         onHit: ed.customize()
                     }
                 }
@@ -302,6 +338,15 @@ Item {
             onPicked: { ed.tab = 0; ed.sheet = 1 }
             onMoved: (x, y) => ed.place(x, y)
 
+            Pill {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: parent.height * 0.22
+                visible: ed.draft.clock === "none" && ed.editing > 0.9
+                text: "+ Add clock"
+                color: "#73000000"
+                border { width: 1; color: "#40ffffff" }
+                onHit: { ed.tab = 0; ed.sheet = 1 }
+            }
             Label {
                 anchors.horizontalCenter: parent.horizontalCenter
                 // the two-line clocks reach further down
@@ -386,7 +431,7 @@ Item {
         opacity: ed.shown * (1 - ed.sheet)
         visible: opacity > 0
         Pill { x: 20; height: 36; text: ed.editing > 0.5 ? "Cancel" : "Exit"; color: ed.sSurface; ink: ed.sText; border { width: 1; color: ed.sHover } onHit: ed.back() }
-        Pill { x: parent.width - width - 20; height: 36; text: "Apply"; color: ed.accent; ink: ed.accentInk; onHit: ed.confirm() }
+        Pill { x: parent.width - width - 20; height: 36; text: ed.creating ? "Save" : "Apply"; color: ed.accent; ink: ed.accentInk; visible: ed.editing > 0 || !ed.current.add; onHit: ed.confirm() }
     }
 
     // ── clock and font sheet ──
@@ -461,7 +506,7 @@ Item {
                 orientation: ListView.Horizontal
                 spacing: 10
                 clip: true
-                model: ["classic", "rhombus", "poster", "tall", "corner", "stack"]
+                model: ["none", "classic", "rhombus", "poster", "tall", "corner", "stack"]
                 delegate: Rectangle {
                     id: style
                     required property string modelData
@@ -485,6 +530,7 @@ Item {
                         color: "transparent"
                         border { width: ed.draft.clock === style.modelData ? 2 : 1; color: ed.draft.clock === style.modelData ? ed.cAccent : ed.cBorder }
                     }
+                    Label { anchors.centerIn: parent; visible: style.modelData === "none"; text: "No clock"; color: ed.cMuted; font.pixelSize: 11 }
                     MouseArea { anchors.fill: parent; onClicked: ed.set("clock", style.modelData) }
                 }
             }
@@ -640,7 +686,7 @@ Item {
         }
     }
 
-    Spinner { anchors.centerIn: parent; text: "Applying…"; opacity: ed.busy ? 1 : 0 }
+    Spinner { anchors.centerIn: parent; text: ed.creating ? "Saving…" : "Applying…"; opacity: ed.busy ? 1 : 0 }
     Pill {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: ed.height * 0.14 }
         height: 34

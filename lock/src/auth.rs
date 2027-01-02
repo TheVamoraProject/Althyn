@@ -78,6 +78,14 @@ pub mod qobject {
         #[cxx_name = "saveLook"]
         fn save_look(self: &Auth, look: &QString, font: &QString);
 
+        /// The styles under "My styles", as a JSON array, oldest first.
+        #[qinvokable]
+        fn styles(self: &Auth) -> QString;
+
+        #[qinvokable]
+        #[cxx_name = "saveStyle"]
+        fn save_style(self: &Auth, look: &QString);
+
         /// A shortcut to open once unlocked; empty cancels.
         #[qinvokable]
         #[cxx_name = "setPending"]
@@ -129,6 +137,11 @@ fn unlocked() -> ! {
 fn look_path() -> std::path::PathBuf {
     let home = std::env::var("HOME").unwrap_or_default();
     std::path::Path::new(&home).join(".VamoraSys/althyn/lock-look.json")
+}
+
+fn styles_dir() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_default();
+    std::path::Path::new(&home).join(".VamoraSys/althyn/lock/mystyles")
 }
 
 fn lock_setting(key: &str, default: &str) -> String {
@@ -325,6 +338,34 @@ impl qobject::Auth {
         let _ = std::process::Command::new("vamorasys")
             .args(["settings", "set", "lockscreen.clock_font", &font.to_string()])
             .status();
+    }
+
+    pub fn styles(&self) -> QString {
+        let mut files: Vec<_> = std::fs::read_dir(styles_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "json"))
+            .collect();
+        files.sort();
+        let list: Vec<serde_json::Value> = files
+            .iter()
+            .filter_map(|p| serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok())
+            .filter(serde_json::Value::is_object)
+            .collect();
+        QString::from(serde_json::Value::from(list).to_string().as_str())
+    }
+
+    pub fn save_style(&self, look: &QString) {
+        let dir = styles_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        if let Err(e) = std::fs::write(dir.join(format!("style-{now}.json")), look.to_string()) {
+            eprintln!("lock: could not save style: {e}");
+        }
     }
 
     pub fn set_pending(&self, target: &QString) {

@@ -7,6 +7,11 @@
 
 #[cxx_qt::bridge]
 pub mod qobject {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
     unsafe extern "RustQt" {
         #[qobject]
         #[qml_element]
@@ -17,6 +22,11 @@ pub mod qobject {
         /// the wallpaper could not be read.
         #[qinvokable]
         fn luminance(self: &WallLuma, x: i32, y: i32, w: i32, h: i32, screen_w: i32, screen_h: i32) -> f64;
+
+        /// File of the wallpaper being measured, "" when none could be read.
+        /// The open folder draws it blurred.
+        #[qinvokable]
+        fn source(self: &WallLuma) -> QString;
     }
 }
 
@@ -32,9 +42,15 @@ impl qobject::WallLuma {
     pub fn luminance(&self, x: i32, y: i32, w: i32, h: i32, screen_w: i32, screen_h: i32) -> f64 {
         sample(x, y, w, h, screen_w, screen_h).unwrap_or(-1.0)
     }
+
+    pub fn source(&self) -> qobject::QString {
+        let path = thumb().map(|t| t.path.clone()).unwrap_or_default();
+        qobject::QString::from(path.as_str())
+    }
 }
 
 struct Thumb {
+    path: String,
     w: u32,
     h: u32,
     /// Rec. 709 luma per pixel, 0..1.
@@ -47,7 +63,7 @@ fn load(path: &str) -> Option<Thumb> {
         .pixels()
         .map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 255.0)
         .collect();
-    Some(Thumb { w: img.width(), h: img.height(), luma })
+    Some(Thumb { path: path.to_owned(), w: img.width(), h: img.height(), luma })
 }
 
 static CURRENT: RwLock<Option<Arc<Thumb>>> = RwLock::new(None);

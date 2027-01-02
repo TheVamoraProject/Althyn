@@ -75,7 +75,7 @@ Item {
         id: block
         readonly property bool corner: face.style === "corner" || face.style === "poster"
         readonly property bool split: face.style === "tall" || face.style === "stack"
-        visible: face.clockShown
+        visible: face.clockShown && face.style !== "none"
         // look.posX / posY: the block's centre; unset = the style's own place
         function place(centre, size, room) { return Math.max(0, Math.min(room - size, centre * room - size / 2)) }
         x: face.look.posX !== undefined ? place(face.look.posX, width, face.width)

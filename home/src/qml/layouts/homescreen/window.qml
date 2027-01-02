@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import lib.vamora.althyn
+import "layout.js" as Layout
 
 Window {
     id: window
@@ -60,58 +61,43 @@ Window {
 
     AppList { id: appList }
 
-    // Whether a w×h box at (x,y) overlaps an existing item's own x/y/w/h
-    // footprint — apps are always 1x1 but widgets can be bigger, so
-    // placement has to check actual rectangles, not just single cells.
-    function itemsOverlap(a, x, y, w, h) {
-        return !(x + w <= a.x || a.x + a.width <= x || y + h <= a.y || a.y + a.height <= y)
-    }
-    function canPlaceOnPage(pageItems, x, y, w, h) {
-        if (x < 0 || y < 0 || x + w > gridCols || y + h > gridRows) return false
-        for (var i = 0; i < pageItems.length; i++) if (itemsOverlap(pageItems[i], x, y, w, h)) return false
-        return true
-    }
-    // Finds the first free w×h spot across existing pages (scanning each
-    // page top-left to bottom-right), adding a new page if none of the
-    // existing ones have room — same "just fits it in somewhere" behavior
-    // apps already get, generalized to a footprint bigger than one cell.
-    function findFreeSpot(pages, w, h) {
-        for (var p = 0; p < pages.length; p++) {
-            for (var y = 0; y <= gridRows - h; y++) {
-                for (var x = 0; x <= gridCols - w; x++) {
-                    if (canPlaceOnPage(pages[p], x, y, w, h)) return {page: p, x: x, y: y}
-                }
-            }
-        }
-        if (pages.length < 100) { pages.push([]); return {page: pages.length - 1, x: 0, y: 0} }
-        return null
-    }
-
     function defaultLayout() {
         var items=[]; for (var i=0;i<apps.length;i++) items.push({type:"app",id:apps[i].id,x:i%gridCols,y:Math.floor(i/gridCols)%gridRows,width:1,height:1,page:Math.floor(i/(gridCols*gridRows)),appName:apps[i].appName,iconPath:apps[i].iconPath,execStr:apps[i].execStr,desktopPath:apps[i].desktopPath,directRound:apps[i].directRound,bgColor:apps[i].bgColor})
         var pageCount=Math.max(1,Math.min(100,Math.ceil(items.length/(gridCols*gridRows)))); var pages=[]; for(var p=0;p<pageCount;p++) pages.push(items.filter(function(x){return x.page===p;}))
         var pagesOut=[]; for(var pp=0;pp<pages.length;pp++) pagesOut.push({id:pp,items:pages[pp]})
         return {version:1,grid:{columns:gridCols,rows:gridRows},pages:pagesOut,folders:{}}
     }
+    function appById(id) { return apps.find(function(a){return a.id===id}) }
+    function widgetByPackage(p) { return availableWidgets.find(function(w){return w.package===p}) }
+    function newId() { return Date.now().toString(36) + Math.floor(Math.random()*1e6).toString(36) }
     function buildPages() {
         var result=[]; var source=layout.pages||[{id:0,items:[]}]
         for(var p=0;p<source.length;p++){
             var mapped=[]
             for(var j=0;j<(source[p].items||[]).length;j++){
-                var item=source[p].items[j]
+                var item=Layout.normalize(source[p].items[j], appById, widgetByPackage); if(!item) continue
                 if (item.type==="app") {
                     var app=apps.find(function(a){return a.id===item.id}); if(!app) continue
                     item.appName=app.appName;item.iconPath=app.iconPath;item.execStr=app.execStr;item.desktopPath=app.desktopPath;item.directRound=app.directRound;item.bgColor=app.bgColor
                 } else if (item.type==="widget") {
                     var wdg=availableWidgets.find(function(w){return w.package===item.package}); if(!wdg) continue // .widget file or its qml is gone
                     item.name=item.name||wdg.name
+                } else if (item.type==="appfolder") {
+                    item.members=item.apps.map(appById)
                 }
                 mapped.push(item)
             }
             result.push(mapped)
         }
         if(!result.length) result=[[]]
-        for(var a=0;a<apps.length;a++) { var found=false; for(var q=0;q<result.length;q++) for(var r=0;r<result[q].length;r++) if(result[q][r].type==="app"&&result[q][r].id===apps[a].id) found=true; if(found) continue; var placed=false; for(var q2=0;q2<result.length&&!placed;q2++) for(var y=0;y<gridRows&&!placed;y++) for(var x=0;x<gridCols&&!placed;x++){var occupied=result[q2].some(function(i){return itemsOverlap(i,x,y,1,1)}); if(!occupied){result[q2].push({type:"app",id:apps[a].id,x:x,y:y,width:1,height:1,page:q2,appName:apps[a].appName,iconPath:apps[a].iconPath,execStr:apps[a].execStr,desktopPath:apps[a].desktopPath,directRound:apps[a].directRound,bgColor:apps[a].bgColor});placed=true}} if(!placed&&result.length<100) result.push([{type:"app",id:apps[a].id,x:0,y:0,width:1,height:1,page:result.length,appName:apps[a].appName,iconPath:apps[a].iconPath,execStr:apps[a].execStr,desktopPath:apps[a].desktopPath,directRound:apps[a].directRound,bgColor:apps[a].bgColor}]); }
+        // apps that are not placed yet (newly installed)
+        var placed={}
+        result.forEach(function(pg){pg.forEach(function(it){ if(it.type==="app") placed[it.id]=true; if(it.type==="appfolder") it.apps.forEach(function(id){placed[id]=true}) })})
+        apps.forEach(function(app){
+            if(placed[app.id]) return
+            var s=Layout.findFree(result,1,1,gridCols,gridRows); if(!s) return
+            result[s.page].push({type:"app",id:app.id,x:s.x,y:s.y,width:1,height:1,page:s.page,appName:app.appName,iconPath:app.iconPath,execStr:app.execStr,desktopPath:app.desktopPath,directRound:app.directRound,bgColor:app.bgColor})
+        })
         pagesModel=result
     }
     function persist(){ layout.pages=[]; for(var p=0;p<pagesModel.length;p++) layout.pages.push({id:p,items:pagesModel[p]}); appList.saveLayout(JSON.stringify(layout)) }
@@ -120,56 +106,15 @@ Window {
         iconCornerRadiusRaw=parseFloat(appList.getIconCornerRadius())||iconCornerRadiusRaw;
         availableWidgets=JSON.parse(appList.getWidgetsJson());
         var raw=String(appList.loadLayout()); var saved=null; try{saved=raw?JSON.parse(raw):null}catch(e){saved=null}
-        if(!saved||!saved.grid||saved.grid.columns!==gridCols||saved.grid.rows!==gridRows||!Array.isArray(saved.pages)||saved.pages.length<1||saved.pages.length>100){layout=defaultLayout();persist()}else layout=saved; buildPages(); if(apps.length && pagesModel.every(function(page){return page.length===0;})){layout=defaultLayout();persist();buildPages()}
+        if(!saved||!saved.grid||!Array.isArray(saved.pages)||saved.pages.length<1||saved.pages.length>100){layout=defaultLayout();persist()}
+        else if(saved.grid.columns!==gridCols||saved.grid.rows!==gridRows){
+            // new grid size: re-place everything instead of starting over, so folders and stacks survive
+            layout={version:1,grid:{columns:gridCols,rows:gridRows},folders:{},pages:Layout.reflow(saved.pages,gridCols,gridRows).map(function(items,i){return {id:i,items:items}})}
+            buildPages(); persist()
+        } else layout=saved; buildPages(); if(apps.length && pagesModel.every(function(page){return page.length===0;})){layout=defaultLayout();persist();buildPages()}
     }
     function addPage(){if(pagesModel.length<100){pagesModel=pagesModel.concat([[]]);persist();pagesView.currentIndex=pagesModel.length-1}}
     function removePage(){if(pagesModel.length>1){pagesModel.splice(pagesView.currentIndex,1);pagesModel=pagesModel.slice();persist();pagesView.currentIndex=Math.max(0,pagesView.currentIndex-1)}}
-    // Moves itemData from fromPageIndex to the adjacent page (fromPageIndex + direction),
-    // dropping it into the first free cell there. Creates a new trailing page on
-    // demand if the item is dragged past the last page. Also flips the SwipeView
-    // to the destination page so the move is visible.
-    function moveItemAcrossPages(itemData, direction, fromPageIndex) {
-        var toPageIndex = fromPageIndex + direction
-        if (toPageIndex < 0) return
-        var newPagesModel = pagesModel.slice()
-        if (toPageIndex >= newPagesModel.length) {
-            if (newPagesModel.length >= 100) return
-            newPagesModel = newPagesModel.concat([[]])
-        }
-        // Work on fresh copies of the two affected pages (not the arrays
-        // pagesModel already holds references to) — mutating those in place
-        // (splice/push) wouldn't change their reference, and QML's change
-        // notification for "items" only fires on a genuinely different
-        // reference. Without this, the destination page's icon list quietly
-        // never re-renders even though the data is correct underneath.
-        var fromItems = newPagesModel[fromPageIndex].slice()
-        var srcIdx = fromItems.indexOf(itemData)
-        if (srcIdx === -1) return
-        var toItems = newPagesModel[toPageIndex].slice()
-
-        var w = itemData.width || 1, h = itemData.height || 1
-        var placed = false
-        for (var y = 0; y <= gridRows - h && !placed; y++) {
-            for (var x = 0; x <= gridCols - w && !placed; x++) {
-                var free = true
-                for (var i = 0; i < toItems.length && free; i++) {
-                    var it = toItems[i]
-                    if (x < it.x + it.width && x + w > it.x && y < it.y + it.height && y + h > it.y) free = false
-                }
-                if (free) { itemData.x = x; itemData.y = y; placed = true }
-            }
-        }
-        if (!placed) return // destination page is full — leave the item where it was
-
-        fromItems.splice(srcIdx, 1)
-        itemData.page = toPageIndex
-        toItems.push(itemData)
-        newPagesModel[fromPageIndex] = fromItems
-        newPagesModel[toPageIndex] = toItems
-        pagesModel = newPagesModel
-        persist()
-        pagesView.currentIndex = toPageIndex
-    }
     // Commits a dragged item's new x/y/width/height into the canonical
     // pagesModel and saves to disk. Deliberately does NOT trust that `item`
     // is literally the same object reference pagesModel already holds —
@@ -179,41 +124,28 @@ Window {
     function updateItemPosition(pageIndex, item) {
         var pg = pagesModel[pageIndex]
         if (!pg) { persist(); return }
-        var idx = pg.indexOf(item)
-        if (idx === -1) {
-            for (var i=0;i<pg.length;i++) {
-                var it = pg[i]
-                if ((item.desktopPath && it.desktopPath===item.desktopPath) || (it.id===item.id && it.type===item.type && it.appName===item.appName)) { idx=i; break }
-            }
-        }
+        var idx = pg.findIndex(function(it) { return Layout.key(it) === Layout.key(item) })
         if (idx !== -1) {
             var newPg = pg.slice()
-            newPg[idx] = Object.assign({}, newPg[idx], {x:item.x, y:item.y, width:item.width, height:item.height})
+            newPg[idx] = Object.assign({}, newPg[idx], {x:item.x, y:item.y, width:item.width, height:item.height, current:item.current})
             var newModel = pagesModel.slice()
             newModel[pageIndex] = newPg
             pagesModel = newModel
         }
         persist()
     }
-    // ---- Drag and drop (see HomePage.qml) ----
-    // Does `a` stand for the same icon as `b`?
-    function sameItem(a, b) {
-        if (a.type !== b.type) return false
-        if (a.type === "app") return a.id === b.id
-        if (a.type === "widget") return a.package === b.package
-        return a.path === b.path
-    }
-    // The free spot for a w×h box that is closest to (col,row), or null.
-    function nearestFree(pageItems, col, row, w, h, ignore) {
-        var others = pageItems.filter(function(i) { return i !== ignore })
-        var best = null, bestDist = 1e9
-        for (var y = 0; y <= gridRows - h; y++) for (var x = 0; x <= gridCols - w; x++) {
-            if (!canPlaceOnPage(others, x, y, w, h)) continue
-            var d = (x - col) * (x - col) + (y - row) * (y - row)
-            if (d < bestDist) { bestDist = d; best = {x: x, y: y} }
-        }
-        return best
-    }
+    // ---- Drag and drop ----
+    // One drop area over the page view (not one per page), so a drag can turn
+    // pages by resting at an edge and drop on the page it ends up on.
+    property bool dragging: false
+    property string draggedKey: ""
+    property var shift: ({})            // neighbours stepped aside: {key: {x, y}}
+    property int shiftPage: -1
+    property string mergeKey: ""
+    function clearPreview() { shift = ({}); shiftPage = -1; mergeKey = "" }
+    property int addedPage: -1          // empty page appended during this drag
+    property var motionFrom: ({})
+    function sameItem(a, b) { return Layout.key(a) === Layout.key(b) }
     function findItem(probe) {
         for (var p = 0; p < pagesModel.length; p++)
             for (var i = 0; i < pagesModel[p].length; i++)
@@ -223,26 +155,84 @@ Window {
     // A drop of one of our own icons is applied once its drag has finished
     // (afterDrag), so the icon being dragged is not rebuilt underneath the drag.
     property var pendingInternalDrop: null
-    function handleDrop(pageIndex, info) {
-        if (info.internal) { pendingInternalDrop = info; return }
-        dropExternal(pageIndex, info)
+    // Pointer position in page-view coordinates -> where the dragged item would go.
+    function dropPlan(px, py, internal) {
+        var cw = Math.max(1, Math.floor((pagesView.width - 32) / gridCols))
+        var ch = Math.max(1, Math.floor((pagesView.height - 32) / gridRows))
+        var w = internal ? internal.w : 1, h = internal ? internal.h : 1
+        var left = internal ? px - internal.gx : px - cw / 2, top = internal ? py - internal.gy : py - ch / 2
+        var page = pagesView.currentIndex, items = pagesModel[page] || []
+        var plan = { page: page, cw: cw, ch: ch, w: w, h: h, left: left, top: top, mergeKey: "",
+                     col: Math.max(0, Math.min(gridCols - w, Math.round((left - 16) / cw))),
+                     row: Math.max(0, Math.min(gridRows - h, Math.round((top - 16) / ch))) }
+        if (!internal) return plan
+        var under = Layout.itemAt(items, (left + w * cw / 2 - 16) / cw, (top + h * ch / 2 - 16) / ch)
+        var self = Layout.key(internal)
+        if (under && under.inner && Layout.key(under.item) !== self && Layout.canMerge(internal, under.item)) {
+            plan.mergeKey = Layout.key(under.item); plan.target = under.item
+        }
+        return plan
     }
     function applyInternalDrop(info) {
-        var found = findItem(info.internal)
-        if (!found) return
-        var item = pagesModel[found.page][found.index]
-        var w = item.width || 1, h = item.height || 1
-        // Same rule as before the native drag: dropped well past a page edge
-        // after a real drag moves it to the neighbouring page.
-        var left = info.px - info.internal.gx, top = info.py - info.internal.gy
-        var dist = Math.abs(left - info.internal.left) + Math.abs(top - info.internal.top)
-        var nearLeft = left <= info.edgeZone
-        var nearRight = left + w * info.cellW >= info.pageWidth - info.edgeZone
-        if (dist >= info.dragThreshold && (nearLeft || nearRight)) { moveItemAcrossPages(item, nearLeft ? -1 : 1, found.page); return }
-        var spot = nearestFree(pagesModel[found.page], info.col, info.row, w, h, item)
-        if (!spot) return
-        item.x = spot.x; item.y = spot.y
-        updateItemPosition(found.page, item)
+        var ref = info.internal, plan = info.plan
+        var model = pagesModel.map(function(pg) { return pg.slice() })
+        var item = null
+        if (ref.folder) {                       // dragged out of an open folder
+            var f = findItem({type: "appfolder", id: ref.folder})
+            if (!f) return
+            var old = model[f.page][f.index]
+            var rest = Layout.normalize(Object.assign({}, old, {apps: old.apps.filter(function(a) { return a !== ref.id })}), appById, widgetByPackage)
+            if (rest) model[f.page][f.index] = rest; else model[f.page].splice(f.index, 1)
+            item = {type: "app", id: ref.id, width: 1, height: 1}
+        } else {
+            var found = findItem(ref)
+            if (!found) return
+            item = model[found.page].splice(found.index, 1)[0]
+        }
+        var items = model[plan.page]
+        if (!items) return
+        var moved = Object.assign({}, item)
+        var target = plan.mergeKey ? items.find(function(i) { return Layout.key(i) === plan.mergeKey }) : null
+        if (target) {
+            moved = Layout.merge(moved, target, newId())
+            items[items.indexOf(target)] = moved
+            motionFrom[Layout.key(moved)] = {x: 16 + moved.x * plan.cw, y: 16 + moved.y * plan.ch, pop: true}
+        } else {
+            // take the spot under the finger, neighbours stepping aside; else the closest free one
+            var moves = Layout.displace(items, plan.col, plan.row, moved.width || 1, moved.height || 1, Layout.key(moved), gridCols, gridRows)
+            if (moves) for (var m = 0; m < items.length; m++) {
+                var mv = moves[Layout.key(items[m])]
+                if (mv) items[m] = Object.assign({}, items[m], {x: mv.x, y: mv.y})
+            }
+            var spot = moves ? {x: plan.col, y: plan.row} : Layout.nearestFree(items, plan.col, plan.row, moved.width || 1, moved.height || 1, gridCols, gridRows)
+            if (!spot) return                    // page full: everything stays as it was
+            moved.x = spot.x; moved.y = spot.y; moved.page = plan.page
+            items.push(moved)
+            motionFrom[Layout.key(moved)] = {x: plan.left, y: plan.top}
+        }
+        pagesModel = model
+        persist()
+        buildPages()
+    }
+    function flipDuringDrag(dir) {
+        var next = pagesView.currentIndex + dir
+        if (next < 0) return
+        if (next >= pagesModel.length) {
+            if (pagesModel.length >= 100 || addedPage >= 0 || !pagesModel[pagesModel.length - 1].length) return
+            pagesModel = pagesModel.concat([[]]); addedPage = next
+            Qt.callLater(function() { pagesView.currentIndex = next })
+        } else pagesView.currentIndex = next
+    }
+    function endDrag() {
+        dragging = false
+        if (addedPage >= 0 && pagesModel[addedPage] && !pagesModel[addedPage].length) {
+            var keep = Math.min(pagesView.currentIndex, pagesModel.length - 2)
+            pagesModel = pagesModel.slice(0, -1); persist()
+            pagesView.currentIndex = keep
+        }
+        addedPage = -1
+        draggedKey = ""
+        clearPreview()
     }
     // Files from outside: apps/widgets are moved or copied into ~/Desktop, folders
     // are pinned by reference; each lands on the cell it was dropped on (or the
@@ -267,9 +257,14 @@ Window {
             if (!item) continue
             // Already on the homescreen: this drop moves it to the new spot.
             for (var p = 0; p < model.length; p++) model[p] = model[p].filter(function(it) { return !sameItem(it, item) })
-            var target = pageIndex, spot = nearestFree(model[pageIndex] || [], col, row, w, h, null)
+            // it may be inside a folder: take it out, or it would show twice
+            if (item.type === "app") for (var q = 0; q < model.length; q++) model[q] = model[q].map(function(it) {
+                if (it.type !== "appfolder" || it.apps.indexOf(item.id) < 0) return it
+                return Layout.normalize(Object.assign({}, it, {apps: it.apps.filter(function(id) { return id !== item.id })}), appById, widgetByPackage)
+            }).filter(function(it) { return it !== null })
+            var target = pageIndex, spot = Layout.nearestFree(model[pageIndex] || [], col, row, w, h, gridCols, gridRows)
             if (!spot) {
-                var fs = findFreeSpot(model, w, h)
+                var fs = Layout.findFree(model, w, h, gridCols, gridRows)
                 if (!fs) continue
                 target = fs.page; spot = {x: fs.x, y: fs.y}
             }
@@ -285,10 +280,12 @@ Window {
     // file left (Dock, file manager): rebuild now instead of waiting for refresh().
     function afterDrag(item, dropAction) {
         var pending = pendingInternalDrop; pendingInternalDrop = null
-        if (pending) { applyInternalDrop(pending); return }
+        if (pending) applyInternalDrop(pending)
+        endDrag()
+        if (pending) return
         // The source can be told "ignored" even though another client took the
         // file, so whether it left is decided by rescanning, not by dropAction.
-        if (item.type !== "folder") { rescanItem = item; rescanTimer.restart() }
+        if (item.type === "app" || item.type === "widget") { rescanItem = item; rescanTimer.restart() }
     }
     // Shortly after a drop, check whether the file left (moved to the Dock or a
     // file manager); if so drop the icon now instead of waiting for refresh().
@@ -314,7 +311,7 @@ Window {
     function openWidgetPicker() {
         availableWidgets = JSON.parse(appList.getWidgetsJson())
         var added = []
-        pagesModel.forEach(function(pg) { pg.forEach(function(it) { if (it.type === "widget") added.push(it.package) }) })
+        pagesModel.forEach(function(pg) { pg.forEach(function(it) { if (it.type === "widget") added.push(it.package); if (it.type === "stack") added = added.concat(it.packages) }) })
         widgetPicker.added = added
         widgetPicker.open()
     }
@@ -323,9 +320,9 @@ Window {
         var model = pagesModel.map(function(pg) { return pg.slice() })
         var w = Math.min(wd.width, gridCols), h = Math.min(wd.height, gridRows)
         var target = pagesView.currentIndex
-        var spot = nearestFree(model[target] || [], 0, 0, w, h, null)
+        var spot = Layout.nearestFree(model[target] || [], 0, 0, w, h, gridCols, gridRows)
         if (!spot) {
-            var fs = findFreeSpot(model, w, h)
+            var fs = Layout.findFree(model, w, h, gridCols, gridRows)
             if (!fs) return
             target = fs.page; spot = {x: fs.x, y: fs.y}
         }
@@ -342,7 +339,72 @@ Window {
         persist()
         if (item.type === "app") refresh()
     }
+    // Folder -> its apps, stack -> its widgets, back on the grid.
+    function dissolve(item) {
+        var found = findItem(item); if (!found) return
+        var model = pagesModel.map(function(pg) { return pg.slice() })
+        model[found.page].splice(found.index, 1)
+        var parts = item.type === "appfolder"
+            ? item.apps.map(function(id) { return {type: "app", id: id, width: 1, height: 1} })
+            : item.packages.map(function(p, i) { var w = widgetByPackage(p)
+                return {type: "widget", package: p, name: w.name, width: i ? Math.min(w.width, gridCols) : item.width, height: i ? Math.min(w.height, gridRows) : item.height} })
+        var col = item.x, row = item.y
+        parts.forEach(function(part) {
+            var target = found.page, spot = Layout.nearestFree(model[target], col, row, part.width, part.height, gridCols, gridRows)
+            if (!spot) { var s = Layout.findFree(model, part.width, part.height, gridCols, gridRows); if (!s) return; target = s.page; spot = s }
+            part.x = spot.x; part.y = spot.y; part.page = target
+            model[target].push(part)
+        })
+        pagesModel = model; persist(); buildPages()
+    }
+    function renameFolder(folder, name) {
+        var f = findItem(folder); if (!f) return
+        pagesModel[f.page][f.index].name = name
+        pagesModel = pagesModel.map(function(pg) { return pg.slice() }); persist()
+        folderView.folder = pagesModel[f.page][f.index]
+    }
+    // The one drag source. It lives here, not in a cell, because turning the
+    // page or refreshing rebuilds cells and would take the drag with them.
+    function startDrag(item, image, gx, gy, mime) {
+        var folderRef = item && item.type === "folder"
+        dragSource.item = item
+        window.dragging = true
+        window.draggedKey = item ? Layout.key(item) : ""
+        dragSource.Drag.supportedActions = folderRef ? (Qt.CopyAction | Qt.LinkAction) : Qt.MoveAction
+        dragSource.Drag.proposedAction = folderRef ? Qt.LinkAction : Qt.MoveAction
+        dragSource.Drag.imageSource = image
+        dragSource.Drag.hotSpot = Qt.point(gx, gy)
+        dragSource.Drag.mimeData = mime
+        dragSource.Drag.active = true
+    }
+    function dragFromFolder(folder, app, item, gx, gy) {
+        item.grabToImage(function(res) {
+            folderView.draggingOut = true
+            startDrag(null, res.url, gx, gy, {"application/x-althyn-home-item": JSON.stringify({type: "app", id: app.id, folder: folder.id, gx: gx, gy: gy, w: 1, h: 1})})
+        })
+    }
+    Item {
+        id: dragSource
+        property var item: null          // null: dragged out of a folder
+        Drag.dragType: Drag.Automatic
+        Drag.onDragFinished: function(action) {
+            if (item) { window.afterDrag(item, action); return }
+            var pending = pendingInternalDrop; pendingInternalDrop = null
+            folderView.reset()
+            if (pending) applyInternalDrop(pending)
+            endDrag()
+        }
+    }
+    function menuFor(item) {
+        var t = item ? item.type : ""
+        var m = [{label:"Resize",icon:"../../assets/icons/apps.svg",action:function(){beginResize(item)}},{label:"---"}]
+        if (t === "appfolder") m.push({label:"Ungroup Folder",icon:"../../assets/icons/apps.svg",action:function(){dissolve(item)}})
+        else if (t === "stack") m.push({label:"Unstack Widgets",icon:"../../assets/icons/apps.svg",action:function(){dissolve(item)}})
+        else m.push({label:"Remove from Homescreen",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removeItem(item)}},{label:"---"},{label:"App Info",icon:"../../assets/icons/info.svg"})
+        return m
+    }
     function refresh(){
+        if (dragging || resizingItem) return     // rebuilding would destroy the cell in hand
         var freshApps=JSON.parse(appList.getAppsJson());
         // Guard against a transient/incomplete app scan wiping the homescreen:
         // if it comes back empty while pages already have items placed, skip
@@ -425,21 +487,135 @@ Window {
     // the first periodic refresh() above would otherwise force a replay.
     Timer { id:entranceTimer; interval:Math.round(1100*window.animSlow); running:true; repeat:false; onTriggered: window.firstLoad=false }
 
-    Row { id: indicatorRow; anchors.top:parent.top; anchors.topMargin:48; anchors.horizontalCenter:parent.horizontalCenter; spacing:8; z:10
+    Row { id: indicatorRow; opacity: folderView.shown && !folderView.draggingOut ? 1 - folderView.backdrop : 1; anchors.top:parent.top; anchors.topMargin:48; anchors.horizontalCenter:parent.horizontalCenter; spacing:8; z:10
         Repeater { model: window.pagesModel.length; Rectangle { readonly property bool active:index===pagesView.currentIndex; width:active?22:7;height:7;radius:3.5;color:active?cDotActive:cDotInactive; MouseArea{anchors.fill:parent;anchors.margins:-6;onClicked:pagesView.currentIndex=index} } }
     }
-    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { id:pagesRepeater; model:window.pagesModel.length; HomePage { onSwipeRequested: function(dir) { if (dir > 0) pagesView.incrementCurrentIndex(); else pagesView.decrementCurrentIndex() } items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; unlock:window.unlockSpec; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.targetDesktopPath=item.desktopPath||"";appContextMenu.targetAppName=item.appName||item.name||"";appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onRequestPageShift:function(item,direction){window.moveItemAcrossPages(item,direction,index)}; onEndResizeItem:window.endResize(); pageIndex:index; onDropped:function(info){window.handleDrop(index,info)}; onDragFinished:function(item,action){window.afterDrag(item,action)}; onOpenFolder:function(p){appList.openPath(p)} } } }
-    VamoraContextMenu { id:appContextMenu; hostWindow:window; dark:window.isDark; property string targetDesktopPath:""; property string targetAppName:""; property var targetItem:null; model:[{label:"Resize",icon:"../../assets/icons/apps.svg",action:function(){window.beginResize(targetItem)}},{label:"---"},{label:"Remove from Homescreen",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){window.removeItem(targetItem)}},{label:"---"},{label:"App Info",icon:"../../assets/icons/info.svg"}] }
+    // One slot per page, grown and shrunk at the end so that adding a page does not rebuild the others.
+    ListModel { id: pageSlots }
+    function syncSlots() {
+        while (pageSlots.count < pagesModel.length) pageSlots.append({})
+        while (pageSlots.count > pagesModel.length) pageSlots.remove(pageSlots.count - 1)
+    }
+    onPagesModelChanged: syncSlots()
+    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { id:pagesRepeater; model:pageSlots; HomePage { id: homePage; motionFrom:window.motionFrom; dark:window.isDark; displaced: window.shiftPage===index?window.shift:({}); mergeKey: pagesView.currentIndex===index?window.mergeKey:""; draggedKey:window.draggedKey || folderView.openKey; onDragRequested: function(it,img,gx,gy,mime){window.startDrag(it,img,gx,gy,mime)}; onOpenAppFolder: function(it,from){folderView.open(it,from)}; onSwipeRequested: function(dir) { if (dir > 0) pagesView.incrementCurrentIndex(); else pagesView.decrementCurrentIndex() } items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; unlock:window.unlockSpec; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onStackTurned:function(item){var f=window.findItem(item); if(f){window.pagesModel[f.page][f.index].current=item.current; window.persist()}}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onEndResizeItem:window.endResize(); pageIndex:index; onOpenFolder:function(p){appList.openPath(p)} } } }
+    VamoraContextMenu { id:appContextMenu; hostWindow:window; dark:window.isDark; property var targetItem:null; model:window.menuFor(targetItem) }
     VamoraContextMenu { id:bgContextMenu; hostWindow:window; dark:window.isDark; model:[{label:"Add Page",icon:"../../assets/icons/apps.svg",action:function(){addPage()}},{label:"Remove Current Page",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removePage()}},{label:"Add Widget",icon:"../../assets/icons/apps.svg",action:function(){openWidgetPicker()}},{label:"Homescreen Settings",icon:"../../assets/icons/settings.svg",action:function(){appList.launchApp("vamora-settings --page vamify/homescreen")}},{label:"Refresh",icon:"../../assets/icons/refresh.svg",action:function(){reloadAnimated()}},{label:"---"},{label:"Power",icon:"../../assets/icons/power.svg",destructive:true,action:function(){appList.launchApp("althyn-power")}}] }
 
     WidgetPicker { id: widgetPicker; anchors.fill: parent; widgets: window.availableWidgets; cellW: pagesView.width / window.gridCols; cellH: pagesView.height / window.gridRows; dark: window.isDark; onPicked: function(wd) { window.addWidget(wd) } }
+
+    DropArea {
+        id: dropArea
+        anchors.fill: pagesView
+        property var internal: null
+        property var plan: null
+        property real px: 0
+        property int edge: 0
+        function parseInternal(ev) {
+            if (ev.formats.indexOf("application/x-althyn-home-item") < 0) return null
+            try { return JSON.parse(ev.getDataAsString("application/x-althyn-home-item")) } catch (e) { return null }
+        }
+        function track(x, y) {
+            plan = window.dropPlan(x, y, internal)
+            window.mergeKey = plan.mergeKey
+            // neighbours move only once the finger rests, so passing over does not push them
+            var where = plan.mergeKey ? "" : plan.page + ":" + plan.col + ":" + plan.row
+            if (where !== restingAt) { restingAt = where; shiftTimer.restart() }
+            var e = internal && x < 36 ? -1 : internal && x > width - 36 ? 1 : 0
+            if (e !== edge) { edge = e; flipTimer.interval = 450; if (e) flipTimer.restart(); else flipTimer.stop() }
+        }
+        property string restingAt: ""
+        function reset() { plan = null; internal = null; edge = 0; restingAt = ""; flipTimer.stop(); shiftTimer.stop(); window.mergeKey = "" }
+        Timer {
+            id: shiftTimer
+            interval: 160
+            onTriggered: {
+                var p = dropArea.plan, ref = dropArea.internal
+                if (!p || !ref || p.mergeKey || dropArea.edge) { window.shift = ({}); return }
+                var self = ref.folder ? "" : Layout.key(ref)
+                window.shift = Layout.displace(window.pagesModel[p.page] || [], p.col, p.row, p.w, p.h, self, window.gridCols, window.gridRows) || ({})
+                window.shiftPage = p.page
+            }
+        }
+        Timer { id: flipTimer; interval: 450; repeat: true; onTriggered: { interval = 1100; window.flipDuringDrag(dropArea.edge); dropArea.plan = null } }
+        onEntered: function(ev) {
+            internal = parseInternal(ev)
+            ev.accepted = internal !== null || ev.hasUrls
+            if (ev.accepted) track(ev.x, ev.y)
+        }
+        onPositionChanged: function(ev) { track(ev.x, ev.y) }
+        onExited: { reset(); window.shift = ({}) }
+        onDropped: function(ev) {
+            var payload = parseInternal(ev)
+            var urls = []
+            if (ev.hasUrls) for (var i = 0; i < ev.urls.length; i++) urls.push(String(ev.urls[i]))
+            if (urls.length === 0 && payload === null && ev.formats.indexOf("text/plain") >= 0) {
+                String(ev.getDataAsString("text/plain")).split("\n").forEach(function(line) {
+                    var l = line.trim()
+                    if (l.indexOf("/") === 0) urls.push("file://" + l)
+                    else if (l.indexOf("file://") === 0) urls.push(l)
+                })
+            }
+            var p = window.dropPlan(ev.x, ev.y, payload)
+            ev.acceptProposedAction()
+            reset()
+            if (payload) window.pendingInternalDrop = {internal: payload, plan: p}
+            else window.dropExternal(p.page, {urls: urls, move: ev.proposedAction === Qt.MoveAction, col: p.col, row: p.row})
+        }
+
+        // where it will land, or the plate that grows around a folder / stack target
+        Rectangle {
+            id: highlight
+            readonly property var p: dropArea.plan
+            readonly property var t: p && p.target ? p.target : null
+            visible: p !== null
+            x: p ? 16 + (t ? t.x : p.col) * p.cw + (t ? -2 : 4) : 0
+            y: p ? 16 + (t ? t.y : p.row) * p.ch + (t ? -2 : 4) : 0
+            width: p ? (t ? t.width : p.w) * p.cw + (t ? 4 : -8) : 0
+            height: p ? (t ? t.height : p.h) * p.ch + (t ? 4 : -8) : 0
+            radius: t ? 28 : 14
+            color: t ? "#4df4f4f5" : window.cHover
+            opacity: t ? 1 : 0.6
+            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+            Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+        }
+        // resting here turns the page
+        Rectangle {
+            width: 6; radius: 3; height: parent.height * 0.4
+            anchors.verticalCenter: parent.verticalCenter
+            x: dropArea.edge < 0 ? 4 : parent.width - 10
+            color: "#f4f4f5"
+            opacity: dropArea.edge !== 0 ? 0.55 : 0
+            Behavior on opacity { NumberAnimation { duration: 200 } }
+        }
+    }
+
+    FolderView {
+        id: folderView
+        anchors.fill: parent
+        backdropItem: pagesView
+        offsetY: window.y
+        radiusRaw: window.iconCornerRadiusRaw
+        dark: window.isDark
+        animSlow: window.animSlow
+        onLaunch: function(app, item) {
+            var p = item.mapToItem(null, 0, 0)
+            appList.noteLaunchOrigin(p.x + window.x, p.y + Math.max(window.y, statusBarHeight), item.width, item.height, item.radius, false, String(item.color) + " page=" + pagesView.currentIndex)
+            appList.launchApp(app.execStr || "")
+            close()
+        }
+        onRenamed: function(folder, name) { window.renameFolder(folder, name) }
+        onDragOut: function(folder, app, item, gx, gy) { window.dragFromFolder(folder, app, item, gx, gy) }
+        onShownChanged: pagesView.interactive = !shown
+    }
 
     // Phone/tablet: swiping up from the bottom of the screen opens the start menu.
     DragHandler {
         id: swipeUp
         property bool fired: false
         target: null
-        enabled: appList.isTouchDevice() && !widgetPicker.visible
+        enabled: appList.isTouchDevice() && !widgetPicker.visible && !folderView.shown && !window.dragging
         onActiveChanged: if (active) fired = false
         onTranslationChanged: {
             if (!active || fired || centroid.pressPosition.y < window.height * 0.86)
@@ -462,7 +638,7 @@ Window {
         anchors.fill: pagesView
         z: 100
         acceptedButtons: Qt.NoButton
-        enabled: !widgetPicker.visible
+        enabled: !widgetPicker.visible && !folderView.shown
         property real acc: 0
         property bool locked: false
         Timer { id: wheelIdle; interval: 220; onTriggered: { pageWheel.acc = 0; pageWheel.locked = false } }

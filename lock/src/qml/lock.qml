@@ -322,6 +322,8 @@ Item {
                 active: win.customizing
                 sourceComponent: LockEditor {
                     applied: root.look
+                    styles: JSON.parse(auth.styles())
+                    onSave: look => { auth.saveStyle(JSON.stringify(look)); styles = JSON.parse(auth.styles()) }
                     wallpaper: auth.wallpaper(win.height > win.width)
                     accent: root.accent
                     dark: auth.dark()

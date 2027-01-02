@@ -1,4 +1,5 @@
 import QtQuick
+import "layout.js" as Layout
 
 Item {
     id: page
@@ -15,27 +16,24 @@ Item {
     signal swipeRequested(int dir)          // 1 = next page, -1 = previous (a quick sideways mouse drag)
     property bool holdToDrag: true          // icons are picked up by press-and-hold; set false for the old drag-immediately behaviour
     property int holdMs: 250
-    // Fired when an item is dragged to (and held at) the left/right edge
-    // of the page, requesting a move to the adjacent page. direction is
-    // -1 (previous page) or +1 (next page).
-    signal requestPageShift(var itemData, int direction)
-    // Something was dropped on this page (see the DropArea below): either one
-    // of our own icons (internal) or files from elsewhere. window.qml does the work.
-    signal dropped(var info)
-    // A drag that started on one of this page's icons has ended.
-    signal dragFinished(var itemData, int dropAction)
+    // window.qml owns the drag itself: this page's cells can be rebuilt mid-drag.
+    signal dragRequested(var itemData, url image, real gx, real gy, var mime)
+    property string draggedKey: ""
+    signal stackTurned(var itemData)        // saved without rebuilding, so the slide plays
+    signal openAppFolder(var itemData, var from)
+    // From window.qml while dragging: neighbours that step aside, and the merge target.
+    property var displaced: ({})
+    property string mergeKey: ""
+    readonly property var placeSpring: Layout.spring(0.85, 0.278)
+    readonly property var pressSpring: Layout.spring(0.9, 0.30)
+    readonly property var targetSpring: Layout.spring(0.8, 0.284)
+    // {key: {x,y,w,h}} - where rebuilt cells should move in from.
+    property var motionFrom: ({})
+    property bool dark: true
     signal openFolder(string path)
     property int pageIndex: 0
     readonly property int pageCellW: Math.max(1, Math.floor((page.width - 32) / page.cols))
     readonly property int pageCellH: Math.max(1, Math.floor((page.height - 32) / page.rows))
-    // How close to the true page edge (in px) a dropped item must be to move
-    // it to the adjacent page instead of just repositioning it on this page.
-    property int edgeZone: 30
-    // Minimum total drag distance (px) required before an edge drop counts as
-    // "move to the other page" — without this, simply picking an icon up and
-    // putting it back down near its own resting spot (which can already sit
-    // close to the page edge) would wrongly send it to the next page.
-    property int meaningfulDragThreshold: 40
     // When true, newly-created icon cells play a staggered "bloom" entrance
     // (HyperOS-style cascade) instead of appearing instantly. Set by the
     // window for the initial homescreen load only.
@@ -58,6 +56,7 @@ Item {
     // window.qml's beginResize/endResize) — forces that item's resize
     // handle visible even without hover, e.g. for touch.
     property var resizingItem: null
+    function isResizing(item) { return !!resizingItem && Layout.key(resizingItem) === Layout.key(item) }
     // Fired when a resize drag that was started via the explicit "Resize"
     // menu action finishes, so window.qml can turn page-swiping back on.
     signal endResizeItem()
@@ -73,6 +72,7 @@ Item {
     function sourcePath(item) {
         if (item.type === "app") return item.desktopPath || ""
         if (item.type === "folder") return item.path || ""
+        if (item.type !== "widget") return ""   // app folders and stacks exist only in the layout
         var w = page.availableWidgets.find(function(x) { return x.package === item.package })
         return w ? (w.manifest || "") : ""
     }
@@ -80,73 +80,11 @@ Item {
         var m = {}
         m["application/x-althyn-home-item"] = JSON.stringify({
             type: item.type, id: item.id || "", package: item.package || "", path: item.path || "",
-            gx: gx, gy: gy, w: item.width || 1, h: item.height || 1,
-            left: 16 + item.x * page.pageCellW, top: 16 + item.y * page.pageCellH })
+            gx: gx, gy: gy, w: item.width || 1, h: item.height || 1 })
         var path = page.sourcePath(item)
         if (path !== "") { m["text/uri-list"] = page.uriFor(path) + "\r\n"; m["text/plain"] = path }
         return m
     }
-    // The grid cell a drop at (px, py) lands on. Our own icons keep the spot they
-    // were grabbed at; files from elsewhere land on the cell under the pointer.
-    function targetCell(px, py, internal) {
-        var w = internal ? internal.w : 1, h = internal ? internal.h : 1
-        var cx = internal ? Math.round((px - internal.gx - 16) / page.pageCellW) : Math.floor((px - 16) / page.pageCellW)
-        var cy = internal ? Math.round((py - internal.gy - 16) / page.pageCellH) : Math.floor((py - 16) / page.pageCellH)
-        return { col: Math.max(0, Math.min(page.cols - w, cx)), row: Math.max(0, Math.min(page.rows - h, cy)), w: w, h: h }
-    }
-
-    Rectangle {
-        id: dropHighlight
-        visible: dropArea.containsDrag && dropArea.cell !== null
-        x: 16 + (dropArea.cell ? dropArea.cell.col : 0) * page.pageCellW + 4
-        y: 16 + (dropArea.cell ? dropArea.cell.row : 0) * page.pageCellH + 4
-        width: (dropArea.cell ? dropArea.cell.w : 1) * page.pageCellW - 8
-        height: (dropArea.cell ? dropArea.cell.h : 1) * page.pageCellH - 8
-        radius: 14
-        color: page.hoverColor
-    }
-
-    DropArea {
-        id: dropArea
-        anchors.fill: parent
-        property var cell: null
-        property var internal: null
-        function parseInternal(ev) {
-            if (ev.formats.indexOf("application/x-althyn-home-item") < 0) return null
-            try { return JSON.parse(ev.getDataAsString("application/x-althyn-home-item")) } catch (e) { return null }
-        }
-        onEntered: function(ev) {
-            internal = parseInternal(ev)
-            ev.accepted = internal !== null || ev.hasUrls
-            cell = ev.accepted ? page.targetCell(ev.x, ev.y, internal) : null
-        }
-        onPositionChanged: function(ev) {
-            if (cell !== null) cell = page.targetCell(ev.x, ev.y, internal)
-        }
-        onExited: { cell = null; internal = null }
-        onDropped: function(ev) {
-            var internalPayload = parseInternal(ev)
-            var urls = []
-            if (ev.hasUrls) for (var i = 0; i < ev.urls.length; i++) urls.push(String(ev.urls[i]))
-            if (urls.length === 0 && internalPayload === null && ev.formats.indexOf("text/plain") >= 0) {
-                var lines = String(ev.getDataAsString("text/plain")).split("\n")
-                for (var j = 0; j < lines.length; j++) {
-                    var l = lines[j].trim()
-                    if (l.indexOf("/") === 0) urls.push("file://" + l)
-                    else if (l.indexOf("file://") === 0) urls.push(l)
-                }
-            }
-            var spot = page.targetCell(ev.x, ev.y, internalPayload)
-            ev.acceptProposedAction()
-            page.dropped({
-                internal: internalPayload, urls: urls, move: ev.proposedAction === Qt.MoveAction,
-                px: ev.x, py: ev.y, col: spot.col, row: spot.row, w: spot.w, h: spot.h,
-                cellW: page.pageCellW, cellH: page.pageCellH, pageWidth: page.width,
-                edgeZone: page.edgeZone, dragThreshold: page.meaningfulDragThreshold })
-            cell = null; internal = null
-        }
-    }
-
     MouseArea {
         anchors.fill: parent
         // RightButton for desktop right-click; LeftButton is accepted too
@@ -190,27 +128,50 @@ Item {
             property var itemData: modelData
             property int cellW: Math.max(1, Math.floor((page.width - 32) / page.cols))
             property int cellH: Math.max(1, Math.floor((page.height - 32) / page.rows))
+            // itemData is a plain object: these are what bindings watch while resizing.
+            property int spanW: itemData.width || 1
+            property int spanH: itemData.height || 1
+            property int current: itemData.current || 0     // shown member of a stack
+            property real pull: 0                           // how far the finger has dragged the card
             x: 16 + itemData.x * cellW
             y: 16 + itemData.y * cellH
-            width: Math.max(cellW, itemData.width * cellW)
-            height: Math.max(cellH, itemData.height * cellH)
-            z: cell.Drag.active ? 10 : 1
+            width: spanW * cellW
+            height: spanH * cellH
+            readonly property bool lifted: page.draggedKey === Layout.key(itemData)
+            z: settle.running ? 10 : 1
+            // press feedback, and the hole left behind while the icon is in the air
+            readonly property bool merging: page.mergeKey === Layout.key(itemData)
+            property real press: merging ? 1.1 : dragArea.pressed && !cell.lifted ? 0.9 : 1
+            Behavior on press { NumberAnimation { duration: (cell.merging ? page.targetSpring : page.pressSpring).duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: (cell.merging ? page.targetSpring : page.pressSpring).curve } }
+            scale: press
+            // step aside for the icon being dragged
+            readonly property var aside: page.displaced[Layout.key(itemData)] || null
+            property bool ready: false
+            Behavior on width { enabled: cell.ready; NumberAnimation { duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve } }
+            Behavior on height { enabled: cell.ready; NumberAnimation { duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve } }
 
-            // Native drag (see "Drag and drop" above). Apps and widgets are
-            // offered as a Move (the file leaves the homescreen with the drop);
-            // folders are only referenced, so they are offered as Copy/Link.
-            Drag.dragType: Drag.Automatic
-            Drag.supportedActions: itemData.type === "folder" ? (Qt.CopyAction | Qt.LinkAction) : Qt.MoveAction
-            Drag.proposedAction: itemData.type === "folder" ? Qt.LinkAction : Qt.MoveAction
-            Drag.onDragFinished: function(dropAction) { page.dragFinished(itemData, dropAction) }
+            // After a drop the cells are rebuilt: move in from where the item was.
+            ParallelAnimation {
+                id: settle
+                NumberAnimation { id: sx; target: cell; property: "x"; duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve }
+                NumberAnimation { id: sy; target: cell; property: "y"; duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve }
+                NumberAnimation { id: ss; target: cell; property: "press"; from: 1.08; to: 1; duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve }
+            }
+            function settleIn() {
+                var from = page.motionFrom[Layout.key(itemData)]
+                if (!from) return
+                delete page.motionFrom[Layout.key(itemData)]
+                sx.from = from.x; sx.to = cell.x; sy.from = from.y; sy.to = cell.y
+                ss.from = from.pop ? 0.6 : 1.08
+                settle.start()
+            }
+
+            // Native drag (see "Drag and drop" above), run by window.qml.
             function beginNativeDrag(gx, gy) {
                 cell.grabToImage(function(result) {
                     if (!dragArea.pressed) return   // released before the snapshot was ready
-                    cell.Drag.imageSource = result.url
-                    cell.Drag.hotSpot = Qt.point(gx, gy)
-                    cell.Drag.mimeData = page.mimeFor(itemData, gx, gy)
-                    cell.Drag.active = true
-                })
+                    page.dragRequested(itemData, result.url, gx, gy, page.mimeFor(itemData, gx, gy))
+                }, Qt.size(cell.width * 1.1, cell.height * 1.1))   // lifted while held
             }
 
             // Unlock animation (VamoraSys homescreen.unlock_animation, motion table in
@@ -229,12 +190,22 @@ Item {
             readonly property real ox: qx - x            // ... and in this cell's (follows the cell if it moves)
             readonly property real oy: qy - y
             readonly property real k: spec ? spec.scale + (1 - spec.scale) * prog : 1
-            opacity: fade
+            opacity: fade * (lifted ? 0 : 1)
             transform: [
+                Translate {
+                    x: cell.aside ? (cell.aside.x - itemData.x) * cell.cellW : 0
+                    y: cell.aside ? (cell.aside.y - itemData.y) * cell.cellH : 0
+                    Behavior on x { enabled: page.draggedKey !== ""; NumberAnimation { duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve } }
+                    Behavior on y { enabled: page.draggedKey !== ""; NumberAnimation { duration: page.placeSpring.duration * page.animSlow; easing.type: Easing.BezierSpline; easing.bezierCurve: page.placeSpring.curve } }
+                },
                 Scale { origin.x: cell.ox; origin.y: cell.oy; xScale: cell.k; yScale: cell.k },
                 Translate { y: cell.spec ? cell.spec.rise * page.unlockH * (1 - cell.prog) : 0 }
             ]
-            Component.onCompleted: if (playEntrance) entranceAnim.start()
+            Component.onCompleted: {
+                if (playEntrance) entranceAnim.start()
+                else settleIn()
+                ready = true
+            }
             // Same animation again on a cell that is already on screen: back to the start pose,
             // then run it (assigning prog / fade also drops their "firstLoad" bindings, which
             // is fine: the animation ends at 1 and nothing resets them afterwards).
@@ -264,7 +235,22 @@ Item {
             Loader {
                 id: tileLoader
                 anchors.fill: parent; anchors.margins: Math.max(4, Math.floor(Math.min(cellW,cellH)*0.08))
-                sourceComponent: itemData.type === "widget" ? widgetTileComponent : appTileComponent
+                sourceComponent: itemData.type === "appfolder" ? folderTileComponent
+                    : Layout.isWidget(itemData) ? widgetTileComponent : appTileComponent
+            }
+
+            Component {
+                id: folderTileComponent
+                FolderTile {
+                    members: itemData.members || []
+                    name: itemData.name || "Folder"
+                    spanW: cell.spanW
+                    spanH: cell.spanH
+                    iconCornerRadiusRaw: page.iconCornerRadiusRaw
+                    textColor: page.textColor
+                    dark: page.dark
+                    onRightClicked: function(px,py) { page.appRightClicked(px,py,itemData) }
+                }
             }
 
             Component {
@@ -276,8 +262,8 @@ Item {
                     directRound: !!itemData.directRound || !itemData.iconPath
                     bgColor: itemData.bgColor || ""
                     iconCornerRadiusRaw: page.iconCornerRadiusRaw
-                    tileSpanW: itemData.width || 1
-                    tileSpanH: itemData.height || 1
+                    tileSpanW: cell.spanW
+                    tileSpanH: cell.spanH
                     textColor: page.textColor; hoverColor: page.hoverColor
                     onClicked: {
                         if (itemData.type === "app") {
@@ -296,13 +282,19 @@ Item {
                     // itemData.package identifies which discovered widget
                     // this placed instance is — matches Package= from its
                     // .widget manifest (see applist.rs).
-                    readonly property var widget: page.availableWidgets.find(function(w) { return w.package === itemData.package })
-                    widgetName: itemData.name || (widget ? widget.name : "Widget")
-                    widgetSource: widget ? widget.source : ""
+                    // A stack lists several packages; a plain widget is a stack of one.
+                    readonly property var stack: (itemData.packages || [itemData.package]).map(function(p) {
+                        return page.availableWidgets.find(function(w) { return w.package === p }) })
+                    readonly property var widget: stack[cell.current]
+                    widgetName: widget ? widget.name : "Widget"
+                    sources: stack.map(function(w) { return w ? w.source : "" })
+                    current: cell.current
+                    pull: cell.pull
+                    animSlow: page.animSlow
                     vamifyEnabled: widget ? widget.vamify : true
                     iconCornerRadiusRaw: page.iconCornerRadiusRaw
-                    tileSpanW: itemData.width || 1
-                    tileSpanH: itemData.height || 1
+                    tileSpanW: cell.spanW
+                    tileSpanH: cell.spanH
                     textColor: page.textColor
                     onRightClicked: function(px,py) { page.appRightClicked(px,py,itemData) }
                 }
@@ -316,14 +308,47 @@ Item {
                 property real pressMs: 0
                 property bool dragStarted: false
                 property bool swiped: false
+                property bool turning: false      // dragging a stack card up or down
+                onReleased: endTurn()
+                onCanceled: endTurn()
+                function endTurn() {
+                    if (!turning) return
+                    turning = false
+                    var pulled = cell.pull
+                    cell.pull = 0
+                    var dir = Math.abs(pulled) > cell.height * 0.18 ? (pulled < 0 ? 1 : -1) : 0
+                    if (dir) cell.flip(dir, pulled)
+                    else tileLoader.item.release(0, pulled)
+                }
                 onPressed: function(mouse) { pressX = mouse.x; pressY = mouse.y; pressMs = Date.now(); dragStarted = false; swiped = false }
+                // Scroll over a stack turns it.
+                onWheel: function(wheel) {
+                    if (itemData.type !== "stack" || wheel.angleDelta.y === 0 || (wheel.modifiers & Qt.ShiftModifier)) { wheel.accepted = false; return }
+                    if (!flipCooldown.running) { flipCooldown.start(); cell.flip(wheel.angleDelta.y < 0 ? 1 : -1, 0) }
+                }
+                Timer { id: flipCooldown; interval: 320 }
                 // A swipe must not also launch the app under the pointer (the click would propagate to the tile).
-                onClicked: function(mouse) { mouse.accepted = swiped }
+                onClicked: function(mouse) {
+                    if (!swiped && itemData.type === "appfolder") cell.tapFolder(mouse.x, mouse.y)
+                    mouse.accepted = swiped || itemData.type === "appfolder"
+                }
+                onPressAndHold: function(mouse) {
+                    if (itemData.type !== "appfolder" || dragStarted) { mouse.accepted = false; return }
+                    swiped = true   // the release that follows must not open the folder
+                    var p = cell.mapToItem(null, mouse.x, mouse.y)
+                    page.appRightClicked(p.x, p.y, itemData)
+                }
                 onPositionChanged: function(mouse) {
-                    if (!pressed || dragStarted || cell.Drag.active) return
+                    if (!pressed || dragStarted || (swiped && !turning)) return
                     var dx = mouse.x - pressX, dy = mouse.y - pressY
                     var dist = Math.sqrt(dx * dx + dy * dy)
                     if (dist < Qt.styleHints.startDragDistance) return
+                    if (itemData.type === "stack" && (turning || (Date.now() - pressMs <= page.holdMs && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)))) {
+                        turning = true
+                        swiped = true
+                        cell.pull = Math.max(-cell.height, Math.min(cell.height, dy))
+                        return
+                    }
                     // Mouse users have no touch swipe: a quick sideways drag changes the page, and an icon is picked up
                     // by pressing and holding it first (as on phones), then dragging.
                     if (!page.holdToDrag || Date.now() - pressMs > page.holdMs) {
@@ -339,12 +364,30 @@ Item {
                     }
                 }
             }
+            function flip(dir, from) {
+                var n = itemData.packages.length
+                current = (current + dir + n) % n
+                itemData.current = current
+                tileLoader.item.release(dir, from)
+                page.stackTurned(itemData)
+            }
+            function tapFolder(mx, my) {
+                var tileItem = tileLoader.item
+                var p = cell.mapToItem(tileItem, mx, my)
+                var h = tileItem.hit(p.x, p.y)
+                if (h) {
+                    var q = h.item.mapToItem(null, 0, 0)
+                    page.launchFrom(q.x, q.y, h.item.width, h.item.height, h.item.radius, h.item, h.app.execStr || "", String(h.app.bgColor || "#ffffff"))
+                } else {
+                    page.openAppFolder(itemData, tileItem.sourceRects())
+                }
+            }
             // VamoraUI handle on the icon (not the card): the corner resizes it.
             // Shown only while this item is in "Resize" mode.
             Item {
                 id: handleHost
                 readonly property var ic: tileLoader.item ? tileLoader.item.iconItem : null
-                visible: page.resizingItem === itemData && ic !== null
+                visible: page.isResizing(itemData) && ic !== null
                 // Follow the icon's real on-screen rect. It sits inside layouts and
                 // animations, so it is re-read every frame while the handle is shown.
                 function sync() {
@@ -361,20 +404,24 @@ Item {
                     isDark: page.textColor.hslLightness > 0.5
                     property real startW: 1
                     property real startH: 1
-                    onDragStarted: { startW = itemData.width || 1; startH = itemData.height || 1 }
+                    onDragStarted: { startW = cell.spanW; startH = cell.spanH }
                     onDragged: function(dx, dy) {
                         var minW=1, minH=1, maxW=page.cols, maxH=page.rows
                         if (itemData.type === "widget") {
                             var w = page.availableWidgets.find(function(x) { return x.package === itemData.package })
                             if (w) { minW=w.minWidth; minH=w.minHeight; maxW=Math.min(w.maxWidth, page.cols); maxH=Math.min(w.maxHeight, page.rows) }
                         }
-                        var nw=Math.max(minW,Math.min(Math.min(maxW,page.cols-itemData.x),Math.round(startW+dx/cellW)))
-                        var nh=Math.max(minH,Math.min(Math.min(maxH,page.rows-itemData.y),Math.round(startH+dy/cellH)))
-                        itemData.width=nw; itemData.height=nh; cell.width=nw*cellW; cell.height=nh*cellH
+                        var nw=Math.max(minW,Math.min(maxW,Math.round(startW+dx/cell.cellW)))
+                        var nh=Math.max(minH,Math.min(maxH,Math.round(startH+dy/cell.cellH)))
+                        // never grow over a neighbour or off the grid
+                        var others = page.items.filter(function(i) { return Layout.key(i) !== Layout.key(itemData) })
+                        if (!Layout.canPlace(others, itemData.x, itemData.y, nw, nh, page.cols, page.rows)) return
+                        itemData.width=nw; itemData.height=nh; cell.spanW=nw; cell.spanH=nh
                     }
                     onReleased: {
+                        // end first: itemChanged rebuilds the cells, this one included
+                        if (page.isResizing(itemData)) page.endResizeItem()
                         page.itemChanged(itemData)
-                        if (page.resizingItem === itemData) page.endResizeItem()
                     }
                 }
             }

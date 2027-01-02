@@ -38,7 +38,7 @@ Item {
     function popup(px, py) {
         var mw = menuRect.width
         var mh = col.implicitHeight + 10
-        menuRect.height = mh
+        menuRect.height = Qt.binding(function() { return col.implicitHeight + 10 })   // rows may still be rebuilding
         var hw = root.hostWindow ? root.hostWindow.width  : mw + 16
         var hh = root.hostWindow ? root.hostWindow.height : mh + 16
         var wx = Math.min(px, hw - mw - 8)

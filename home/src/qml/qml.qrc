@@ -3,6 +3,10 @@
     <qresource prefix="/">
         <file>layouts/homescreen/window.qml</file>
         <file>layouts/homescreen/HomePage.qml</file>
+        <file>layouts/homescreen/layout.js</file>
+        <file>layouts/homescreen/FolderTile.qml</file>
+        <file>layouts/homescreen/FolderView.qml</file>
+        <file>layouts/homescreen/RoundIcon.qml</file>
         <file>layouts/homescreen/AppTile.qml</file>
         <file>layouts/homescreen/Handle.qml</file>
         <file>layouts/homescreen/WidgetTile.qml</file>
