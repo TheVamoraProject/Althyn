@@ -52,6 +52,21 @@ pub mod qobject {
         #[qinvokable]
         fn dark(self: &Auth) -> bool;
 
+        /// `accessibility.reduce_motion`: limit animations and transitions.
+        #[qinvokable]
+        #[cxx_name = "reduceMotion"]
+        fn reduce_motion(self: &Auth) -> bool;
+
+        /// `accessibility.high_contrast`: raise contrast of text and surfaces.
+        #[qinvokable]
+        #[cxx_name = "highContrast"]
+        fn high_contrast(self: &Auth) -> bool;
+
+        /// `accessibility.large_text`: interface text scale factor.
+        #[qinvokable]
+        #[cxx_name = "textScale"]
+        fn text_scale(self: &Auth) -> f64;
+
         /// `homescreen.grid` as "COLSxROWS".
         #[qinvokable]
         fn grid(self: &Auth) -> QString;
@@ -300,6 +315,18 @@ impl qobject::Auth {
     pub fn dark(&self) -> bool {
         // the daemon's cached copy (CLI fallback), so asking often is cheap
         althyn_common::sys::get("appearance.theme").is_some_and(|t| t.trim().eq_ignore_ascii_case("dark"))
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        althyn_common::a11y::reduce_motion()
+    }
+
+    pub fn high_contrast(&self) -> bool {
+        althyn_common::a11y::high_contrast()
+    }
+
+    pub fn text_scale(&self) -> f64 {
+        althyn_common::a11y::text_scale()
     }
 
     pub fn grid(&self) -> QString {

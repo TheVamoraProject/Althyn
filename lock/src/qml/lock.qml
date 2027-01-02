@@ -18,6 +18,11 @@ Item {
     property bool symbols: false
     readonly property color accent: auth.accent()
     readonly property string name: auth.user()
+    // Accessibility preferences (accessibility.* in VamoraSys), polled with config.
+    property bool reduceMotion: auth.reduceMotion()
+    property bool highContrast: auth.highContrast()
+    property real textScale: auth.textScale()
+    function fs(base) { return Math.round(base * textScale) }
     // the style picked in the editor, and the `lockscreen.*` settings over it
     property var saved: {
         const start = { wall: 0, clock: "classic", font: "Vamora Clock Bodoni Moda", size: 1,
@@ -25,7 +30,15 @@ Item {
         try { return Object.assign(start, JSON.parse(auth.loadLook())) } catch (e) { return start }
     }
     property var config: JSON.parse(auth.config())
-    Timer { interval: 2000; running: true; repeat: true; onTriggered: root.config = JSON.parse(auth.config()) }
+    Timer {
+        interval: 2000; running: true; repeat: true
+        onTriggered: {
+            root.config = JSON.parse(auth.config())
+            root.reduceMotion = auth.reduceMotion()
+            root.highContrast = auth.highContrast()
+            root.textScale = auth.textScale()
+        }
+    }
     readonly property var look: Object.assign({}, saved, {
         font: config.clockFont !== "default" ? config.clockFont : saved.font,
         showClock: config.clock, showDate: config.date, dateFormat: config.dateFormat })
@@ -97,13 +110,13 @@ Item {
                 // drawn on the clock page below, so it moves with the swipe
                 clockShown: false
                 layer.enabled: root.open
-                layer.effect: FastBlur { radius: 56 }
+                layer.effect: FastBlur { radius: root.reduceMotion ? 0 : 56 }
             }
             Rectangle {
                 anchors.fill: parent
                 color: "black"
-                opacity: root.open ? 0.3 : 0
-                Behavior on opacity { NumberAnimation { duration: 220 } }
+                opacity: root.open ? (root.highContrast ? 0.5 : 0.3) : 0
+                Behavior on opacity { NumberAnimation { duration: root.reduceMotion ? 0 : 220 } }
             }
 
             Item {
@@ -158,7 +171,7 @@ Item {
                     y: -win.lift * 0.6
                     opacity: root.open ? 0 : Math.max(0, 1 - win.lift / 300)
                     visible: opacity > 0
-                    Behavior on y { enabled: win.lift === 0; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on y { enabled: win.lift === 0 && !root.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
 
                     ClockOnly {
                         anchors.fill: parent
@@ -170,10 +183,10 @@ Item {
                         width: hintText.implicitWidth + 28
                         height: 30
                         radius: 15
-                        color: "#90303030"
+                        color: root.highContrast ? "#f0202020" : "#90303030"
                         opacity: win.hint ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 160 } }
-                        Text { id: hintText; anchors.centerIn: parent; text: "Hold to customize"; color: "white"; font { family: "Instrument Sans"; pixelSize: 13 } }
+                        Behavior on opacity { NumberAnimation { duration: root.reduceMotion ? 0 : 160 } }
+                        Text { id: hintText; anchors.centerIn: parent; text: "Hold to customize"; color: "white"; font { family: "Instrument Sans"; pixelSize: root.fs(13) } }
                     }
                     QuickButton {
                         visible: root.config.shortcuts && target !== "none"
@@ -189,8 +202,8 @@ Item {
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 16
                         text: root.desk ? "Click anywhere to unlock" : "Swipe up to unlock"
-                        font.pixelSize: 13
-                        opacity: 0.8
+                        font.pixelSize: root.fs(13)
+                        opacity: root.highContrast ? 1 : 0.8
                     }
                     // the monocle navigation bar's handle (compositor/src/navigation.rs)
                     Rectangle {
@@ -220,19 +233,21 @@ Item {
                     opacity: root.open ? 1 : 0
                     visible: opacity > 0
                     spacing: 14
-                    Behavior on y { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                    Behavior on opacity { NumberAnimation { duration: 180 } }
+                    Behavior on y { enabled: !root.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: root.reduceMotion ? 0 : 180 } }
 
                     Avatar { size: 96; anchors.horizontalCenter: parent.horizontalCenter }
-                    Label { text: root.name; font.pixelSize: 20 }
+                    Label { text: root.name; font.pixelSize: root.fs(20) }
 
                     Rectangle {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: Math.min(300, win.width - 48)
                         height: 48
                         radius: 24
-                        color: "#40000000"
-                        border { width: 1; color: root.error ? "#ff6b6b" : "#50ffffff" }
+                        // Darker scrim than before so the field stays readable on
+                        // bright wallpapers, not only dark ones.
+                        color: root.highContrast ? "#e6000000" : "#99000000"
+                        border { width: root.highContrast ? 2 : 1; color: root.error ? "#ff6b6b" : (root.highContrast ? "#d9ffffff" : "#50ffffff") }
 
                         Text {
                             anchors.centerIn: parent
@@ -241,22 +256,38 @@ Item {
                             elide: Text.ElideLeft
                             text: auth.busy ? "Checking…" : root.password.length ? "●".repeat(root.password.length)
                                 : root.error || "Password"
-                            color: root.password.length ? "white" : "#aaffffff"
-                            font { family: "Instrument Sans"; pixelSize: 15 }
+                            color: root.password.length ? "white" : (root.highContrast ? "white" : "#e6ffffff")
+                            font { family: "Instrument Sans"; pixelSize: root.fs(15) }
                         }
-                        Rectangle {
-                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            width: 36; height: 36; radius: 18
-                            color: root.accent
-                            Text { anchors.centerIn: parent; text: "→"; color: "white"; font.pixelSize: 18 }
+                        // 44 x 44 tap target around the same 36 px circle.
+                        Item {
+                            id: submitBtn
+                            anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
+                            width: 44; height: 44
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Unlock"
+                            Accessible.onPressAction: root.submit()
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 36; height: 36; radius: 18
+                                color: root.accent
+                                Text { anchors.centerIn: parent; text: "→"; color: "white"; font.pixelSize: 18 }
+                            }
                             TapHandler { onTapped: root.submit() }
                         }
-                        Text {
-                            anchors { left: parent.left; leftMargin: 16; verticalCenter: parent.verticalCenter }
-                            text: "⌨"
-                            color: "white"
-                            font.pixelSize: 20
-                            TapHandler { margin: 10; onTapped: win.osk = !win.osk }
+                        Item {
+                            width: 44; height: 44
+                            anchors { left: parent.left; leftMargin: 2; verticalCenter: parent.verticalCenter }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: win.osk ? "Hide on-screen keyboard" : "Show on-screen keyboard"
+                            Accessible.onPressAction: win.osk = !win.osk
+                            Text {
+                                anchors.centerIn: parent
+                                text: "⌨"
+                                color: "white"
+                                font.pixelSize: 20
+                            }
+                            TapHandler { onTapped: win.osk = !win.osk }
                         }
                     }
 
@@ -390,6 +421,10 @@ Item {
             visible: false
         }
         ColorOverlay { anchors.fill: glyph; source: glyph; color: btn.lit ? "black" : "white" }
+        Accessible.role: Accessible.Button
+        Accessible.name: btn.target === "flashlight" ? (btn.lit ? "Turn flashlight off" : "Turn flashlight on")
+            : btn.target === "camera" ? "Open camera" : "Open shortcut"
+        Accessible.onPressAction: area.clicked(null)
         MouseArea {
             id: area
             anchors.fill: parent
@@ -408,9 +443,15 @@ Item {
         width: chip.implicitWidth + 24
         height: 32
         radius: 16
-        color: active ? "#40ffffff" : "#20ffffff"
-        Text { id: chip; anchors.centerIn: parent; text: parent.text; color: "white"; font { family: "Instrument Sans"; pixelSize: 13 } }
-        TapHandler { onTapped: if (!parent.active) parent.hit() }
+        color: active ? "#40ffffff" : (root.highContrast ? "#4dffffff" : "#20ffffff")
+        border.width: root.highContrast ? 1 : 0
+        border.color: "#99ffffff"
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: if (!active) hit()
+        Text { id: chip; anchors.centerIn: parent; text: parent.text; color: "white"; font { family: "Instrument Sans"; pixelSize: root.fs(13) } }
+        // 32 px chip + 6 px on every side = 44 px touch target; the pill keeps its size.
+        TapHandler { margin: 6; onTapped: if (!parent.active) parent.hit() }
     }
 
     component Key: Item {

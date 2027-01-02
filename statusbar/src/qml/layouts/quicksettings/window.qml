@@ -42,32 +42,41 @@ Window {
     property color cBorder: isDark ? "#3f3f46" : "#d4d4d8"
     property color cSurface: isDark ? "#27272a" : "#f4f4f5"
     property color cSurfaceHover: isDark ? "#3f3f46" : "#e4e4e7"
+    // Accessibility preferences (accessibility.* in VamoraSys).
+    property bool reduceMotion: themeManager.reduceMotion()
+    property bool highContrast: themeManager.highContrast()
+    property real textScale: themeManager.textScale()
+    function fs(base) { return Math.round(base * textScale) }
+    // Keep the original compact sizes on desktop; only raise them where the
+    // accessibility minimums require it (11 px on touch, 10 px on desktop).
+    function fpx(base) { return Math.max(window.fullscreen ? 11 : 10, Math.round(base * textScale)) }
+
     property color cText: isDark ? "#f4f4f5" : "#18181b"
-    property color cTextMuted: isDark ? "#a1a1aa" : "#52525b"
-    property color cTextFaint: "#71717a"
+    property color cTextMuted: highContrast ? cText : (isDark ? "#a1a1aa" : "#52525b")
+    property color cTextFaint: highContrast ? cText : "#71717a"
     property color cAccent: isDark ? "#ffffff" : "#18181b"
     property color cOnAccent: isDark ? "#09090b" : "#fafafa"
     property color cTile: isDark ? "#26ffffff" : "#73ffffff"
     property color cTileTop: isDark ? "#3dffffff" : "#99ffffff"
     property color cTileHover: isDark ? "#52ffffff" : "#a6ffffff"
-    property color cTileBorder: isDark ? "#14ffffff" : "#40ffffff"
+    property color cTileBorder: highContrast ? (isDark ? "#80ffffff" : "#80000000") : (isDark ? "#14ffffff" : "#40ffffff")
     property color cTileInner: isDark ? "#47000000" : "#14000000"
     // Theme colors fade instead of jumping when the theme or panel style changes.
-    Behavior on cBg { ColorAnimation { duration: 220 } }
-    Behavior on cTopBar { ColorAnimation { duration: 220 } }
-    Behavior on cBorder { ColorAnimation { duration: 220 } }
-    Behavior on cSurface { ColorAnimation { duration: 220 } }
-    Behavior on cSurfaceHover { ColorAnimation { duration: 220 } }
-    Behavior on cText { ColorAnimation { duration: 220 } }
-    Behavior on cTextMuted { ColorAnimation { duration: 220 } }
-    Behavior on cTextFaint { ColorAnimation { duration: 220 } }
-    Behavior on cAccent { ColorAnimation { duration: 220 } }
-    Behavior on cOnAccent { ColorAnimation { duration: 220 } }
-    Behavior on cTile { ColorAnimation { duration: 220 } }
-    Behavior on cTileTop { ColorAnimation { duration: 220 } }
-    Behavior on cTileHover { ColorAnimation { duration: 220 } }
-    Behavior on cTileBorder { ColorAnimation { duration: 220 } }
-    Behavior on cTileInner { ColorAnimation { duration: 220 } }
+    Behavior on cBg { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTopBar { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cBorder { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cSurface { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cSurfaceHover { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cText { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTextMuted { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTextFaint { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cAccent { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cOnAccent { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTile { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTileTop { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTileHover { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTileBorder { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTileInner { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
 
     readonly property int gridColumns: 4
     readonly property int gridGap: fullscreen ? 12 : 8
@@ -105,6 +114,9 @@ Window {
             isDark = themeManager.refresh()
             panelStyle = themeManager.panelStyle()
             accentColor = themeManager.accentColor()
+            reduceMotion = themeManager.reduceMotion()
+            highContrast = themeManager.highContrast()
+            textScale = themeManager.textScale()
         }
     }
 
@@ -863,14 +875,36 @@ Window {
     component GlassButton: Rectangle {
         id: btn
         property url icon
+        property string label: ""
         property bool on: false
         signal clicked()
+        // Same visual size as before; the touch hit area is widened to 44 px
+        // with negative MouseArea margins in fullscreen instead.
         width: window.fullscreen ? 36 : 26
         height: width
         radius: width / 2
         color: on ? cAccent : (btnMouse.containsMouse ? cTileHover : cTile)
         border.width: 1
         border.color: cTileBorder
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Button
+        Accessible.name: label
+        Accessible.checkable: on
+        Accessible.checked: on
+        Accessible.onPressAction: btn.clicked()
+
+        Keys.onReturnPressed: btn.clicked()
+        Keys.onSpacePressed: btn.clicked()
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 2
+            radius: width / 2
+            color: "transparent"
+            border.width: 2
+            border.color: cAccent
+            visible: btn.activeFocus && !btn.on
+        }
 
         Image {
             anchors.centerIn: parent
@@ -884,6 +918,8 @@ Window {
         MouseArea {
             id: btnMouse
             anchors.fill: parent
+            // 36 px circle + 4 px on every side = 44 px touch target.
+            anchors.margins: window.fullscreen ? -4 : 0
             hoverEnabled: true
             onClicked: btn.clicked()
         }
@@ -966,6 +1002,7 @@ Window {
                 spacing: 8
                 GlassButton {
                     icon: "../../assets/icons/edit.svg"
+                    label: editMode ? "Done editing quick controls" : "Edit quick controls"
                     on: editMode
                     onClicked: editMode = !editMode
                 }
@@ -977,10 +1014,12 @@ Window {
                 spacing: 8
                 GlassButton {
                     icon: "../../assets/icons/settings.svg"
+                    label: "Open Settings"
                     onClicked: appList.launchApp("vamora-settings")
                 }
                 GlassButton {
                     icon: "../../assets/icons/power.svg"
+                    label: "Open Power menu"
                     onClicked: appList.launchApp("althyn-power")
                 }
             }
@@ -1039,7 +1078,7 @@ Window {
                     visible: editMode
                     text: "EDIT QUICK CONTROLS"
                     color: cText
-                    font.pixelSize: 10
+                    font.pixelSize: window.fpx(10)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1.1
                     font.family: "Instrument Sans"
@@ -1094,26 +1133,26 @@ Window {
                             Behavior on x {
                                 enabled: !dragging
                                 NumberAnimation {
-                                    duration: 140
+                                    duration: window.reduceMotion ? 0 : 140
                                     easing.type: Easing.OutCubic
                                 }
                             }
                             Behavior on y {
                                 enabled: !dragging
                                 NumberAnimation {
-                                    duration: 140
+                                    duration: window.reduceMotion ? 0 : 140
                                     easing.type: Easing.OutCubic
                                 }
                             }
                             Behavior on width {
                                 NumberAnimation {
-                                    duration: 120
+                                    duration: window.reduceMotion ? 0 : 120
                                     easing.type: Easing.OutCubic
                                 }
                             }
                             Behavior on height {
                                 NumberAnimation {
-                                    duration: 120
+                                    duration: window.reduceMotion ? 0 : 120
                                     easing.type: Easing.OutCubic
                                 }
                             }
@@ -1184,32 +1223,32 @@ Window {
             property: "opacity"
             from: 0
             to: 1
-            duration: 150
+            duration: window.reduceMotion ? 0 : 150
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
             target: panel
             property: "scale"
-            from: window.fullscreen ? 0.94 : 0.9
+            from: window.reduceMotion ? 1 : (window.fullscreen ? 0.94 : 0.9)
             to: 1
-            duration: 240
+            duration: window.reduceMotion ? 0 : 240
             easing.type: Easing.OutBack
             easing.overshoot: 1.05
         }
         NumberAnimation {
             target: entranceOffset
             property: "x"
-            from: window.fullscreen ? 0 : 24
+            from: window.reduceMotion ? 0 : (window.fullscreen ? 0 : 24)
             to: 0
-            duration: 210
+            duration: window.reduceMotion ? 0 : 210
             easing.type: Easing.OutCubic
         }
         NumberAnimation {
             target: entranceOffset
             property: "y"
-            from: window.fullscreen ? 0 : -24
+            from: window.reduceMotion ? 0 : (window.fullscreen ? 0 : -24)
             to: 0
-            duration: 210
+            duration: window.reduceMotion ? 0 : 210
             easing.type: Easing.OutCubic
         }
     }
@@ -1274,6 +1313,27 @@ Window {
         radius: (isStack || mediaControl || groupControl) ? Math.min(30, Math.min(width, height) * 0.26)
                         : Math.min(width, height) / 2
         readonly property bool lit: !isStack && !sliderControl && !mediaControl && !groupControl && active
+        activeFocusOnTab: !isStack && !groupControl
+        Accessible.role: sliderControl ? Accessible.Slider : Accessible.Button
+        Accessible.name: tileLabel.length > 0 ? tileLabel : tileSub
+        Accessible.description: tileSub
+        Accessible.checkable: !sliderControl && !mediaControl && !groupControl
+        Accessible.checked: active
+        Accessible.onPressAction: if (!sliderControl && !mediaControl && !groupControl) tile.toggled()
+
+        Keys.onReturnPressed: if (!sliderControl && !mediaControl && !groupControl) tile.toggled()
+        Keys.onSpacePressed: if (!sliderControl && !mediaControl && !groupControl) tile.toggled()
+
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: 2
+            z: 8
+            radius: Math.max(0, tile.radius - 2)
+            color: "transparent"
+            border.width: 2
+            border.color: cAccent
+            visible: tile.activeFocus
+        }
         gradient: Gradient {
             GradientStop { position: 0; color: tile.lit ? cAccent : (tileMouse.containsMouse ? cTileHover : cTileTop) }
             GradientStop { position: 1; color: tile.lit ? cAccent : (tileMouse.containsMouse ? cTileHover : cTile) }
@@ -1282,7 +1342,7 @@ Window {
         border.color: mergeHover ? cAccent : ((!isStack && !sliderControl && !mediaControl && !groupControl && active) ? cAccent : cTileBorder)
 
         Behavior on color {
-            ColorAnimation { duration: 120 }
+            ColorAnimation { duration: window.reduceMotion ? 0 : 120 }
         }
 
         MouseArea {
@@ -1348,7 +1408,7 @@ Window {
                 Text {
                     text: tile.tileLabel
                     color: tile.active ? cOnAccent : cText
-                    font.pixelSize: window.fullscreen ? 14 : 10
+                    font.pixelSize: window.fpx(window.fullscreen ? 14 : 10)
                     font.weight: Font.Medium
                     font.family: "Instrument Sans"
                     width: parent.width
@@ -1359,8 +1419,8 @@ Window {
                     visible: !tile.sliderControl
                     text: tile.active ? tile.tileSub : "Off"
                     color: tile.active ? cOnAccent : cTextMuted
-                    opacity: tile.active ? 0.7 : 1
-                    font.pixelSize: window.fullscreen ? 12 : 9
+                    opacity: tile.active && !window.highContrast ? 0.7 : 1
+                    font.pixelSize: window.fpx(window.fullscreen ? 12 : 9)
                     font.family: "Instrument Sans"
                     width: parent.width
                     elide: Text.ElideRight
@@ -1370,7 +1430,7 @@ Window {
                     visible: tile.sliderControl
                     text: Math.round(tile.sliderValue * 100) + "%"
                     color: cTextMuted
-                    font.pixelSize: 10
+                    font.pixelSize: window.fpx(10)
                     font.family: "Instrument Sans"
                     width: parent.width
                     elide: Text.ElideRight
@@ -1581,7 +1641,7 @@ Window {
                     text: tile.tileLabel
                     elide: Text.ElideRight
                     color: cText
-                    font.pixelSize: window.fullscreen ? 14 : 11
+                    font.pixelSize: window.fpx(window.fullscreen ? 14 : 11)
                     font.weight: Font.Medium
                     font.family: "Instrument Sans"
                 }
@@ -1591,7 +1651,7 @@ Window {
                     text: tile.tileSub
                     elide: Text.ElideRight
                     color: cTextMuted
-                    font.pixelSize: window.fullscreen ? 12 : 9
+                    font.pixelSize: window.fpx(window.fullscreen ? 12 : 9)
                     font.family: "Instrument Sans"
                 }
             }
@@ -1612,7 +1672,8 @@ Window {
                         }
                         MouseArea {
                             anchors.fill: parent
-                            anchors.margins: -6
+                            // 22 px glyph + 11 px on every side = 44 px touch target.
+                            anchors.margins: window.fullscreen ? -11 : -6
                             enabled: !window.editMode
                             onClicked: tile.mediaAction(modelData)
                         }

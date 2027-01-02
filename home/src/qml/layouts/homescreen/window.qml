@@ -10,8 +10,11 @@ Window {
     readonly property int statusBarHeight: appList.statusbarSize()
     // homescreen.unlock_animation: 1 Default, 2 Bouncy, 3 Slow, 4 MIUI, 5 Zoom Out (other numbers play Default).
     readonly property int unlockAnimation: appList.unlockAnimation()
+    // accessibility.reduce_motion: no unlock/entrance motion, springs snap.
+    readonly property bool reduceMotion: appList.reduceMotion()
+    readonly property real textScale: appList.textScale()
     readonly property var unlockSpec: JSON.parse(String(appList.unlockSpec()))
-    readonly property real animSlow: appList.animSlow()
+    readonly property real animSlow: reduceMotion ? 0.001 : appList.animSlow()
     visible: true; width: Screen.width; height: Math.max(0,Screen.height-statusBarHeight); x: 0; y: statusBarHeight
     title: "Vamora Homescreen"; color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnBottomHint
@@ -39,7 +42,7 @@ Window {
     // homescreen paint plays the entrance "bloom" once. Cleared shortly
     // after so the periodic refresh() below (which rebuilds every icon
     // every few seconds) never replays it.
-    property bool firstLoad: true
+    property bool firstLoad: !reduceMotion
     // icons.corner_radius from VamoraSys (1-100 %, 100 = full circle), read
     // once at startup — same convention as the launcher and start menu.
     property real iconCornerRadiusRaw: 25
@@ -450,6 +453,7 @@ Window {
         id: replayTimer
         interval: 30
         onTriggered: {
+            if (window.reduceMotion) return
             for (var i = 0; i < pagesRepeater.count; i++) {
                 var page = pagesRepeater.itemAt(i)
                 if (page) page.replayEntrance()
@@ -476,7 +480,7 @@ Window {
             if (now === window.locked) return
             window.locked = now
             if (now) holdTimer.restart()
-            else { holdTimer.stop(); window.eachPage(function (p) { p.replayEntrance() }) }
+            else if (!window.reduceMotion) { holdTimer.stop(); window.eachPage(function (p) { p.replayEntrance() }) }
         }
     }
     // only once the lock screen has dropped over the icons
@@ -497,7 +501,7 @@ Window {
         while (pageSlots.count > pagesModel.length) pageSlots.remove(pageSlots.count - 1)
     }
     onPagesModelChanged: syncSlots()
-    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { id:pagesRepeater; model:pageSlots; HomePage { id: homePage; motionFrom:window.motionFrom; dark:window.isDark; displaced: window.shiftPage===index?window.shift:({}); mergeKey: pagesView.currentIndex===index?window.mergeKey:""; draggedKey:window.draggedKey || folderView.openKey; onDragRequested: function(it,img,gx,gy,mime){window.startDrag(it,img,gx,gy,mime)}; onOpenAppFolder: function(it,from){folderView.open(it,from)}; onSwipeRequested: function(dir) { if (dir > 0) pagesView.incrementCurrentIndex(); else pagesView.decrementCurrentIndex() } items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad; unlock:window.unlockSpec; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onStackTurned:function(item){var f=window.findItem(item); if(f){window.pagesModel[f.page][f.index].current=item.current; window.persist()}}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onEndResizeItem:window.endResize(); pageIndex:index; onOpenFolder:function(p){appList.openPath(p)} } } }
+    SwipeView { id:pagesView; onCurrentIndexChanged: appList.notePage(currentIndex); Component.onCompleted: appList.notePage(currentIndex); anchors.top:indicatorRow.bottom; anchors.topMargin:24; anchors.bottom:parent.bottom; anchors.left:parent.left; anchors.right:parent.right; anchors.bottomMargin:24; clip:true; Repeater { id:pagesRepeater; model:pageSlots; HomePage { id: homePage; motionFrom:window.motionFrom; dark:window.isDark; displaced: window.shiftPage===index?window.shift:({}); mergeKey: pagesView.currentIndex===index?window.mergeKey:""; draggedKey:window.draggedKey || folderView.openKey; onDragRequested: function(it,img,gx,gy,mime){window.startDrag(it,img,gx,gy,mime)}; onOpenAppFolder: function(it,from){folderView.open(it,from)}; onSwipeRequested: function(dir) { if (dir > 0) pagesView.incrementCurrentIndex(); else pagesView.decrementCurrentIndex() } items:window.pagesModel[index]||[]; cols:gridCols; rows:gridRows; textColor:cText; hoverColor:cHover; iconCornerRadiusRaw:window.iconCornerRadiusRaw; availableWidgets:window.availableWidgets; animateEntrance:window.firstLoad && !window.reduceMotion; unlock:window.reduceMotion ? null : window.unlockSpec; textScale:window.textScale; unlockCx:Screen.width/2; unlockCy:Screen.height/2-window.y; unlockH:Screen.height; animSlow:window.animSlow; resizingItem:window.resizingItem; onLaunchFrom:function(x,y,w,h,r,item,e,bg){ var go=function(ok){appList.noteLaunchOrigin(x+window.x,y+Math.max(window.y,statusBarHeight),w,h,r,ok,bg+" page="+pagesView.currentIndex);appList.launchApp(e)}; if(!item.grabToImage(function(res){go(res.saveToFile(appList.launchIconFile()))})) go(false) }; onLaunch:function(e){}; onItemChanged:function(item){window.updateItemPosition(index,item)}; onStackTurned:function(item){var f=window.findItem(item); if(f){window.pagesModel[f.page][f.index].current=item.current; window.persist()}}; onAppRightClicked:function(x,y,item){appContextMenu.targetItem=item;appContextMenu.popup(x,y)}; onBgRightClicked:function(x,y){bgContextMenu.popup(x,y)}; onEndResizeItem:window.endResize(); pageIndex:index; onOpenFolder:function(p){appList.openPath(p)} } } }
     VamoraContextMenu { id:appContextMenu; hostWindow:window; dark:window.isDark; property var targetItem:null; model:window.menuFor(targetItem) }
     VamoraContextMenu { id:bgContextMenu; hostWindow:window; dark:window.isDark; model:[{label:"Add Page",icon:"../../assets/icons/apps.svg",action:function(){addPage()}},{label:"Remove Current Page",icon:"../../assets/icons/pin-off.svg",destructive:true,action:function(){removePage()}},{label:"Add Widget",icon:"../../assets/icons/apps.svg",action:function(){openWidgetPicker()}},{label:"Homescreen Settings",icon:"../../assets/icons/settings.svg",action:function(){appList.launchApp("vamora-settings --page vamify/homescreen")}},{label:"Refresh",icon:"../../assets/icons/refresh.svg",action:function(){reloadAnimated()}},{label:"---"},{label:"Power",icon:"../../assets/icons/power.svg",destructive:true,action:function(){appList.launchApp("althyn-power")}}] }
 
@@ -575,10 +579,10 @@ Window {
             radius: t ? 28 : 14
             color: t ? "#4df4f4f5" : window.cHover
             opacity: t ? 1 : 0.6
-            Behavior on x { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            Behavior on y { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-            Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
-            Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+            Behavior on x { enabled: !window.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on y { enabled: !window.reduceMotion; NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+            Behavior on width { enabled: !window.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
+            Behavior on height { enabled: !window.reduceMotion; NumberAnimation { duration: 220; easing.type: Easing.OutBack } }
         }
         // resting here turns the page
         Rectangle {
@@ -587,7 +591,7 @@ Window {
             x: dropArea.edge < 0 ? 4 : parent.width - 10
             color: "#f4f4f5"
             opacity: dropArea.edge !== 0 ? 0.55 : 0
-            Behavior on opacity { NumberAnimation { duration: 200 } }
+            Behavior on opacity { enabled: !window.reduceMotion; NumberAnimation { duration: 200 } }
         }
     }
 

@@ -15,36 +15,45 @@ Item {
     readonly property color pageBorder: dark ? "#27272a" : "#e4e4e7"
     readonly property color pageText: dark ? "#f4f4f5" : "#18181b"
     readonly property color pageMuted: dark ? "#a1a1aa" : "#71717a"
+    readonly property color pageError: dark ? "#fca5a5" : "#b91c1c"
     readonly property color accentColor: settingsWindow && settingsWindow.accentColor !== undefined
                                         ? settingsWindow.accentColor : "#7dd3fc"
 
-    // Mock state for the dummy design.
+    // Only settings that VamoraSys registers and the shell or compositor
+    // actually honours are live. The rest stay in place but are disabled, so
+    // the page does not pretend a toggle changed something when it did not.
     property bool highContrast: false
     property bool reduceMotion: false
-    property bool magnifier: false
-    property real textScale: 1.0
-    property string colorFilter: "None"
-    property bool screenReader: false
-    property string readerVoice: "Vamora Voice"
-    property real speechRate: 1.0
-    property bool visualAlerts: false
-    property bool monoAudio: false
-    property bool liveCaptions: false
-    property bool stickyKeys: false
-    property bool slowKeys: false
-    property bool bounceKeys: false
-    property bool onscreenKb: false
-    property bool mouseKeys: false
-    property real pointerSpeed: 0.5
+    property bool largeText: false
+    property int cursorSize: 1
+    property bool saveFailed: false
 
-    ChoiceDialog {
-        id: choiceDialog
-        card: page.pageCard
-        text: page.pageText
-        muted: page.pageMuted
-        border: page.pageBorder
-        accent: page.accentColor
-        dark: page.dark
+    readonly property var cursorLabels: ["24 px", "32 px", "48 px", "64 px"]
+
+    function readSetting(key, fallback) {
+        var value = SysInfo.getSetting(key)
+        return value.indexOf("error:") === 0 ? fallback : value
+    }
+
+    function writeSetting(key, value) {
+        var result = SysInfo.setSetting(key, value)
+        if (result.indexOf("error:") === 0) {
+            page.saveFailed = true
+            return false
+        }
+        page.saveFailed = false
+        return true
+    }
+
+    function setFlag(key, value) {
+        return writeSetting(key, value ? "true" : "false")
+    }
+
+    Component.onCompleted: {
+        page.highContrast = readSetting("accessibility.high_contrast", "false") === "true"
+        page.reduceMotion = readSetting("accessibility.reduce_motion", "false") === "true"
+        page.largeText = readSetting("accessibility.large_text", "false") === "true"
+        page.cursorSize = Math.max(1, Math.min(4, parseInt(readSetting("accessibility.cursor_size", "1")) || 1))
     }
 
     component SliderRow: Rectangle {
@@ -56,11 +65,14 @@ Item {
         property real stepSize: 0.05
         property real value: 0
         property bool isFirst: false
+        property alias sliderItem: slider
         signal moved(real value)
+        signal committed(real value)
 
         width: parent ? parent.width : 0
         height: 76
         color: "transparent"
+        opacity: enabled ? 1 : 0.45
 
         Rectangle {
             visible: !row.isFirst
@@ -82,6 +94,7 @@ Item {
                     color: page.pageText
                     font.pixelSize: 14
                     Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
                 Text {
                     text: row.valueText
@@ -92,12 +105,17 @@ Item {
             }
 
             StyledSlider {
+                id: slider
                 Layout.fillWidth: true
                 from: row.from
                 to: row.to
                 stepSize: row.stepSize
                 value: row.value
+                enabled: row.enabled
+                // Commit once per gesture, not on every intermediate step.
                 onMoved: row.moved(value)
+                onPressedChanged: if (!pressed) row.committed(value)
+                onValueChanged: if (!pressed && value !== row.value) row.committed(value)
             }
         }
     }
@@ -173,45 +191,37 @@ Item {
                             rowSub: "Increase contrast for text and interface elements"
                             on_: page.highContrast
                             isFirst: true
-                            onToggled: function(v) { page.highContrast = v }
+                            onToggled: function(v) { if (page.setFlag("accessibility.high_contrast", v)) page.highContrast = v }
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Reduce motion"
                             rowSub: "Limit interface animations and transitions"
                             on_: page.reduceMotion
-                            onToggled: function(v) { page.reduceMotion = v }
+                            onToggled: function(v) { if (page.setFlag("accessibility.reduce_motion", v)) page.reduceMotion = v }
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Screen magnifier"
-                            rowSub: "Zoom in with Super and +"
-                            on_: page.magnifier
-                            onToggled: function(v) { page.magnifier = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                         }
-                        SliderRow {
-                            label: "Text size"
-                            valueText: Math.round(page.textScale * 100) + "%"
-                            from: 0.85
-                            to: 1.5
-                            stepSize: 0.05
-                            value: page.textScale
-                            onMoved: function(v) { page.textScale = v }
+                        ToggleRow {
+                            width: parent.width
+                            rowLabel: "Large text"
+                            rowSub: "Increase text size by 15%"
+                            on_: page.largeText
+                            onToggled: function(v) { if (page.setFlag("accessibility.large_text", v)) page.largeText = v }
                         }
                         SettingsRow {
                             width: parent.width
                             rowLabel: "Colour filter"
-                            rowValue: page.colorFilter
+                            rowValue: "Not available"
                             rowIcon: "palette"
-                            tappable: true
+                            tappable: false
+                            enabled: false
                             isLast: true
-                            onTapped: choiceDialog.openFor("Colour filter", [
-                                {"value": "None", "label": "None"},
-                                {"value": "Deuteranopia", "label": "Deuteranopia — green weak"},
-                                {"value": "Protanopia", "label": "Protanopia — red weak"},
-                                {"value": "Tritanopia", "label": "Tritanopia — blue weak"},
-                                {"value": "Grayscale", "label": "Grayscale"}
-                            ], page.colorFilter, function(v) { page.colorFilter = v })
                         }
                     }
                 }
@@ -234,31 +244,27 @@ Item {
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Screen reader"
-                            rowSub: "Read interface elements aloud"
-                            on_: page.screenReader
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                             isFirst: true
-                            onToggled: function(v) { page.screenReader = v }
                         }
                         SettingsRow {
                             width: parent.width
                             rowLabel: "Voice"
-                            rowValue: page.readerVoice
+                            rowValue: "Not available"
                             rowIcon: "volume/high"
-                            tappable: true
-                            onTapped: choiceDialog.openFor("Screen reader voice", [
-                                {"value": "Vamora Voice", "label": "Vamora Voice — natural"},
-                                {"value": "Vamora Voice Soft", "label": "Vamora Voice — soft"},
-                                {"value": "Vamora Voice Clear", "label": "Vamora Voice — clear"}
-                            ], page.readerVoice, function(v) { page.readerVoice = v })
+                            tappable: false
+                            enabled: false
                         }
                         SliderRow {
                             label: "Speech rate"
-                            valueText: Math.round(page.speechRate * 100) + "%"
+                            valueText: "100%"
                             from: 0.5
                             to: 2.0
                             stepSize: 0.1
-                            value: page.speechRate
-                            onMoved: function(v) { page.speechRate = v }
+                            value: 1.0
+                            enabled: false
                         }
                     }
                 }
@@ -281,24 +287,25 @@ Item {
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Visual alerts"
-                            rowSub: "Flash the screen for notifications"
-                            on_: page.visualAlerts
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                             isFirst: true
-                            onToggled: function(v) { page.visualAlerts = v }
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Mono audio"
-                            rowSub: "Combine stereo audio into one channel"
-                            on_: page.monoAudio
-                            onToggled: function(v) { page.monoAudio = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Live captions"
-                            rowSub: "Show captions for audio playing on this device"
-                            on_: page.liveCaptions
-                            onToggled: function(v) { page.liveCaptions = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
+                            isLast: true
                         }
                     }
                 }
@@ -321,49 +328,67 @@ Item {
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Sticky keys"
-                            rowSub: "Press modifier keys one at a time"
-                            on_: page.stickyKeys
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                             isFirst: true
-                            onToggled: function(v) { page.stickyKeys = v }
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Slow keys"
-                            rowSub: "Require keys to be held briefly before they register"
-                            on_: page.slowKeys
-                            onToggled: function(v) { page.slowKeys = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Bounce keys"
-                            rowSub: "Ignore accidental repeated key presses"
-                            on_: page.bounceKeys
-                            onToggled: function(v) { page.bounceKeys = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "On-screen keyboard"
-                            rowSub: "Show a virtual keyboard when typing"
-                            on_: page.onscreenKb
-                            onToggled: function(v) { page.onscreenKb = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                         }
                         ToggleRow {
                             width: parent.width
                             rowLabel: "Mouse keys"
-                            rowSub: "Control the pointer with the numeric keypad"
-                            on_: page.mouseKeys
-                            onToggled: function(v) { page.mouseKeys = v }
+                            rowSub: "Not available yet"
+                            enabled: false
+                            on_: false
                         }
                         SliderRow {
-                            label: "Pointer speed"
-                            valueText: Math.round(page.pointerSpeed * 100) + "%"
-                            from: 0
-                            to: 1
-                            stepSize: 0.05
-                            value: page.pointerSpeed
-                            onMoved: function(v) { page.pointerSpeed = v }
+                            id: cursorRow
+                            label: "Cursor size"
+                            valueText: page.cursorLabels[page.cursorSize - 1]
+                            from: 1
+                            to: 4
+                            stepSize: 1
+                            value: page.cursorSize
+                            onCommitted: function(v) {
+                                var size = Math.round(v)
+                                if (page.writeSetting("accessibility.cursor_size", size.toString()))
+                                    page.cursorSize = size
+                                // Snap the thumb back to the saved value if the write failed.
+                                cursorRow.sliderItem.value = page.cursorSize
+                            }
                         }
                     }
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    visible: page.saveFailed
+                    text: "Could not save this change. Make sure VamoraSys is running, then try again."
+                    color: page.pageError
+                    font.pixelSize: 12
+                    wrapMode: Text.WordWrap
+                    Accessible.role: Accessible.AlertMessage
+                    Accessible.name: text
                 }
 
                 Item { height: page.isMobile ? 64 : 28 }

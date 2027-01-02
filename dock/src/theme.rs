@@ -60,6 +60,11 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "iconCornerPct"]
         fn icon_corner_pct(self: &ThemeManager) -> f64;
+
+        /// `accessibility.reduce_motion`: limit animations and transitions.
+        #[qinvokable]
+        #[cxx_name = "reduceMotion"]
+        fn reduce_motion(self: &ThemeManager) -> bool;
     }
 }
 
@@ -177,6 +182,10 @@ impl qobject::ThemeManager {
             .ok()
             .filter(|v| v.is_finite())
             .map_or(25.0, |v| v.clamp(1.0, 100.0))
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        althyn_common::a11y::reduce_motion()
     }
 
     pub fn accent_color(&self) -> cxx_qt_lib::QString {

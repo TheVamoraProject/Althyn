@@ -56,6 +56,8 @@ Rectangle {
         id: rowContent
         anchors { fill: parent; leftMargin: 16; rightMargin: 16 }
         spacing: 12
+        // Disabled rows (features with no backend yet) read as unavailable.
+        opacity: root.enabled ? 1 : 0.45
 
         ColumnLayout {
             Layout.fillWidth: true; spacing: 2

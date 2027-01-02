@@ -10,6 +10,8 @@ Item {
     property string iconPath: ""
     property string desktopPath: ""
     property color textColor: "#f4f4f5"
+    // Label size in px; HomePage scales this with accessibility.large_text.
+    property real labelSize: 12
     // Label colour: textColor, or dark text where the wallpaper behind the
     // label is bright (no outline needed).
     property bool darkLabel: false
@@ -147,7 +149,7 @@ Item {
             color: tile.labelColor
             Behavior on color { ColorAnimation { duration: 160 } }
             font.family: "Instrument Sans"
-            font.pixelSize: 12
+            font.pixelSize: tile.labelSize
             font.weight: Font.Medium
             width: tile.width
             horizontalAlignment: Text.AlignHCenter

@@ -33,6 +33,10 @@ Window {
     property string pendingAction: ""
     property bool readyForFocus: false
     property bool isClosing: false
+    // Accessibility preferences (accessibility.* in VamoraSys).
+    readonly property bool reduceMotion: themeManager.reduceMotion()
+    readonly property real textScale: themeManager.textScale()
+    function fpx(base) { return Math.max(window.full ? 11 : 10, Math.round(base * textScale)) }
 
     FontLoader {
         id: fontRegular
@@ -120,7 +124,7 @@ Window {
 
     Timer {
         id: closeTimer
-        interval: 180
+        interval: window.reduceMotion ? 0 : 180
         onTriggered: {
             if (window.pendingAction !== "") {
                 powerActions.executeAction(window.pendingAction)
@@ -170,7 +174,7 @@ Window {
             opacity: 0
 
             Behavior on opacity {
-                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: window.reduceMotion ? 0 : 180; easing.type: Easing.OutCubic }
             }
         }
 
@@ -216,10 +220,10 @@ Window {
             }
 
             Behavior on opacity {
-                NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { duration: window.reduceMotion ? 0 : 180; easing.type: Easing.OutCubic }
             }
             Behavior on scale {
-                NumberAnimation { duration: 220; easing.type: Easing.OutBack }
+                NumberAnimation { duration: window.reduceMotion ? 0 : 220; easing.type: Easing.OutBack }
             }
 
             // The panel itself sits above the backdrop click-catcher.
@@ -365,12 +369,29 @@ Window {
                                 color: cardMouse.containsMouse ? window.cSurfaceHover : window.cSurface
                                 border.width: 1
                                 border.color: window.glass ? "transparent" : (cardMouse.containsMouse ? window.cTextFaint : window.cBorder)
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.title
+                                Accessible.description: modelData.detail
+                                Accessible.onPressAction: window.beginAction(modelData.action, modelData.title, modelData.detail)
+                                Keys.onReturnPressed: window.beginAction(modelData.action, modelData.title, modelData.detail)
+                                Keys.onSpacePressed: window.beginAction(modelData.action, modelData.title, modelData.detail)
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 2
+                                    radius: 12
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: window.cAccent
+                                    visible: parent.activeFocus
+                                }
 
                                 Behavior on color {
-                                    ColorAnimation { duration: 120 }
+                                    ColorAnimation { duration: window.reduceMotion ? 0 : 120 }
                                 }
                                 Behavior on border.color {
-                                    ColorAnimation { duration: 120 }
+                                    ColorAnimation { duration: window.reduceMotion ? 0 : 120 }
                                 }
 
                                 Image {
@@ -403,7 +424,7 @@ Window {
                                         text: modelData.detail
                                         color: window.cTextMuted
                                         font.family: fontRegular.name
-                                        font.pixelSize: 10
+                                        font.pixelSize: window.fpx(10)
                                     }
                                 }
 
@@ -474,6 +495,13 @@ Window {
                             color: window.cSurface
                             border.width: 1
                             border.color: window.cBorder
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Cancel"
+                            Accessible.onPressAction: window.dismiss()
+                            Keys.onReturnPressed: window.dismiss()
+                            Keys.onEscapePressed: window.dismiss()
+                            Keys.onSpacePressed: window.dismiss()
 
                             Text {
                                 anchors.centerIn: parent
@@ -494,6 +522,12 @@ Window {
                             height: 40
                             radius: 12
                             color: window.darkMode ? "#f4f4f5" : "#2563eb"
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Continue"
+                            Accessible.onPressAction: window.runConfirmedAction()
+                            Keys.onReturnPressed: window.runConfirmedAction()
+                            Keys.onSpacePressed: window.runConfirmedAction()
 
                             Text {
                                 anchors.centerIn: parent

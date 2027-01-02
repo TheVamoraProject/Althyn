@@ -42,7 +42,8 @@ Window {
 
     property date currentTime: new Date()
     property int iconSize: 17
-    property int trayBtnSize: 28
+    // Phones get a larger hit area inside the (taller) bar.
+    property int trayBtnSize: phoneOrTablet ? 36 : 28
 
     // Places a popup window. x/y position it on X11; on Wayland the
     // compositor owns window positions (Qt resets x/y to 0), so the popups
@@ -401,6 +402,7 @@ Window {
                         Behavior on color { ColorAnimation { duration: 140 } }
                     }
 
+                    Accessible.name: window.startMenuShown ? "Close Start menu" : "Open Start menu"
                     onClicked: window.toggleStartMenu()
 
                     Image {
@@ -439,6 +441,7 @@ Window {
                         }
                     }
 
+                    Accessible.name: "Open calendar"
                     onClicked: { // time / clock button
                         if ( calendarLoader.active ) {
                             calendarLoader.active = false;
@@ -499,6 +502,7 @@ Window {
                         }
                     }
 
+                    Accessible.name: "Open notifications"
                     onClicked: window.openNotifications()
                 }
             }
@@ -536,6 +540,7 @@ Window {
                         }
                     }
 
+                    Accessible.name: trayLoader.active ? "Close system tray" : "Open system tray"
                     onClicked: {
                         if (trayLoader.active) {
                             trayLoader.active = false
@@ -558,6 +563,7 @@ Window {
                 // button. The single hover surface spans all three icons.
                 Button {
                     id: controlCenterButton
+                    Accessible.name: "Open quick settings"
                     // fit the icons (+4dp each side) so the cluster sits flush with the bar's right margin
                     width: ccIcons.width + 8
                     height: trayBtnSize
@@ -674,7 +680,7 @@ Window {
                                         Text {
                                             text: batPercent
                                             color: cText
-                                            font.pixelSize: 10
+                                            font.pixelSize: 11
                                             font.bold: true
                                         }
                                     }

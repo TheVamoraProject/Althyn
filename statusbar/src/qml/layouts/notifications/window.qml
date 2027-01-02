@@ -30,25 +30,37 @@ Window {
     LayerShell.Window.margins.top: Math.max(0, posY)
 
     readonly property bool glass: panelBg.glass
+    // Accessibility preferences (accessibility.* in VamoraSys).
+    property bool reduceMotion: themeManager.reduceMotion()
+    property bool highContrast: themeManager.highContrast()
+    property real textScale: themeManager.textScale()
+    DeviceInfo { id: deviceInfo }
+    // Touch surfaces get 44 px targets; desktop pointers keep the compact 28 px.
+    readonly property bool touch: deviceInfo.isPhoneOrTablet()
+    readonly property int minTarget: touch ? 44 : 28
+    function fs(base) { return Math.round(base * textScale) }
+
     property color cBg: isDark ? "#18181b" : "#fafafa"
     property color cTopBar: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")
     property color cSurface: glass ? (isDark ? "#1fffffff" : "#59ffffff") : (isDark ? "#27272a" : "#f4f4f5")
     property color cHover: glass ? (isDark ? "#33ffffff" : "#99ffffff") : (isDark ? "#3f3f46" : "#e4e4e7")
-    property color cBorder: glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8")
+    property color cBorder: highContrast ? (isDark ? "#8a8a93" : "#52525b")
+        : (glass ? (isDark ? "#26ffffff" : "#26000000") : (isDark ? "#3f3f46" : "#d4d4d8"))
     property color cText: isDark ? "#f4f4f5" : "#18181b"
-    property color cMuted: glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b")
+    property color cMuted: highContrast ? cText
+        : (glass ? (isDark ? "#c8c8d0" : "#3f3f46") : (isDark ? "#a1a1aa" : "#52525b"))
     property color cAccent: isDark ? "#ffffff" : "#18181b"
     property color cOnAccent: isDark ? "#09090b" : "#fafafa"
     // Theme colors fade instead of jumping when the theme or panel style changes.
-    Behavior on cBg { ColorAnimation { duration: 220 } }
-    Behavior on cTopBar { ColorAnimation { duration: 220 } }
-    Behavior on cSurface { ColorAnimation { duration: 220 } }
-    Behavior on cHover { ColorAnimation { duration: 220 } }
-    Behavior on cBorder { ColorAnimation { duration: 220 } }
-    Behavior on cText { ColorAnimation { duration: 220 } }
-    Behavior on cMuted { ColorAnimation { duration: 220 } }
-    Behavior on cAccent { ColorAnimation { duration: 220 } }
-    Behavior on cOnAccent { ColorAnimation { duration: 220 } }
+    Behavior on cBg { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cTopBar { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cSurface { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cHover { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cBorder { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cText { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cMuted { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cAccent { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
+    Behavior on cOnAccent { ColorAnimation { duration: reduceMotion ? 0 : 220 } }
 
     property bool isDark: true
 
@@ -62,6 +74,9 @@ Window {
         onChanged: {
             isDark = themeManager.refresh()
             iconPct = themeManager.iconCornerPct()
+            reduceMotion = themeManager.reduceMotion()
+            highContrast = themeManager.highContrast()
+            textScale = themeManager.textScale()
         }
     }
 
@@ -116,7 +131,7 @@ Window {
             Item {
                 id: header
                 width: parent.width
-                height: 30
+                height: Math.max(30, clearButton.height)
 
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
@@ -124,7 +139,7 @@ Window {
                     Text {
                         text: "NOTIFICATIONS"
                         color: notificationWindow.cText
-                        font.pixelSize: 11
+                        font.pixelSize: notificationWindow.fs(11)
                         font.weight: Font.DemiBold
                         font.letterSpacing: 0.6
                         font.family: "Instrument Sans"
@@ -134,33 +149,55 @@ Window {
                             ? "You're all caught up"
                             : notificationWindow.items.length + (notificationWindow.items.length === 1 ? " notification" : " notifications")
                         color: notificationWindow.cMuted
-                        font.pixelSize: 10
+                        font.pixelSize: Math.max(notificationWindow.touch ? 11 : 10, notificationWindow.fs(10))
                         font.family: "Instrument Sans"
                     }
                 }
 
                 Rectangle {
+                    id: clearButton
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: notificationWindow.items.length > 0
                     width: 74
-                    height: 28
+                    height: notificationWindow.minTarget
                     radius: 9
-                    color: clearMouse.containsMouse ? notificationWindow.cHover : notificationWindow.cSurface
+                    color: clearMouse.pressed || clearMouse.containsMouse
+                        ? notificationWindow.cHover : notificationWindow.cSurface
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Clear all notifications"
+                    Accessible.onPressAction: clearButton.activate()
+
+                    function activate() { store.clear(); notificationWindow.refresh() }
 
                     Text {
+                        id: clearLabel
                         anchors.centerIn: parent
                         text: "Clear all"
                         color: notificationWindow.cText
-                        font.pixelSize: 10
+                        font.pixelSize: Math.max(notificationWindow.touch ? 11 : 10, notificationWindow.fs(10))
                         font.family: "Instrument Sans"
                     }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        radius: 8
+                        color: "transparent"
+                        border.width: 2
+                        border.color: notificationWindow.cAccent
+                        visible: clearButton.activeFocus
+                    }
+
+                    Keys.onReturnPressed: clearButton.activate()
+                    Keys.onSpacePressed: clearButton.activate()
 
                     MouseArea {
                         id: clearMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: { store.clear(); notificationWindow.refresh() }
+                        onClicked: clearButton.activate()
                     }
                 }
             }
@@ -181,7 +218,7 @@ Window {
                     anchors.centerIn: parent
                     text: "No new notifications"
                     color: notificationWindow.cMuted
-                    font.pixelSize: 11
+                    font.pixelSize: notificationWindow.fs(11)
                     font.family: "Instrument Sans"
                 }
             }
@@ -212,9 +249,40 @@ Window {
                             width: list.width
                             height: Math.max(66, textCol.implicitHeight + 24)
                             radius: 14
-                            color: cardMouse.containsMouse ? notificationWindow.cHover : notificationWindow.cSurface
+                            color: cardMouse.pressed || cardMouse.containsMouse ? notificationWindow.cHover : notificationWindow.cSurface
                             border.width: 1
                             border.color: notificationWindow.cBorder
+                            activeFocusOnTab: true
+                            Accessible.role: Accessible.Button
+                            Accessible.name: {
+                                var a = card.modelData
+                                return (a.summary || a.app) + ", from " + a.app + ", " + notificationWindow.ago(a.time) + " ago"
+                            }
+                            Accessible.description: card.modelData.body
+                            Accessible.onPressAction: card.open()
+
+                            function open() {
+                                store.open(card.modelData.id)
+                                notificationWindow.close()
+                            }
+                            function dismiss() {
+                                store.dismiss(card.modelData.id)
+                                notificationWindow.refresh()
+                            }
+
+                            Keys.onReturnPressed: card.open()
+                            Keys.onSpacePressed: card.open()
+
+                            Rectangle {
+                                anchors.fill: parent
+                                anchors.margins: 2
+                                z: 3
+                                radius: 12
+                                color: "transparent"
+                                border.width: 2
+                                border.color: notificationWindow.cAccent
+                                visible: card.activeFocus
+                            }
 
                             // Media on the left: sender picture with a small app
                             // badge on its corner, or the app icon / initial alone.
@@ -307,7 +375,7 @@ Window {
                                             anchors.centerIn: parent
                                             text: card.modelData.app.length > 0 ? card.modelData.app.charAt(0).toUpperCase() : "!"
                                             color: "white"
-                                            font.pixelSize: 9
+                                            font.pixelSize: 11
                                             font.weight: Font.DemiBold
                                             font.family: "Instrument Sans"
                                         }
@@ -319,8 +387,8 @@ Window {
                                 id: textCol
                                 anchors.left: cardIcon.right
                                 anchors.leftMargin: 12
-                                anchors.right: parent.right
-                                anchors.rightMargin: 12
+                                anchors.right: notificationWindow.touch ? cardDismiss.left : parent.right
+                                anchors.rightMargin: notificationWindow.touch ? 4 : 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 3
 
@@ -328,7 +396,7 @@ Window {
                                     width: parent.width
                                     text: card.modelData.app + "  ·  " + notificationWindow.ago(card.modelData.time)
                                     color: notificationWindow.cMuted
-                                    font.pixelSize: 9
+                                    font.pixelSize: Math.max(notificationWindow.touch ? 11 : 10, notificationWindow.fs(9))
                                     font.weight: Font.Medium
                                     font.capitalization: Font.AllUppercase
                                     font.family: "Instrument Sans"
@@ -338,7 +406,7 @@ Window {
                                     width: parent.width
                                     text: card.modelData.summary
                                     color: notificationWindow.cText
-                                    font.pixelSize: 12
+                                    font.pixelSize: notificationWindow.fs(12)
                                     font.weight: Font.Medium
                                     font.family: "Instrument Sans"
                                     elide: Text.ElideRight
@@ -348,7 +416,7 @@ Window {
                                     visible: text !== ""
                                     text: card.modelData.body
                                     color: notificationWindow.cMuted
-                                    font.pixelSize: 10
+                                    font.pixelSize: Math.max(notificationWindow.touch ? 11 : 10, notificationWindow.fs(10))
                                     font.family: "Instrument Sans"
                                     wrapMode: Text.WordWrap
                                     maximumLineCount: 3
@@ -363,13 +431,54 @@ Window {
                                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 // click goes to what sent it, right click dismisses
                                 onClicked: mouse => {
-                                    if (mouse.button === Qt.RightButton) {
-                                        store.dismiss(card.modelData.id)
-                                        notificationWindow.refresh()
-                                    } else {
-                                        store.open(card.modelData.id)
-                                        notificationWindow.close()
-                                    }
+                                    if (mouse.button === Qt.RightButton) card.dismiss()
+                                    else card.open()
+                                }
+                            }
+
+                            // Visible dismiss control: right click is not available on
+                            // touch, and a keyboard or screen reader needs a named target.
+                            Rectangle {
+                                id: cardDismiss
+                                visible: notificationWindow.touch
+                                anchors.right: parent.right
+                                anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: notificationWindow.minTarget
+                                height: notificationWindow.minTarget
+                                radius: 9
+                                color: dismissMouse.pressed || dismissMouse.containsMouse
+                                    ? notificationWindow.cHover : "transparent"
+                                activeFocusOnTab: true
+                                Accessible.role: Accessible.Button
+                                Accessible.name: "Dismiss notification from " + card.modelData.app
+                                Accessible.onPressAction: card.dismiss()
+                                Keys.onReturnPressed: card.dismiss()
+                                Keys.onSpacePressed: card.dismiss()
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "×"
+                                    color: notificationWindow.cMuted
+                                    font.pixelSize: 20
+                                    font.family: "Instrument Sans"
+                                }
+
+                                Rectangle {
+                                    anchors.fill: parent
+                                    anchors.margins: 1
+                                    radius: 8
+                                    color: "transparent"
+                                    border.width: 2
+                                    border.color: notificationWindow.cAccent
+                                    visible: cardDismiss.activeFocus
+                                }
+
+                                MouseArea {
+                                    id: dismissMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: card.dismiss()
                                 }
                             }
                         }

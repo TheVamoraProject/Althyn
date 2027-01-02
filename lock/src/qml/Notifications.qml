@@ -28,7 +28,10 @@ ListView {
         width: list.width
         height: Math.max(64, words.implicitHeight + 22)
         radius: 18
-        color: "#8c1c1c1e"
+        // 80 % opaque so white text stays readable over bright wallpapers.
+        color: "#cc1c1c1e"
+        Accessible.role: Accessible.Button
+        Accessible.name: (modelData.summary || modelData.app) + (modelData.body ? ", " + modelData.body : "")
 
         // passive: the swipe-to-unlock area underneath still gets the press
         TapHandler { onTapped: list.picked(card.modelData.id) }
@@ -62,7 +65,7 @@ ListView {
                 height: title.implicitHeight
                 Line { id: title; anchors { left: parent.left; right: time.left; rightMargin: 8 }
                     text: card.modelData.summary || card.modelData.app; font.weight: Font.DemiBold }
-                Line { id: time; anchors.right: parent.right; text: Qt.formatTime(new Date(card.modelData.time * 1000), "hh:mm"); opacity: 0.6; font.pixelSize: 12 }
+                Line { id: time; anchors.right: parent.right; text: Qt.formatTime(new Date(card.modelData.time * 1000), "hh:mm"); opacity: 0.8; font.pixelSize: 12 }
             }
             Line {
                 width: parent.width

@@ -14,6 +14,8 @@ Item {
     property int spanH: 1
     property real iconCornerRadiusRaw: 25
     property color textColor: "#f4f4f5"
+    // Label size in px; HomePage scales this with accessibility.large_text.
+    property real labelSize: 12
     property bool dark: true
     // Dark label over a bright wallpaper, as AppTile does.
     property bool darkLabel: false
@@ -130,7 +132,7 @@ Item {
         Text {
             text: tile.name
             color: tile.darkLabel ? "#18181b" : tile.textColor
-            font.pixelSize: 12
+            font.pixelSize: tile.labelSize
             font.weight: Font.Medium
             width: tile.width
             horizontalAlignment: Text.AlignHCenter

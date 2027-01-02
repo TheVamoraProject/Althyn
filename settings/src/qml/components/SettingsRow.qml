@@ -39,16 +39,16 @@ Rectangle {
     bottomLeftRadius:  isLast  ? groupRadius : 0
     bottomRightRadius: isLast  ? groupRadius : 0
 
-    activeFocusOnTab: tappable
-    Accessible.role: tappable ? Accessible.Button : Accessible.StaticText
+    activeFocusOnTab: tappable && enabled
+    Accessible.role: tappable && enabled ? Accessible.Button : Accessible.StaticText
     Accessible.name: rowLabel + (rowValue.length > 0 ? ", " + rowValue : "")
     Accessible.description: tappable
         ? (expanded ? "Expanded" : "Opens details")
         : ""
-    Accessible.onPressAction: if (tappable) root.activate()
+    Accessible.onPressAction: if (tappable && enabled) root.activate()
 
     function activate() {
-        if (!tappable)
+        if (!tappable || !enabled)
             return
         root.tapped()
     }
@@ -64,6 +64,8 @@ Rectangle {
     RowLayout {
         anchors { fill: parent; leftMargin: 16; rightMargin: 14 }
         spacing: 8
+        // Disabled rows (features with no backend yet) read as unavailable.
+        opacity: root.enabled ? 1 : 0.45
 
         Item {
             Layout.preferredWidth: root.rowIcon.length > 0 ? 24 : 0
@@ -132,7 +134,7 @@ Rectangle {
     MouseArea {
         id: rowMouse
         anchors.fill: parent
-        enabled: root.tappable
+        enabled: root.tappable && root.enabled
         hoverEnabled: root.tappable
         cursorShape: root.tappable ? Qt.PointingHandCursor : Qt.ArrowCursor
         onEntered: root.hov = true

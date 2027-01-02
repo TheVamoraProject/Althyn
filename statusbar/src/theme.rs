@@ -60,6 +60,21 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "iconCornerPct"]
         fn icon_corner_pct(self: &ThemeManager) -> f64;
+
+        /// `accessibility.reduce_motion`: limit animations and transitions.
+        #[qinvokable]
+        #[cxx_name = "reduceMotion"]
+        fn reduce_motion(self: &ThemeManager) -> bool;
+
+        /// `accessibility.high_contrast`: raise contrast of text and borders.
+        #[qinvokable]
+        #[cxx_name = "highContrast"]
+        fn high_contrast(self: &ThemeManager) -> bool;
+
+        /// `accessibility.large_text`: interface text scale factor (1.0 or 1.15).
+        #[qinvokable]
+        #[cxx_name = "textScale"]
+        fn text_scale(self: &ThemeManager) -> f64;
     }
 }
 
@@ -181,6 +196,18 @@ impl qobject::ThemeManager {
 
     pub fn accent_color(&self) -> cxx_qt_lib::QString {
         cxx_qt_lib::QString::from(panel_settings().1.as_str())
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        althyn_common::a11y::reduce_motion()
+    }
+
+    pub fn high_contrast(&self) -> bool {
+        althyn_common::a11y::high_contrast()
+    }
+
+    pub fn text_scale(&self) -> f64 {
+        althyn_common::a11y::text_scale()
     }
 
     pub fn refresh(self: Pin<&mut Self>) -> bool {

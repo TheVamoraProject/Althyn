@@ -37,6 +37,21 @@ pub mod qobject {
         #[qinvokable]
         #[cxx_name = "animSlow"]
         fn anim_slow(self: &AppList) -> f64;
+
+        /// `accessibility.reduce_motion`: skip entrance and unlock motion.
+        #[qinvokable]
+        #[cxx_name = "reduceMotion"]
+        fn reduce_motion(self: &AppList) -> bool;
+
+        /// `accessibility.high_contrast`: stronger labels and surfaces.
+        #[qinvokable]
+        #[cxx_name = "highContrast"]
+        fn high_contrast(self: &AppList) -> bool;
+
+        /// `accessibility.large_text`: interface text scale factor.
+        #[qinvokable]
+        #[cxx_name = "textScale"]
+        fn text_scale(self: &AppList) -> f64;
         /// The lock screen is up.
         #[qinvokable]
         #[cxx_name = "screenLocked"]
@@ -117,6 +132,9 @@ impl qobject::AppList {
     pub fn unlock_animation(&self) -> i32 { althyn_common::shell::setting_int("homescreen.unlock_animation", 1).max(1) }
     pub fn unlock_spec(&self) -> QString { QString::from(althyn_common::shell::unlock_setting_json().as_str()) }
     pub fn anim_slow(&self) -> f64 { althyn_common::shell::anim_slow() }
+    pub fn reduce_motion(&self) -> bool { althyn_common::a11y::reduce_motion() }
+    pub fn high_contrast(&self) -> bool { althyn_common::a11y::high_contrast() }
+    pub fn text_scale(&self) -> f64 { althyn_common::a11y::text_scale() }
     pub fn screen_locked(&self) -> bool { althyn_common::shell::screen_locked() }
     pub fn get_grid(&self) -> QString {
         let raw = althyn_common::shell::setting("homescreen.grid");

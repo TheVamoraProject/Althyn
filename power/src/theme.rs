@@ -24,6 +24,16 @@ pub mod qobject {
         #[cxx_name = "accentColor"]
         #[qinvokable]
         fn accent_color(self: &ThemeManager) -> QString;
+
+        /// `accessibility.reduce_motion`: limit animations and transitions.
+        #[cxx_name = "reduceMotion"]
+        #[qinvokable]
+        fn reduce_motion(self: &ThemeManager) -> bool;
+
+        /// `accessibility.large_text`: interface text scale factor (1.0 or 1.15).
+        #[cxx_name = "textScale"]
+        #[qinvokable]
+        fn text_scale(self: &ThemeManager) -> f64;
     }
 }
 
@@ -47,6 +57,14 @@ impl qobject::ThemeManager {
         let a = setting("appearance.accent_color");
         let ok = a.strip_prefix('#').is_some_and(|h| matches!(h.len(), 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()));
         QString::from(if ok { a.as_str() } else { "#2563eb" })
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        althyn_common::a11y::reduce_motion()
+    }
+
+    pub fn text_scale(&self) -> f64 {
+        althyn_common::a11y::text_scale()
     }
 }
 

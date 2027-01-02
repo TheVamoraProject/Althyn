@@ -3,6 +3,7 @@ import QtQuick.Controls
 import QtQuick.Window
 import org.kde.layershell 1.0 as LayerShell
 import Qt5Compat.GraphicalEffects
+import lib.vamora.althyn
 
 Window {
     id: dialog
@@ -26,6 +27,11 @@ Window {
     property int posY: 0
     LayerShell.Window.margins.left: Math.max(0, posX)
     LayerShell.Window.margins.top: Math.max(0, posY)
+
+    // Accessibility floor: 11 px text on phones/tablets, 10 px on desktop.
+    DeviceInfo { id: deviceInfo }
+    readonly property bool touch: deviceInfo.isPhoneOrTablet()
+    function fp(base) { return Math.max(touch ? 11 : 10, base) }
 
     property bool isDark: true
     property real hostX: 0
@@ -117,17 +123,24 @@ Window {
                     Text {
                         text: "Choose a tile and preview its shape"
                         color: dialog.cMuted
-                        font.pixelSize: 10
+                        font.pixelSize: dialog.fp(10)
                         font.family: "Instrument Sans"
                     }
                 }
 
                 Rectangle {
-                    width: 28
-                    height: 28
-                    radius: 14
-                    color: closeMouse.containsMouse
+                    width: dialog.touch ? 44 : 28
+                    height: width
+                    radius: width / 2
+                    color: closeMouse.pressed || closeMouse.containsMouse
                         ? dialog.cSurfaceHover : dialog.cSurface
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Close"
+                    Accessible.onPressAction: dialog.close()
+                    Keys.onReturnPressed: dialog.close()
+                    Keys.onEscapePressed: dialog.close()
+                    Keys.onSpacePressed: dialog.close()
 
                     Text {
                         anchors.centerIn: parent
@@ -135,6 +148,16 @@ Window {
                         color: dialog.cText
                         font.pixelSize: 18
                         font.family: "Instrument Sans"
+                    }
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        radius: width / 2
+                        color: "transparent"
+                        border.width: 2
+                        border.color: dialog.cAccent
+                        visible: parent.activeFocus
                     }
 
                     MouseArea {
@@ -149,7 +172,7 @@ Window {
             Text {
                 text: "TILES"
                 color: dialog.cMuted
-                font.pixelSize: 10
+                font.pixelSize: dialog.fp(10)
                 font.weight: Font.DemiBold
                 font.letterSpacing: 1
                 font.family: "Instrument Sans"
@@ -169,8 +192,27 @@ Window {
                     radius: 12
                     color: index === dialog.selectedIndex
                         ? dialog.cAccent
-                        : (optionMouse.containsMouse
+                        : (optionMouse.pressed || optionMouse.containsMouse
                            ? dialog.cSurfaceHover : dialog.cSurface)
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: model.label
+                    Accessible.description: model.sub
+                    Accessible.checkable: true
+                    Accessible.checked: index === dialog.selectedIndex
+                    Accessible.onPressAction: optionMouse.select()
+                    Keys.onReturnPressed: optionMouse.select()
+                    Keys.onSpacePressed: optionMouse.select()
+
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: 1
+                        radius: 11
+                        color: "transparent"
+                        border.width: 2
+                        border.color: dialog.cAccent
+                        visible: parent.activeFocus && index !== dialog.selectedIndex
+                    }
 
                     Rectangle {
                         width: 34
@@ -219,7 +261,7 @@ Window {
                             color: index === dialog.selectedIndex
                                 ? dialog.cOnAccent : dialog.cMuted
                             opacity: index === dialog.selectedIndex ? 0.7 : 1
-                            font.pixelSize: 9
+                            font.pixelSize: dialog.fp(9)
                             font.family: "Instrument Sans"
                         }
                     }
@@ -228,11 +270,12 @@ Window {
                         id: optionMouse
                         anchors.fill: parent
                         hoverEnabled: true
-                        onClicked: {
+                        function select() {
                             dialog.selectedIndex = index
                             dialog.previewColumns = model.stack ? 2 : 1
                             dialog.previewRows = model.stack ? 2 : 1
                         }
+                        onClicked: select()
                     }
                 }
             }
@@ -245,7 +288,7 @@ Window {
                 Text {
                     text: "PREVIEW"
                     color: dialog.cMuted
-                    font.pixelSize: 10
+                    font.pixelSize: dialog.fp(10)
                     font.weight: Font.DemiBold
                     font.letterSpacing: 1
                     font.family: "Instrument Sans"
@@ -258,8 +301,8 @@ Window {
                     model: ["1×1", "2×1", "2×2"]
 
                     delegate: Rectangle {
-                        width: 42
-                        height: 24
+                        width: dialog.touch ? 44 : 42
+                        height: dialog.touch ? 28 : 24
                         radius: 8
                         color: ((index === 0 && dialog.previewColumns === 1 &&
                                  dialog.previewRows === 1) ||
@@ -268,6 +311,17 @@ Window {
                                 (index === 2 && dialog.previewColumns === 2 &&
                                  dialog.previewRows === 2))
                             ? dialog.cAccent : dialog.cSurface
+                        activeFocusOnTab: true
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: "Tile size"
+                        Accessible.checkable: true
+                        Accessible.checked: ((index === 0 && dialog.previewColumns === 1 &&
+                                 dialog.previewRows === 1) ||
+                                (index === 1 && dialog.previewColumns === 2 &&
+                                 dialog.previewRows === 1) ||
+                                (index === 2 && dialog.previewColumns === 2 &&
+                                 dialog.previewRows === 2))
+                        Accessible.onPressAction: sizeMouse.pick()
 
                         Text {
                             anchors.centerIn: parent
@@ -282,13 +336,14 @@ Window {
                                      dialog.previewColumns === 2 &&
                                      dialog.previewRows === 2))
                                 ? dialog.cOnAccent : dialog.cMuted
-                            font.pixelSize: 9
+                            font.pixelSize: dialog.fp(9)
                             font.family: "Instrument Sans"
                         }
 
                         MouseArea {
+                            id: sizeMouse
                             anchors.fill: parent
-                            onClicked: {
+                            function pick() {
                                 if (index === 0) {
                                     dialog.previewColumns = 1
                                     dialog.previewRows = 1
@@ -300,7 +355,10 @@ Window {
                                     dialog.previewRows = 2
                                 }
                             }
+                            onClicked: pick()
                         }
+                        Keys.onReturnPressed: sizeMouse.pick()
+                        Keys.onSpacePressed: sizeMouse.pick()
                     }
                 }
             }
@@ -428,7 +486,7 @@ Window {
                     anchors.centerIn: parent
                     text: "Tile catalog coming soon"
                     color: dialog.cMuted
-                    font.pixelSize: 10
+                    font.pixelSize: dialog.fp(10)
                     font.family: "Instrument Sans"
                 }
             }

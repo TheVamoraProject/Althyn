@@ -29,9 +29,11 @@ Window {
     property color cTipBg: isDark ? "#CC09090b" : "#E6fafafa"
     property color cTipBorder: isDark ? "#26ffffff" : "#26000000"
     property color cTipText: isDark ? "#f4f4f5" : "#18181b"
-    Behavior on cTipBg { ColorAnimation { duration: 220 } }
-    Behavior on cTipBorder { ColorAnimation { duration: 220 } }
-    Behavior on cTipText { ColorAnimation { duration: 220 } }
+    // accessibility.reduce_motion: cut animations and the unlock motion.
+    readonly property bool reduceMotion: themeManager.reduceMotion()
+    Behavior on cTipBg { ColorAnimation { duration: window.reduceMotion ? 0 : 220 } }
+    Behavior on cTipBorder { ColorAnimation { duration: window.reduceMotion ? 0 : 220 } }
+    Behavior on cTipText { ColorAnimation { duration: window.reduceMotion ? 0 : 220 } }
     // Solid-panel colors, same values as the start menu's.
     readonly property color cSolid: isDark ? "#18181b" : "#fafafa"
     readonly property color cSolidBorder: isDark ? "#3f3f46" : "#d4d4d8"
@@ -44,7 +46,7 @@ Window {
     readonly property int iconSpacing: 10
     readonly property int dockPadding: 10
     readonly property int dockMarginBottom: 10
-    readonly property int slideDuration: 180
+    readonly property int slideDuration: window.reduceMotion ? 0 : 180
     // Extra space reserved above the bar so DockIcon's hover tooltip has
     // somewhere to render — without this the window is exactly bar-height
     // tall and the tooltip gets clipped by the window's own top edge.
@@ -440,8 +442,9 @@ Window {
         scale: window.wantVisible ? 1.0 : 0.6
         Behavior on scale {
             NumberAnimation {
-                duration: window.wantVisible ? 420 : window.slideDuration
-                easing.type: window.wantVisible ? Easing.OutBack : Easing.OutCubic
+                duration: window.reduceMotion ? 0 : (window.wantVisible ? 420 : window.slideDuration)
+                easing.type: window.reduceMotion ? Easing.Linear
+                    : (window.wantVisible ? Easing.OutBack : Easing.OutCubic)
                 easing.overshoot: 2.6
             }
         }
@@ -458,12 +461,15 @@ Window {
         readonly property real ox: qx - x
         readonly property real oy: qy - y
         readonly property real k: unlock.dockScale + (1 - unlock.dockScale) * prog
-        opacity: fade
+        opacity: window.reduceMotion ? (dockBar.locked ? 0 : 1) : fade
         transform: [
             Scale { origin.x: dockBar.ox; origin.y: dockBar.oy; xScale: dockBar.k; yScale: dockBar.k },
             Translate { y: dockBar.unlock.dockRise * screen.height * (1 - dockBar.prog) }
         ]
-        Component.onCompleted: unlockAnim.start()
+        Component.onCompleted: {
+            if (window.reduceMotion) { fade = 1; prog = 1 }
+            else unlockAnim.start()
+        }
         // and again after every unlock (see the home screen)
         property bool locked: false
         function hold() { unlockAnim.stop(); fade = 0; prog = 0 }
@@ -476,6 +482,7 @@ Window {
                 if (now === dockBar.locked) return
                 dockBar.locked = now
                 if (now) holdTimer.restart()
+                else if (window.reduceMotion) { holdTimer.stop(); dockBar.fade = 1; dockBar.prog = 1 }
                 else { holdTimer.stop(); dockBar.hold(); unlockAnim.start() }
             }
         }

@@ -1,3 +1,4 @@
+pub mod a11y;
 pub mod session;
 pub mod wltoplevel;
 pub mod shell;

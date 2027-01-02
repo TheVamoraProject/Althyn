@@ -113,7 +113,7 @@ Item {
                         anchors.centerIn: parent
                         spacing: 1
                         Icon { visible: bar.batCharging; name: "bolt"; width: 7; height: 10; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: bar.batPercent; color: bar.ink; font { family: "Instrument Sans"; pixelSize: 10; bold: true } }
+                        Text { text: bar.batPercent; color: bar.ink; font { family: "Instrument Sans"; pixelSize: 11; bold: true } }
                     }
                 }
                 Rectangle { x: body.width + 1; width: 2; height: 4; radius: 1; color: bar.faint; anchors.verticalCenter: body.verticalCenter }

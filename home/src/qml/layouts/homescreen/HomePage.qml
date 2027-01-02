@@ -46,6 +46,8 @@ Item {
     property real unlockCy: 0
     property real unlockH: 0
     property real animSlow: 1
+    // accessibility.large_text scale passed down to the tile labels.
+    property real textScale: 1
     // icons.corner_radius passed down from window.qml (1-100 %, 100 = circle).
     property real iconCornerRadiusRaw: 25
     // Widgets discovered from ~/Desktop/*.widget manifests (see
@@ -249,6 +251,7 @@ Item {
                     iconCornerRadiusRaw: page.iconCornerRadiusRaw
                     textColor: page.textColor
                     dark: page.dark
+                    labelSize: Math.round(12 * page.textScale)
                     onRightClicked: function(px,py) { page.appRightClicked(px,py,itemData) }
                 }
             }
@@ -265,6 +268,7 @@ Item {
                     tileSpanW: cell.spanW
                     tileSpanH: cell.spanH
                     textColor: page.textColor; hoverColor: page.hoverColor
+                    labelSize: Math.round(12 * page.textScale)
                     onClicked: {
                         if (itemData.type === "app") {
                             var lr = tileItem.launchRect()
@@ -296,6 +300,7 @@ Item {
                     tileSpanW: cell.spanW
                     tileSpanH: cell.spanH
                     textColor: page.textColor
+                    labelSize: Math.round(12 * page.textScale)
                     onRightClicked: function(px,py) { page.appRightClicked(px,py,itemData) }
                 }
             }

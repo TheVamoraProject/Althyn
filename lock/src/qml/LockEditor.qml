@@ -608,7 +608,7 @@ Item {
                                 Rectangle { required property color modelData; width: 16; height: 16; radius: 8; color: modelData; border { width: 1; color: "#40808080" } }
                             }
                         }
-                        Label { anchors.horizontalCenter: parent.horizontalCenter; y: 27; text: chip.modelData.name; color: ed.cText; font.pixelSize: 10 }
+                        Label { anchors.horizontalCenter: parent.horizontalCenter; y: 27; text: chip.modelData.name; color: ed.cText; font.pixelSize: 11 }
                         MouseArea { anchors.fill: parent; onClicked: ed.paint(chip.modelData) }
                     }
                 }
@@ -740,7 +740,7 @@ Item {
                 elide: Text.ElideRight
                 text: tile.modelData.replace("Vamora Clock ", "")
                 color: ed.cMuted
-                font { family: "Instrument Sans"; pixelSize: 9 }
+                font { family: "Instrument Sans"; pixelSize: 11 }
             }
             MouseArea { anchors.fill: parent; onClicked: ed.set("font", tile.modelData) }
         }
@@ -748,7 +748,7 @@ Item {
 
     component Header: Text {
         color: ed.cMuted
-        font { family: "Instrument Sans"; pixelSize: 10; weight: Font.DemiBold; letterSpacing: 1.1 }
+        font { family: "Instrument Sans"; pixelSize: 11; weight: Font.DemiBold; letterSpacing: 1.1 }
     }
 
     // lucide icon in any colour
