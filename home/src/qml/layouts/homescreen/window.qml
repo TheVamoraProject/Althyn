@@ -47,13 +47,17 @@ Window {
     // once at startup — same convention as the launcher and start menu.
     property real iconCornerRadiusRaw: 25
     property bool isDark: true
+    // True once load() has read the saved layout. Until then refresh() must not
+    // run: it builds a default layout and persists it, which would wipe the
+    // saved homescreen on startup.
+    property bool loaded: false
     // Pushed from VamoraSys the instant the daemon reports a change; the slow
     // timer below is only the fallback for when the daemon is not running.
     function applySettings() {
         window.isDark = appList.isDarkTheme()
         window.reduceMotion = appList.reduceMotion()
         window.textScale = appList.textScale()
-        window.refresh()
+        if (window.loaded) window.refresh()
     }
     Timer { interval: 4000; running: true; repeat: true; triggeredOnStart: true; onTriggered: window.applySettings() }
     // Widgets discovered from ~/Desktop/*.widget manifests, each resolved
@@ -126,6 +130,7 @@ Window {
             layout={version:1,grid:{columns:gridCols,rows:gridRows},folders:{},pages:Layout.reflow(saved.pages,gridCols,gridRows).map(function(items,i){return {id:i,items:items}})}
             buildPages(); persist()
         } else layout=saved; buildPages(); if(apps.length && pagesModel.every(function(page){return page.length===0;})){layout=defaultLayout();persist();buildPages()}
+        window.loaded = true
     }
     function addPage(){if(pagesModel.length<100){pagesModel=pagesModel.concat([[]]);persist();pagesView.currentIndex=pagesModel.length-1}}
     function removePage(){if(pagesModel.length>1){pagesModel.splice(pagesView.currentIndex,1);pagesModel=pagesModel.slice();persist();pagesView.currentIndex=Math.max(0,pagesView.currentIndex-1)}}
@@ -418,6 +423,7 @@ Window {
         return m
     }
     function refresh(){
+        if (!window.loaded) return               // never persist before load() read the saved layout
         if (dragging || resizingItem) return     // rebuilding would destroy the cell in hand
         var freshApps=JSON.parse(appList.getAppsJson());
         // Guard against a transient/incomplete app scan wiping the homescreen:
