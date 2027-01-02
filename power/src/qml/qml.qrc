@@ -2,6 +2,6 @@
 <RCC version="1.0">
     <qresource prefix="/">
         <file>layouts/powermenu/powermenu.qml</file>
-        <file>layouts/powermenu/GlassBackdrop.qml</file>
+        <file alias="layouts/powermenu/GlassBackdrop.qml">../../../statusbar/src/qml/layouts/components/GlassBackdrop.qml</file>
     </qresource>
 </RCC>

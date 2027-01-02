@@ -11,6 +11,7 @@ Window {
     width: Screen.width
     height: Screen.height
     title: "althyn-power"
+    objectName: "althyn-power"
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
 
@@ -33,6 +34,9 @@ Window {
     property string pendingAction: ""
     property bool readyForFocus: false
     property bool isClosing: false
+    // Real desktop capture when available; the blurred wallpaper is only the
+    // fallback for sessions where screen capture is unavailable.
+    property string backdropSource: ""
     // Accessibility preferences (accessibility.* in VamoraSys).
     readonly property bool reduceMotion: themeManager.reduceMotion()
     readonly property real textScale: themeManager.textScale()
@@ -161,9 +165,13 @@ Window {
             dark: window.darkMode
             tinted: window.panelStyle === "tint" || window.panelStyle === "accent"
             accent: window.panelStyle === "accent" ? window.accentColor : "transparent"
-            source: powerActions.wallpaperPath()
+            source: window.backdropSource
             offsetX: 0
             offsetY: Screen.height - window.height
+            // Compositor blur of what is actually behind the overlay.
+            blurApi: themeManager
+            blurActive: window.panelGlass && !window.full
+            cornerRadius: 0
         }
 
         Rectangle {
@@ -213,9 +221,13 @@ Window {
                     dark: window.darkMode
                     tinted: window.panelStyle === "tint" || window.panelStyle === "accent"
                     accent: window.panelStyle === "accent" ? window.accentColor : "transparent"
-                    source: powerActions.wallpaperPath()
+                    source: window.backdropSource
                     offsetX: panel.x
                     offsetY: panel.y
+                    // Compositor blur of what is actually behind the overlay.
+                    blurApi: themeManager
+                    blurActive: window.glass
+                    cornerRadius: panel.radius
                 }
             }
 
@@ -557,6 +569,7 @@ Window {
         window.accentColor = String(themeManager.accentColor())
         // Wayland has no root-window capture: fall back to the blurred wallpaper.
         desktopImage.source = capturedPath !== "" ? capturedPath : powerActions.wallpaperPath()
+        window.backdropSource = desktopImage.source
 
         window.visible = true
         powerActions.barPanel(true)
