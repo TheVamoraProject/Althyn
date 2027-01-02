@@ -7,6 +7,7 @@
 //!
 //! | key                  | values            | default |
 //! |----------------------|-------------------|---------|
+//! | `notifications.position` | `top-right` / `top-left` / `top-center` | top-right |
 //! | `wm.focus_mode`      | `click` / `hover` | click   |
 //! | `wm.animations`      | `true` / `false`  | true    |
 //! | `wm.transparency`    | `true` / `false`  | false   |
@@ -39,6 +40,7 @@ use std::{
     time::Duration,
 };
 
+use crate::notify_anim::Position;
 use smithay::reexports::calloop::channel::Sender;
 use tracing::{debug, info, warn};
 
@@ -148,6 +150,8 @@ pub struct Config {
     pub stroke_size: u32,
     /// `appearance.theme == "dark"`: the window frame turns dark.
     pub dark_theme: bool,
+    /// `notifications.position`: where toasts appear.
+    pub toast_position: Position,
     pub keyboard: KeyboardConfig,
     /// `lockscreen.idle_seconds` and `lockscreen.screen_off_seconds` (0 = never).
     pub lock_idle: u64,
@@ -177,6 +181,7 @@ impl Default for Config {
             stroke_color: [0x7d, 0xd3, 0xfc, 0xff],
             stroke_size: 1,
             dark_theme: false,
+            toast_position: Position::Right,
             keyboard: KeyboardConfig {
                 layouts: "us".into(),
                 model: "pc105".into(),
@@ -285,6 +290,7 @@ impl Config {
                 .and_then(|v| v.parse::<u32>().ok())
                 .unwrap_or(d.stroke_size),
             dark_theme: get_setting("appearance.theme").is_some_and(|t| t.eq_ignore_ascii_case("dark")),
+            toast_position: get_setting("notifications.position").map_or(d.toast_position, |v| Position::parse(&v)),
             keyboard: KeyboardConfig {
                 layouts,
                 model: get_setting("keyboard.model").unwrap_or(d.keyboard.model),

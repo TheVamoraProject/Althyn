@@ -463,6 +463,30 @@ pub fn hides_dock(app_id: &str) -> bool {
 
 pub const OPEN_ANIMATION: Duration = Duration::from_millis(220);
 
+/// The toast raster cut into (icon, text), each with where it goes inside the
+/// animating card `rect`. The icon keeps its shape and sits in the middle of the
+/// pill; the text stretches with the card and fades in as there is room.
+fn toast_parts(
+    rect: Rectangle<i32, Logical>,
+    picture: bool,
+) -> [(Rectangle<f64, Logical>, Rectangle<f64, Logical>, f32); 2] {
+    let (w, h) = (f64::from(crate::notify::TOAST_W), f64::from(crate::notify::TOAST_H));
+    let (sx, sy) = (f64::from(rect.size.w) / w, f64::from(rect.size.h) / h);
+    let (x, y) = (f64::from(rect.loc.x), f64::from(rect.loc.y));
+    // matches the layout in notify::rasterize
+    let (ix, iy, side, split) = if picture { (14.0, 18.0, 56.0, 73.0) } else { (16.0, 22.0, 40.0, 64.0) };
+    let icon = Rectangle::<f64, Logical>::new((ix, iy).into(), (side, side).into());
+    let open = ((sx - 0.16) / 0.5).clamp(0.0, 1.0);
+    let s = sx.min(sy).max(0.5);
+    let cx = w * sx * 0.5 * (1.0 - open) + (ix + side * 0.5) * sx * open;
+    let cy = (iy + side * 0.5) * sy;
+    let icon_dst = Rectangle::new((x + cx - side * s * 0.5, y + cy - side * s * 0.5).into(), (side * s, side * s).into());
+    let text = Rectangle::new((split, 0.0).into(), (w - split, h).into());
+    let text_dst = Rectangle::new((x + split * sx, y).into(), ((w - split) * sx, h * sy).into());
+    let text_alpha = ((sx - 0.3) / 0.7).clamp(0.0, 1.0) as f32;
+    [(icon, icon_dst, 1.0), (text, text_dst, text_alpha)]
+}
+
 /// 0 → 1 over [`OPEN_ANIMATION`], ease-out.
 pub fn open_progress(opened_at: Option<Instant>, now: Instant) -> f32 {
     progress_over(opened_at, now, OPEN_ANIMATION, 3)
@@ -771,10 +795,9 @@ fn desktop_elements(
     // Notification toasts sit above everything else.
     {
         let mut toasts = crate::notify::TOASTS.lock().unwrap();
-        for (i, toast) in toasts.iter_mut().enumerate() {
-            let p = open_progress(Some(toast.shown_at), now);
-            let mut rect = crate::notify::toast_rect(zone_rel, i);
-            rect.loc.x += ((1.0 - p) * 36.0) as i32;
+        // newest first: front-most elements come first
+        for toast in toasts.iter_mut().rev() {
+            let (rect, p) = crate::notify::toast_frame(zone_rel, toast, now);
             let key = crate::notify::TextKey {
                 app: toast.n.app.clone(),
                 summary: toast.n.summary.clone(),
@@ -796,18 +819,20 @@ fn desktop_elements(
                 );
                 toast.buf = Some((key, buf));
             }
-            if let Some((_, buf)) = toast.buf.as_ref()
-                && let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
-                    renderer,
-                    rect.loc.to_f64().to_physical(scale),
-                    buf,
-                    Some(p),
-                    None,
-                    None,
-                    Kind::Unspecified,
-                )
-            {
-                out.push(SceneElement::Title(el));
+            if let Some((_, buf)) = toast.buf.as_ref() {
+                for (src, dst, alpha) in toast_parts(rect, toast.n.image.is_some()) {
+                    if let Ok(el) = MemoryRenderBufferRenderElement::from_buffer(
+                        renderer,
+                        dst.loc.to_physical(scale.x),
+                        buf,
+                        Some(alpha * p),
+                        Some(src),
+                        Some(dst.size.to_i32_round()),
+                        Kind::Unspecified,
+                    ) {
+                        out.push(SceneElement::Title(el));
+                    }
+                }
             }
             if let Some(fp) = frame_prog.clone() {
                 let (tint, border) = if dark {
@@ -821,7 +846,8 @@ fn desktop_elements(
                     None,
                     p,
                     frame_uniforms_full(
-                        18.0 * scale.x as f32,
+                        // small card: a pill
+                        (rect.size.h as f32 * 0.5).min(18.0 + 14.0 * (1.0 - rect.size.w as f32 / crate::notify::TOAST_W as f32).max(0.0)) * scale.x as f32,
                         tint,
                         [0.0; 4],
                         scale.x as f32,

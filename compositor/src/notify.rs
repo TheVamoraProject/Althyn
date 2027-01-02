@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     sync::{
         Mutex, OnceLock,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicU8, AtomicU32, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -23,6 +23,7 @@ use smithay::{
 use tracing::{info, warn};
 
 use crate::{
+    notify_anim::{self, Position},
     notify_icons,
     titlebar::{Canvas, draw_text, text_width},
 };
@@ -56,6 +57,14 @@ pub struct Notification {
 pub struct Toast {
     pub n: Notification,
     pub shown_at: Instant,
+    /// When it appeared (a replaced notification does not animate in again).
+    pub born: Instant,
+    /// Set once it is on its way out.
+    pub closing: Option<Instant>,
+    /// Stack offset below the first slot: sliding from `y_from` to `y_to`.
+    y_from: f32,
+    y_to: f32,
+    y_at: Instant,
     /// Text raster cache: (what it shows, buffer).
     pub buf: Option<(TextKey, MemoryRenderBuffer)>,
 }
@@ -69,6 +78,53 @@ pub struct TextKey {
     pub image: Option<PathBuf>,
     pub scale: i32,
     pub dark: bool,
+}
+
+impl Toast {
+    fn new(n: Notification) -> Self {
+        let now = Instant::now();
+        Self { n, shown_at: now, born: now, closing: None, y_from: 0.0, y_to: 0.0, y_at: now, buf: None }
+    }
+
+    /// Stack offset at `now`.
+    fn y(&self, now: Instant) -> f32 {
+        let u = now.saturating_duration_since(self.y_at).as_secs_f32() / crate::render::stretch(notify_anim::SHIFT).as_secs_f32();
+        self.y_from + (self.y_to - self.y_from) * notify_anim::shift(u)
+    }
+}
+
+/// Newest toast takes the first slot; older ones slide down to make room.
+/// A leaving toast keeps its place.
+fn restack(toasts: &mut [Toast]) {
+    let now = Instant::now();
+    let mut slot = 0;
+    for t in toasts.iter_mut().rev().filter(|t| t.closing.is_none()) {
+        let y = (slot * (TOAST_H + TOAST_GAP)) as f32;
+        if t.y_to != y {
+            t.y_from = t.y(now);
+            t.y_to = y;
+            t.y_at = now;
+        }
+        slot += 1;
+    }
+}
+
+/// Where toast `t` is drawn at `now`, and how opaque.
+pub fn toast_frame(zone: Rectangle<i32, Logical>, t: &Toast, now: Instant) -> (Rectangle<i32, Logical>, f32) {
+    let age = |since: Instant| now.saturating_duration_since(since);
+    // ALTHYN_ANIM_SLOW stretches these like every other animation
+    let slow = crate::render::stretch(Duration::from_secs(1)).as_secs_f32();
+    let pose = match t.closing {
+        Some(at) => notify_anim::exit(age(at).div_f32(slow), position()),
+        None => notify_anim::enter(age(t.born).div_f32(slow), position()),
+    };
+    let rest = toast_rect(zone, 0);
+    let (w, h) = (TOAST_W as f32, TOAST_H as f32);
+    let cx = rest.loc.x as f32 + w * (0.5 + pose.dx);
+    let cy = rest.loc.y as f32 + t.y(now) + h * (0.5 + pose.dy);
+    let (pw, ph) = (w * pose.sx, h * pose.sy);
+    let loc = ((cx - pw * 0.5).round() as i32, (cy - ph * 0.5).round() as i32);
+    (Rectangle::new(loc.into(), (pw.round() as i32, ph.round() as i32).into()), pose.alpha)
 }
 
 pub static TOASTS: Mutex<Vec<Toast>> = Mutex::new(Vec::new());
@@ -147,9 +203,28 @@ pub enum Msg {
     Open(u32),
 }
 
+static POSITION: AtomicU8 = AtomicU8::new(0);
+
+pub fn set_position(p: Position) {
+    POSITION.store(p as u8, Ordering::Relaxed);
+}
+
+fn position() -> Position {
+    match POSITION.load(Ordering::Relaxed) {
+        1 => Position::Left,
+        2 => Position::Center,
+        _ => Position::Right,
+    }
+}
+
 /// Global rectangle of toast number `index` inside the usable zone.
 pub fn toast_rect(zone: Rectangle<i32, Logical>, index: usize) -> Rectangle<i32, Logical> {
-    let x = zone.loc.x + zone.size.w - TOAST_W - TOAST_MARGIN;
+    let x = zone.loc.x
+        + match position() {
+            Position::Right => zone.size.w - TOAST_W - TOAST_MARGIN,
+            Position::Left => TOAST_MARGIN,
+            Position::Center => (zone.size.w - TOAST_W) / 2,
+        };
     let y = zone.loc.y + TOAST_MARGIN / 2 + index as i32 * (TOAST_H + TOAST_GAP);
     Rectangle::new((x, y).into(), (TOAST_W, TOAST_H).into())
 }
@@ -182,38 +257,45 @@ pub fn show(n: Notification) {
         return;
     }
     let mut toasts = TOASTS.lock().unwrap();
-    if let Some(t) = toasts.iter_mut().find(|t| t.n.id == n.id) {
+    if let Some(t) = toasts.iter_mut().find(|t| t.n.id == n.id && t.closing.is_none()) {
         t.n = n;
         t.buf = None;
         t.shown_at = Instant::now();
         return;
     }
-    toasts.push(Toast { n, shown_at: Instant::now(), buf: None });
-    while toasts.len() > MAX_TOASTS {
-        let old = toasts.remove(0);
+    toasts.push(Toast::new(n));
+    while toasts.iter().filter(|t| t.closing.is_none()).count() > MAX_TOASTS {
+        let Some(old) = toasts.iter_mut().find(|t| t.closing.is_none()) else { break };
+        old.closing = Some(Instant::now());
         emit_closed(old.n.id, REASON_EXPIRED);
     }
+    restack(&mut toasts);
 }
 
 pub fn close(id: u32, reason: u32) {
     let mut toasts = TOASTS.lock().unwrap();
-    if let Some(pos) = toasts.iter().position(|t| t.n.id == id) {
-        toasts.remove(pos);
+    if let Some(t) = toasts.iter_mut().find(|t| t.n.id == id && t.closing.is_none()) {
+        t.closing = Some(Instant::now());
+        restack(&mut toasts);
         drop(toasts);
         emit_closed(id, reason);
     }
 }
 
-/// Removes toasts whose time is up. Called from a timer.
+/// Starts the exit of toasts whose time is up and forgets the ones that have
+/// left. Called from a timer.
 pub fn expire(now: Instant) {
     let mut gone = Vec::new();
-    TOASTS.lock().unwrap().retain(|t| {
-        let alive = t.n.timeout.is_none_or(|d| now.duration_since(t.shown_at) < d);
-        if !alive {
+    let mut toasts = TOASTS.lock().unwrap();
+    toasts.retain(|t| t.closing.is_none_or(|at| now.saturating_duration_since(at) < crate::render::stretch(notify_anim::EXIT)));
+    for t in toasts.iter_mut().filter(|t| t.closing.is_none()) {
+        if t.n.timeout.is_some_and(|d| now.saturating_duration_since(t.shown_at) >= d) {
+            t.closing = Some(now);
             gone.push(t.n.id);
         }
-        alive
-    });
+    }
+    restack(&mut toasts);
+    drop(toasts);
     for id in gone {
         emit_closed(id, REASON_EXPIRED);
     }
@@ -222,9 +304,13 @@ pub fn expire(now: Instant) {
 /// Index of the toast under `pos`, if any.
 pub fn toast_at(zone: Rectangle<i32, Logical>, pos: Point<f64, Logical>) -> Option<u32> {
     let toasts = TOASTS.lock().unwrap();
-    (0..toasts.len())
-        .find(|i| toast_rect(zone, *i).contains(pos.to_i32_floor()))
-        .map(|i| toasts[i].n.id)
+    let now = Instant::now();
+    toasts
+        .iter()
+        .rev()
+        .filter(|t| t.closing.is_none())
+        .find(|t| toast_frame(zone, t, now).0.contains(pos.to_i32_floor()))
+        .map(|t| t.n.id)
 }
 
 //
@@ -549,7 +635,11 @@ mod tests {
         assert_eq!(TOASTS.lock().unwrap().len(), 1);
         show(mk(2, None));
         expire(Instant::now() + Duration::from_secs(1));
-        let left: Vec<u32> = TOASTS.lock().unwrap().iter().map(|t| t.n.id).collect();
+        // first it plays its exit, then it is dropped
+        assert_eq!(TOASTS.lock().unwrap().len(), 2);
+        expire(Instant::now() + Duration::from_secs(2));
+        assert_eq!(TOASTS.lock().unwrap().len(), 1);
+        let left: Vec<u32> = TOASTS.lock().unwrap().iter().filter(|t| t.closing.is_none()).map(|t| t.n.id).collect();
         assert_eq!(left, vec![2]);
     }
 }

@@ -204,6 +204,7 @@ impl State {
         let config = Config::load_initial();
         let [min, max, close] = config.buttons;
         crate::titlebar::set_buttons(min, max, close);
+        crate::notify::set_position(config.toast_position);
         let config_mode = config.wm_mode;
 
         // Protocols needed for displaying windows.
@@ -444,6 +445,7 @@ impl State {
         let old_scale = self.config.display_scale_120;
         let [min, max, close] = new.buttons;
         crate::titlebar::set_buttons(min, max, close);
+        crate::notify::set_position(new.toast_position);
         self.config = new;
         if self.config.display_scale_120 != old_scale {
             self.apply_display_scale();
